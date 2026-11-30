@@ -1,5 +1,5 @@
 {
-  "originHash" : "000c20504060d0d5126b6c182d29241b1148afffd398d3d95f5e4002cef6ebc2",
+  "originHash" : "6b7a1b47ae09183db83332d144861b8073af43b7c62aeeddf92b8ee0e9e2943b",
   "pins" : [
     {
       "identity" : "mlx-swift",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/getsentry/sentry-cocoa.git",
       "state" : {
-        "revision" : "485e0622e00d60d71eb6b519822188e2eb7c29e3",
-        "version" : "9.35.0"
+        "revision" : "733cff2106f706dd2df19b1cc4937ed554f8fe71",
+        "version" : "9.36.0"
       }
     },
     {
