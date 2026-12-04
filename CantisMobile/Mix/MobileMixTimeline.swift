@@ -6,8 +6,13 @@ struct MobileMixTimeline: View {
     let labelWidth: CGFloat
     let showsLaneButtons: Bool
     let select: (MixTrack) -> Void
-    let scrub: (Double) -> Void
+    let beginScrub: () -> Void
+    let setPosition: (Double) -> Void
     let finishScrub: () -> Void
+    /// Shows a quiet lane that imports audio when the mix has only one track.
+    var addTrack: (() -> Void)?
+    var editTiming: ((MixTrack) -> Void)?
+    var reimagine: ((MixTrack) -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let standardRulerHeight: CGFloat = 44
@@ -40,6 +45,9 @@ struct MobileMixTimeline: View {
                      active: !track.isMuted && (!hasSolo || track.isSolo))
                     .id(track.id)
             }
+            if let addTrack, mix.session.tracks.count == 1 {
+                addLane(addTrack)
+            }
         }
         .overlay {
             GeometryReader { bounds in
@@ -63,7 +71,7 @@ struct MobileMixTimeline: View {
     }
 
     private var ruler: some View {
-        GeometryReader { bounds in
+        ZStack {
             Canvas { context, size in
                 let marks = typeSize.isAccessibilitySize ? 2 : size.width >= 450 ? 5 : size.width >= 230 ? 4 : 3
                 let tickBottom = size.height - 13
@@ -82,11 +90,37 @@ struct MobileMixTimeline: View {
                     context.stroke(line, with: .color(StudioPalette.rule), lineWidth: 1)
                 }
             }
-            .contentShape(Rectangle())
-            .simultaneousGesture(scrubGesture(width: bounds.size.width, allowsTap: true))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            // The ruler is the scrubber: its track sits on the needle's head, and VoiceOver adjusts it like a slider.
+            StudioSlider("Playhead", value: Binding(get: { position }, set: { setPosition($0) }), in: 0...max(0.001, duration),
+                         style: .time,
+                         valueText: "\(Self.time(position, precise: true)) of \(Self.time(duration, precise: true))",
+                         identifier: "mix-playhead", height: rulerHeight, trackInset: 7) { editing in
+                if editing { beginScrub() } else { finishScrub() }
+            }
         }
         .frame(height: rulerHeight)
-        .accessibilityHidden(true)
+    }
+
+    private func addLane(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label("Add another track", systemImage: "plus")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: Self.waveformHeight)
+                .background {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(StudioPalette.rule, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10))
+        .hoverEffect(.highlight)
+        .padding(.top, aligned ? 0 : Self.rowSpacing)
+        .accessibilityHint("Imports audio from Files")
+        .accessibilityIdentifier("mix-add-lane")
     }
 
     private func lane(_ track: MixTrack, tint: Color, active: Bool) -> some View {
@@ -109,12 +143,22 @@ struct MobileMixTimeline: View {
                 .overlay { outline(selected) }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
+                    // Inset from the lane edge so the name never sits on the playhead at 0:00.
                     laneTitle(track, selected: selected)
+                        .padding(.leading, 8)
                     waveform(track, tint: tint, active: active)
                         .overlay { outline(selected) }
                 }
             }
         }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10))
+        .contextMenu {
+            MobileMixLaneMenu(mix: mix, track: track,
+                              editTiming: editTiming.map { edit in { edit(track) } },
+                              reimagine: reimagine.map { action in { action(track) } })
+        }
+        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10))
+        .hoverEffect(.highlight)
     }
 
     private func outline(_ selected: Bool) -> some View {
@@ -148,17 +192,16 @@ struct MobileMixTimeline: View {
 
     private func laneFlag(_ title: String, symbol: String, track: MixTrack, state: WritableKeyPath<MixTrack, Bool>) -> some View {
         let active = track[keyPath: state]
+        let kind: MobileMixFlagStyle.Kind = state == \MixTrack.isMuted ? .mute : .solo
         return Button {
             mix.adjusting(false)
             mix.update(track.id) { $0[keyPath: state].toggle() }
         } label: {
-            Image(systemName: symbol)
-                .foregroundStyle(active ? Color.white : Color.secondary)
+            Image(systemName: kind.symbol(active: active))
+                .foregroundStyle(active ? kind.tint : Color.secondary)
                 .frame(width: 44, height: 44)
-                .background(active ? StudioPalette.cobalt : Color.white.opacity(0.10), in: Circle())
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MobileMixFlagStyle(kind: kind, active: active, circular: true))
         .accessibilityLabel("\(title) \(track.name)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -169,17 +212,18 @@ struct MobileMixTimeline: View {
                 .equatable()
                 .contentShape(Rectangle())
                 .onTapGesture { select(track) }
-                .simultaneousGesture(scrubGesture(width: bounds.size.width, allowsTap: false))
+                .simultaneousGesture(scrubGesture(width: bounds.size.width))
         }
         .frame(height: Self.waveformHeight)
         .accessibilityHidden(true)
     }
 
-    private func scrubGesture(width: CGFloat, allowsTap: Bool) -> some Gesture {
-        DragGesture(minimumDistance: allowsTap ? 0 : 6)
+    private func scrubGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6)
             .onChanged { value in
                 guard width > 0, abs(value.translation.width) >= abs(value.translation.height) else { return }
-                scrub(duration * min(1, max(0, value.location.x / width)))
+                beginScrub()
+                setPosition(duration * min(1, max(0, value.location.x / width)))
             }
             .onEnded { _ in finishScrub() }
     }

@@ -6,11 +6,13 @@ struct MobileMixInspector: View {
     let inline: Bool
     let editTiming: () -> Void
     let reimagine: () -> Void
+    /// Pairs the faders and actions so the phone's short sheet shows every control without scrolling.
+    var paired = false
 
     var body: some View {
-        let channel = MobileMixChannelControls(mix: mix, track: track, inline: inline)
-        VStack(alignment: .leading, spacing: 12) {
-            if inline {
+        if inline {
+            let channel = MobileMixChannelControls(mix: mix, track: track, inline: true)
+            VStack(alignment: .leading, spacing: 12) {
                 channel.faders
                 MobileMixActionRows {
                     trim
@@ -19,8 +21,29 @@ struct MobileMixInspector: View {
                     laneMenu
                 }
                 channel.flags
-            } else {
-                channel
+            }
+        } else if paired {
+            let channel = MobileMixChannelControls(mix: mix, track: track, inline: false, pairsFaders: true)
+            VStack(alignment: .leading, spacing: 12) {
+                channel.faders
+                VStack(spacing: 8) {
+                    HStack(alignment: .top, spacing: 8) {
+                        channel.mute
+                        channel.solo
+                    }
+                    HStack(alignment: .top, spacing: 8) {
+                        trim
+                        cut
+                    }
+                    HStack(alignment: .top, spacing: 8) {
+                        reimagineAction
+                        laneMenu
+                    }
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                MobileMixChannelControls(mix: mix, track: track, inline: false)
                 trim
                 cut
                 reimagineAction
@@ -29,40 +52,42 @@ struct MobileMixInspector: View {
         }
     }
 
+    private var stretches: Bool { !inline }
+
     private var trim: some View {
         Button(action: editTiming) {
-            MobileMixActionLabel("Trim and position", symbol: "slider.horizontal.3", stretches: !inline)
+            MobileMixActionLabel("Trim and position", symbol: "slider.horizontal.3", stretches: stretches)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
+        .mobileMixHover()
     }
 
     private var cut: some View {
         Button { mix.splitAtPlayhead() } label: {
-            MobileMixActionLabel("Split at playhead", symbol: "scissors", stretches: !inline)
+            MobileMixActionLabel("Split at playhead", symbol: "scissors", stretches: stretches)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
         .disabled(!mix.canSplitAtPlayhead)
+        .mobileMixHover()
     }
 
     private var reimagineAction: some View {
         Button(action: reimagine) {
-            MobileMixActionLabel("Reimagine", symbol: "sparkles", stretches: !inline)
+            MobileMixActionLabel("Reimagine", symbol: "sparkles", stretches: stretches)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
         .accessibilityLabel("Reimagine in Compose")
+        .mobileMixHover()
     }
 
     private var laneMenu: some View {
         Menu {
-            if track.channelCount == 2 {
-                Button("Split stereo channels", systemImage: "waveform.path") { mix.splitStereo() }
-            }
-            Button("Split tonal and transient audio", systemImage: "waveform.path.ecg") { mix.splitTonalAndTransients() }
-            Button("Remove track", systemImage: "minus.circle", role: .destructive) { mix.remove(track) }
+            MobileMixLaneMenu(mix: mix, track: track)
         } label: {
-            MobileMixActionLabel("Track options", symbol: "ellipsis", stretches: !inline)
+            MobileMixActionLabel("Track options", symbol: "ellipsis", stretches: stretches)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
+        .mobileMixHover()
     }
 }
 
@@ -70,6 +95,7 @@ struct MobileMixChannelControls: View {
     let mix: MobileMixStudio
     let track: MixTrack
     let inline: Bool
+    var pairsFaders = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -79,8 +105,8 @@ struct MobileMixChannelControls: View {
     }
 
     @ViewBuilder var faders: some View {
-        if inline {
-            HStack(spacing: 32) {
+        if inline || pairsFaders {
+            HStack(alignment: .top, spacing: inline ? 32 : 20) {
                 gain
                 pan
             }
@@ -92,33 +118,27 @@ struct MobileMixChannelControls: View {
         }
     }
 
+    private var gainText: String { track.gainDB.formatted(.number.precision(.fractionLength(1))) + " dB" }
+
     private var gain: some View {
         VStack(alignment: .leading, spacing: 0) {
-            LabeledContent("Gain", value: track.gainDB.formatted(.number.precision(.fractionLength(1))) + " dB")
+            LabeledContent("Gain", value: gainText)
                 .accessibilityHidden(true)
-            Slider(value: binding(\.gainDB), in: min(-60, track.gainDB)...max(24, track.gainDB), step: 0.5,
-                   onEditingChanged: mix.adjusting) {
-                Text("Gain")
-            }
-            .frame(minHeight: 44)
-            .accessibilityValue(track.gainDB.formatted(.number.precision(.fractionLength(1))) + " decibels")
-            .accessibilityIdentifier("mix-gain-\(track.id.uuidString)")
+            StudioSlider("Gain", value: binding(\.gainDB), in: min(-60, track.gainDB)...max(24, track.gainDB), step: 0.5,
+                         detent: 0, fill: .fromDetent,
+                         valueText: track.gainDB.formatted(.number.precision(.fractionLength(1))) + " decibels",
+                         identifier: "mix-gain-\(track.id.uuidString)", onEditingChanged: mix.adjusting)
         }
-        .tint(StudioPalette.cobalt)
     }
 
     private var pan: some View {
         VStack(alignment: .leading, spacing: 0) {
             LabeledContent("Pan", value: panLabel)
                 .accessibilityHidden(true)
-            Slider(value: binding(\.pan), in: -1...1, step: 0.05, onEditingChanged: mix.adjusting) {
-                Text("Pan")
-            }
-            .frame(minHeight: 44)
-            .accessibilityValue(panLabel)
-            .accessibilityIdentifier("mix-pan-\(track.id.uuidString)")
+            StudioSlider("Pan", value: binding(\.pan), in: -1...1, step: 0.05, detent: 0, fill: .fromDetent,
+                         valueText: panLabel, identifier: "mix-pan-\(track.id.uuidString)",
+                         onEditingChanged: mix.adjusting)
         }
-        .tint(StudioPalette.cobalt)
     }
 
     private var panLabel: String {
@@ -139,21 +159,21 @@ struct MobileMixChannelControls: View {
                 solo
             }
         }
-        .buttonStyle(MobileStudioButtonStyle(.secondary))
     }
 
-    private var mute: some View { flag("Mute", symbol: "speaker.slash", id: "mix-mute", key: \.isMuted) }
-    private var solo: some View { flag("Solo", symbol: "headphones", id: "mix-solo", key: \.isSolo) }
+    var mute: some View { flag("Mute", kind: .mute, id: "mix-mute", key: \.isMuted) }
+    var solo: some View { flag("Solo", kind: .solo, id: "mix-solo", key: \.isSolo) }
 
-    private func flag(_ title: String, symbol: String, id: String, key: WritableKeyPath<MixTrack, Bool>) -> some View {
+    private func flag(_ title: String, kind: MobileMixFlagStyle.Kind, id: String,
+                      key: WritableKeyPath<MixTrack, Bool>) -> some View {
         let active = track[keyPath: key]
         return Button {
             mix.adjusting(false)
             mix.update(track.id) { $0[keyPath: key].toggle() }
         } label: {
-            MobileMixActionLabel(title, symbol: active ? "checkmark" : symbol, stretches: !inline)
+            MobileMixActionLabel(title, symbol: kind.symbol(active: active), stretches: !inline)
         }
-        .buttonStyle(MobileStudioButtonStyle(active ? .primary : .secondary))
+        .buttonStyle(MobileMixFlagStyle(kind: kind, active: active))
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("\(id)-\(track.id.uuidString)")
     }
@@ -164,5 +184,12 @@ struct MobileMixChannelControls: View {
         } set: { value in
             mix.update(track.id) { $0[keyPath: key] = value }
         }
+    }
+}
+
+extension View {
+    /// Pointer lift for the Mix capsules on iPad.
+    func mobileMixHover() -> some View {
+        contentShape(.hoverEffect, Capsule()).hoverEffect(.highlight)
     }
 }

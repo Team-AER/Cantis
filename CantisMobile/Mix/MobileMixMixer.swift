@@ -41,6 +41,8 @@ struct MobileMixMixer: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 8))
+            .hoverEffect(.highlight)
             .accessibilityLabel(track.name)
             .accessibilityValue(track.channelCount == 2 ? "Stereo" : "Mono")
             .accessibilityAddTraits(selected ? .isSelected : [])
