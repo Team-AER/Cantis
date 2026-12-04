@@ -142,10 +142,11 @@ private struct WorkspaceHeader: View {
         }
     }
 
-    /// A drop on the tab itself adds the audio after the last track and opens Mix, unless the
-    /// editor can't take it.
+    /// A drop on the tab itself adds the audio after the last track and opens Mix. If the editor
+    /// can't take it, Mix opens on the reason.
     private func addToMix(_ audio: [URL]) {
-        if editor.importFiles(audio) { sidebar.selectedSection = .musicEditor }
+        editor.importFiles(audio)
+        sidebar.selectedSection = .musicEditor
     }
 }
 

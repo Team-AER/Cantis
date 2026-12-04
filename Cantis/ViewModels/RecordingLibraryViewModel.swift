@@ -15,10 +15,19 @@ final class RecordingLibraryViewModel {
     private(set) var issues: [RecordingLibraryStore.Issue] = []
     private(set) var importing = false
     private(set) var waveforms: [UUID: [Float]] = [:]
+    /// False until the first listing returns, so an unread library is not shown as empty.
+    private(set) var loaded = false
     var selectedID: UUID?
     /// A short confirmation, such as a file that was already in the library.
     var notice: String?
     var errorMessage: String?
+
+    /// Files dropped or chosen while an import runs. That import takes them in before it finishes.
+    @ObservationIgnored private var queuedImports: [URL] = []
+    /// Sleeve waveforms being read, by recording. A row that reappears joins the read in flight.
+    @ObservationIgnored private var waveformReads: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+    /// Decoding is disk- and CPU-heavy, so only a few sleeves read at once.
+    @ObservationIgnored private let waveformSlots = Slots(2)
 
     init(store: RecordingLibraryStore = RecordingLibraryStore()) {
         self.store = store
@@ -34,31 +43,41 @@ final class RecordingLibraryViewModel {
         missingAudio = contents.missingAudio
         showsTime = Self.sharingNameAndDay(contents.recordings)
         issues = contents.issues
+        loaded = true
         if let selectedID, !recordings.contains(where: { $0.id == selectedID }) { self.selectedID = nil }
     }
 
-    /// Imports files chosen or dropped in Library, selects the first, and reports duplicates and failures.
+    /// Imports files chosen or dropped in Library, selects the first, and reports duplicates and
+    /// failures. Files that arrive while an import runs join it.
     func importFiles(_ urls: [URL]) async {
-        guard !urls.isEmpty, !importing else { return }
+        guard !urls.isEmpty else { return }
+        queuedImports += urls
+        guard !importing else { return }
         importing = true
         notice = nil
         defer { importing = false }
         var failures: [String] = []
         var reused: [String] = []
         var first: UUID?
-        for url in urls {
-            do {
-                let result = try await store.importRecording(from: url)
-                if first == nil { first = result.recording.id }
-                if result.reused { reused.append(result.recording.title) }
-            } catch {
-                failures.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+        var total = 0
+        while !queuedImports.isEmpty {
+            let batch = queuedImports
+            queuedImports.removeAll()
+            total += batch.count
+            for url in batch {
+                do {
+                    let result = try await store.importRecording(from: url)
+                    if first == nil { first = result.recording.id }
+                    if result.reused { reused.append(result.recording.title) }
+                } catch {
+                    failures.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+                }
             }
         }
         await reload()
         if let first { selectedID = first }
         if !reused.isEmpty {
-            let message = if urls.count == 1 {
+            let message = if total == 1 {
                 "\(reused[0]) is already in your library, so Cantis selected it."
             } else if reused.count == 1 {
                 "\(reused[0]) was already in your library and wasn’t added again."
@@ -80,8 +99,12 @@ final class RecordingLibraryViewModel {
         return store.audioURL(result.recording)
     }
 
+    /// The folder holding everything for a recording, readable or not.
+    func folder(for id: UUID) -> URL { store.folder(id) }
+
     /// Removes a recording's folder, including one whose record could not be read.
     func delete(_ id: UUID) async {
+        cancelWaveform(id)
         do {
             try await store.deleteRecording(id)
             waveforms[id] = nil
@@ -91,14 +114,53 @@ final class RecordingLibraryViewModel {
         await reload()
     }
 
-    /// Reads the sleeve waveform once per recording, off the main actor.
-    func loadWaveform(for recording: LibraryRecording) async {
-        guard waveforms[recording.id] == nil else { return }
+    /// Reads the sleeve waveform once per recording, off the main actor, a few at a time.
+    func loadWaveform(for recording: LibraryRecording) {
+        let id = recording.id
+        guard waveforms[id] == nil, waveformReads[id] == nil else { return }
         let audio = store.audioURL(recording), cache = store.waveformCacheURL(recording)
-        let peaks = await Task.detached(priority: .utility) {
-            RecordingLibraryStore.waveform(of: audio, cache: cache)
-        }.value
-        waveforms[recording.id] = peaks
+        let token = UUID()
+        let task = Task { [weak self, slots = waveformSlots] in
+            await slots.acquire()
+            defer {
+                slots.release()
+                if self?.waveformReads[id]?.token == token { self?.waveformReads[id] = nil }
+            }
+            guard !Task.isCancelled else { return }
+            let read = Task.detached(priority: .utility) { try RecordingLibraryStore.waveform(of: audio, cache: cache) }
+            let peaks = try? await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
+            if let peaks, !Task.isCancelled { self?.waveforms[id] = peaks }
+        }
+        waveformReads[id] = (token, task)
+    }
+
+    /// Stops every sleeve read, for example when Library goes off screen. Rows ask again when shown.
+    func cancelWaveforms() {
+        for id in waveformReads.keys { cancelWaveform(id) }
+    }
+
+    private func cancelWaveform(_ id: UUID) {
+        waveformReads.removeValue(forKey: id)?.task.cancel()
+    }
+
+    /// A fixed number of turns, handed to waiters in order.
+    @MainActor private final class Slots {
+        private var free: Int
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        init(_ count: Int) { free = count }
+
+        func acquire() async {
+            if free > 0 {
+                free -= 1
+            } else {
+                await withCheckedContinuation { waiting.append($0) }
+            }
+        }
+
+        func release() {
+            if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+        }
     }
 
     /// Recordings whose title and calendar day match another recording's.

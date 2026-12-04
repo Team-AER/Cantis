@@ -134,12 +134,12 @@ final class RecordingLibraryStoreTests: XCTestCase {
         let recording = try await store.importRecording(from: try tone(440, named: "Wave.wav")).recording
         let cache = store.waveformCacheURL(recording)
 
-        let peaks = RecordingLibraryStore.waveform(of: store.audioURL(recording), cache: cache)
+        let peaks = try RecordingLibraryStore.waveform(of: store.audioURL(recording), cache: cache)
 
         XCTAssertEqual(peaks.count, RecordingLibraryStore.waveformBins)
         XCTAssertEqual(peaks.max() ?? 0, 1, accuracy: 0.0001)
         XCTAssertEqual(try Data(contentsOf: cache).count, RecordingLibraryStore.waveformBins)
-        let cached = RecordingLibraryStore.waveform(of: URL(fileURLWithPath: "/nonexistent.wav"), cache: cache)
+        let cached = try RecordingLibraryStore.waveform(of: URL(fileURLWithPath: "/nonexistent.wav"), cache: cache)
         XCTAssertEqual(cached.count, peaks.count)
     }
 }

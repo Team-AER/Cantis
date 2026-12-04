@@ -40,11 +40,11 @@ enum DemoRender {
                 }
                 continuation.yield(.saving)
                 let url = try writeTones(seed: seed, in: directory)
-                if Task.isCancelled {
+                // A cancel can land after the check, so a take nobody will receive is removed too.
+                guard !Task.isCancelled, case .enqueued = continuation.yield(.completed(audioURL: url)) else {
                     try? FileManager.default.removeItem(at: url)
                     throw CancellationError()
                 }
-                continuation.yield(.completed(audioURL: url))
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)

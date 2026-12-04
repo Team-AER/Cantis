@@ -23,16 +23,38 @@ enum AudioDrop {
     }
 }
 
+extension UTType {
+    /// Marks a recording dragged out of Library's own list.
+    static let libraryRecording = UTType(exportedAs: "app.aer.cantis.library-recording")
+}
+
+/// A recording on its way out of Library: its file, plus a marker its own list recognises.
+struct LibraryRecordingDrag: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(exporting: \.url)
+        DataRepresentation(exportedContentType: .libraryRecording) { _ in Data() }
+    }
+}
+
 /// A drop target for audio files. Drags that declare another kind of content are refused before
 /// they highlight anything, and only the audio among the dropped files reaches `perform`.
 struct AudioDropDelegate: DropDelegate {
     var enabled = true
+    /// Recordings dragged from Library's list, which that list already holds.
+    var refusesLibraryRecordings = false
     var targeted: (Bool) -> Void = { _ in }
     var hover: (CGPoint?) -> Void = { _ in }
     let perform: ([URL], CGPoint) -> Void
 
     func validateDrop(info: DropInfo) -> Bool {
-        enabled && info.itemProviders(for: [.url]).contains(where: AudioDrop.mayBeAudio)
+        enabled && info.itemProviders(for: [.url]).contains(where: accepts)
+    }
+
+    private func accepts(_ provider: NSItemProvider) -> Bool {
+        AudioDrop.mayBeAudio(provider)
+            && !(refusesLibraryRecordings && provider.registeredContentTypes.contains(.libraryRecording))
     }
 
     func dropEntered(info: DropInfo) {
@@ -53,7 +75,7 @@ struct AudioDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         targeted(false)
         hover(nil)
-        let providers = info.itemProviders(for: [.url]).filter(AudioDrop.mayBeAudio)
+        let providers = info.itemProviders(for: [.url]).filter(accepts)
         guard enabled, !providers.isEmpty else { return false }
         let location = info.location
         Task { @MainActor in
@@ -75,10 +97,13 @@ struct AudioDropDelegate: DropDelegate {
 }
 
 extension View {
-    /// Offers the audio file to drop targets such as Mix and Finder. Views without playable audio stay put.
-    @ViewBuilder func audioDraggable<Preview: View>(_ url: URL?, @ViewBuilder preview: () -> Preview) -> some View {
-        if let url {
-            draggable(url, preview: preview)
+    /// Offers audio to drop targets such as Mix and Finder. The payload is read when a drag starts.
+    /// Views without playable audio stay put.
+    @ViewBuilder func audioDraggable<Payload: Transferable, Preview: View>(
+        _ payload: @autoclosure @escaping () -> Payload, enabled: Bool, @ViewBuilder preview: () -> Preview
+    ) -> some View {
+        if enabled {
+            draggable(payload(), preview: preview)
         } else {
             self
         }

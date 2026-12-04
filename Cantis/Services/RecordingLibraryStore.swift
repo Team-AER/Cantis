@@ -140,13 +140,16 @@ actor RecordingLibraryStore {
     }
 
     /// True for files this library already owns, which need no second copy.
-    nonisolated func holds(_ url: URL) -> Bool {
-        url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/")
+    nonisolated func holds(_ url: URL) -> Bool { Self.file(url, isInside: root) }
+
+    /// Compares standardized paths, so `/a/./b` and `/a/b` are the same file.
+    nonisolated static func file(_ url: URL, isInside folder: URL) -> Bool {
+        url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/")
     }
 
     /// The sleeve's peak envelope, read once in chunks and cached beside the recording.
-    /// Empty when the audio can't be decoded.
-    nonisolated static func waveform(of audio: URL, cache: URL) -> [Float] {
+    /// Empty when the audio can't be decoded; throws only when cancelled.
+    nonisolated static func waveform(of audio: URL, cache: URL) throws -> [Float] {
         if let data = try? Data(contentsOf: cache), data.count == waveformBins {
             return data.map { Float($0) / 255 }
         }
@@ -155,6 +158,7 @@ actor RecordingLibraryStore {
         var peaks = [Float](repeating: 0, count: waveformBins)
         let length = file.length
         while file.framePosition < length {
+            try Task.checkCancellation()
             let start = file.framePosition
             guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0,
                   let channels = buffer.floatChannelData else { break }
@@ -181,6 +185,9 @@ actor RecordingLibraryStore {
     }
 
     // MARK: - Private
+
+    /// Everything for one recording lives in this folder.
+    nonisolated func folder(_ id: UUID) -> URL { directory(id) }
 
     private nonisolated func directory(_ id: UUID) -> URL {
         root.appending(path: id.uuidString, directoryHint: .isDirectory)

@@ -384,12 +384,10 @@ final class MusicEditorViewModelTests: XCTestCase {
 
         XCTAssertTrue(editor.importFiles([first]))
         XCTAssertTrue(editor.importFiles([queued]))
-        XCTAssertTrue(editor.isAdding(first))
-        XCTAssertTrue(editor.isAdding(queued))
+        XCTAssertEqual(Set(editor.filesBeingAdded), [first, queued])
         try await settle(editor)
 
-        XCTAssertFalse(editor.isAdding(first))
-        XCTAssertFalse(editor.isAdding(queued))
+        XCTAssertTrue(editor.filesBeingAdded.isEmpty)
         XCTAssertEqual(editor.session.tracks.count, 2)
     }
 

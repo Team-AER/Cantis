@@ -24,11 +24,12 @@ struct RecordingRowView: View {
                                     progress: loaded && player.duration > 0 ? player.progress : nil,
                                     lifted: hovered || playing)
                     Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
+                        .font(.caption2.weight(.bold))
+                        .imageScale(.small)
+                        .foregroundStyle(.primary)
                         .frame(width: 17, height: 17)
                         .background(playing ? StudioPalette.pink : StudioPalette.cobalt, in: Circle())
-                        .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.6) }
+                        .overlay { Circle().strokeBorder(.primary.opacity(0.35), lineWidth: 0.6) }
                         .padding(2)
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 }
@@ -106,7 +107,7 @@ struct RecordingSleeve: View {
     private func waveformPrint(_ peaks: [Float]) -> some View {
         Canvas { context, size in
             let side = min(size.width, size.height)
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.91)))
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(StudioPalette.paper))
             let inset = side * 0.1
             let width = size.width - inset * 2
             let mid = size.height / 2

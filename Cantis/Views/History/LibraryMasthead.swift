@@ -68,7 +68,6 @@ struct LibraryMasthead: View {
                 Button("Import recording…", systemImage: "plus") { choosingRecordings = true }
                     .buttonStyle(.studioSecondary)
                     .fixedSize()
-                    .disabled(recordings.importing)
                     .help("Copy audio files into your recordings")
             }
         }

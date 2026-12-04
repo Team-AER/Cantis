@@ -142,14 +142,17 @@ struct AudioImportView: View {
     }
 
     /// Saves a newly chosen clip to the recordings, then points the draft at the library's copy
-    /// unless the musician has changed the clip in the meantime.
+    /// unless the musician has changed the clip in the meantime. A take dragged from Library is
+    /// used where it is.
     private func kept(_ url: Binding<URL?>, slot: String) -> Binding<URL?> {
         Binding {
             url.wrappedValue
         } set: { chosen in
             url.wrappedValue = chosen
             keepFailures[slot] = nil
-            guard let chosen, !recordings.store.holds(chosen) else { return }
+            // Library's own recordings and takes are already kept; only outside files are copied in.
+            guard let chosen, !recordings.store.holds(chosen),
+                  !RecordingLibraryStore.file(chosen, isInside: FileUtilities.generatedAudioDirectory) else { return }
             Task {
                 do {
                     let copy = try await recordings.keep(chosen)

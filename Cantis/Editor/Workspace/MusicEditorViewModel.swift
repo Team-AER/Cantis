@@ -111,7 +111,11 @@ final class MusicEditorViewModel {
     /// busy they wait and join the end of the mix. Returns false when nothing will be added.
     @discardableResult
     func importFiles(_ urls: [URL], at index: Int? = nil) -> Bool {
-        guard !loadFailed, !urls.isEmpty else { return false }
+        guard !urls.isEmpty else { return false }
+        guard !loadFailed else {
+            errorMessage = "Your saved mix couldn’t be opened, so the audio wasn’t added. Start a new mix from Your mixes, then add it again."
+            return false
+        }
         let files = urls.map { ($0, nil as String?, 0.0) }
         if busy {
             pendingImports += files
@@ -121,10 +125,8 @@ final class MusicEditorViewModel {
         return true
     }
 
-    /// True while a file is being copied into the mix or waits to be.
-    func isAdding(_ url: URL) -> Bool {
-        importing.contains(url) || pendingImports.contains { $0.0 == url }
-    }
+    /// Files being copied into the mix or waiting to be.
+    var filesBeingAdded: [URL] { Array(importing) + pendingImports.map(\.0) }
 
     func addRedraw(_ url: URL, sourceID: UUID, in mixID: UUID, instrument: InstrumentLayer?) {
         guard !busy, !loadFailed, session.id == mixID,
@@ -156,7 +158,7 @@ final class MusicEditorViewModel {
         }
     }
 
-    private func importAudio(_ files: [(URL, String?, Double)], at index: Int? = nil) {
+    private func importAudio(_ files: [(URL, String?, Double)], at insertion: Int? = nil) {
         guard !busy, !loadFailed, !files.isEmpty else { return }
         let store = self.store, id = session.id
         importing = Set(files.map(\.0))
@@ -167,7 +169,7 @@ final class MusicEditorViewModel {
             var firstTitle: String?
             var adopted = false
             defer { if !adopted { store.discardImportedAudio(tracks, in: id) } }
-            for (index, entry) in files.enumerated() {
+            for (number, entry) in files.enumerated() {
                 try Task.checkCancellation()
                 let (url, name, offset) = entry
                 do {
@@ -178,7 +180,7 @@ final class MusicEditorViewModel {
                     tracks.append(contentsOf: newTracks)
                 } catch is CancellationError { throw CancellationError() }
                 catch { failures.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
-                self.progress = Double(index + 1) / Double(files.count)
+                self.progress = Double(number + 1) / Double(files.count)
             }
             try Task.checkCancellation()
             if let first = tracks.first {
@@ -186,7 +188,7 @@ final class MusicEditorViewModel {
                 if changed.tracks.isEmpty, changed.title == "Untitled mix" {
                     changed.title = firstTitle ?? first.name
                 }
-                let position = min(max(0, index ?? changed.tracks.count), changed.tracks.count)
+                let position = min(max(0, insertion ?? changed.tracks.count), changed.tracks.count)
                 changed.tracks.insert(contentsOf: tracks, at: position)
                 try self.commit(changed)
                 self.selectedID = first.id

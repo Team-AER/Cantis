@@ -7,6 +7,8 @@ enum StudioPalette {
     static let ink = Color(red: 107/255, green: 149/255, blue: 1)
     static let pink = Color(red: 1, green: 91/255, blue: 156/255)
     static let rule = Color.white.opacity(0.14)
+    /// The sleeve's printed paper.
+    static let paper = Color(white: 0.91)
 }
 
 struct StudioGrid: View {

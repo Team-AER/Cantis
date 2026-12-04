@@ -14,16 +14,16 @@ enum LibraryCollection: String, CaseIterable, Identifiable {
 final class HistoryViewModel {
     var collection: LibraryCollection = .takes
     var query = ""
-    var tracks: [GeneratedTrack] = [] {
-        // Resolving checks the disk, so it happens once per listing rather than per row redraw.
-        didSet { audioURLs = Dictionary(uniqueKeysWithValues: tracks.compactMap { track in
-            track.audioFilePath.flatMap(FileUtilities.resolveAudioPath).map { (track.id, $0) }
-        }) }
-    }
-    /// Each listed take's audio file, when it is on disk.
-    private(set) var audioURLs: [UUID: URL] = [:]
+    var tracks: [GeneratedTrack] = []
+    @ObservationIgnored private let generatedDirectory = FileUtilities.generatedAudioDirectory
     var selectedTrack: GeneratedTrack?
     var errorMessage: String?
+
+    /// Where a take's audio lives, worked out from its stored path without touching the disk, so
+    /// rows can offer it on every redraw. Whoever opens the file finds out whether it is there.
+    func audioURL(stored path: String) -> URL {
+        path.hasPrefix("/") ? URL(fileURLWithPath: path) : generatedDirectory.appending(path: path)
+    }
 
     func refresh(context: ModelContext) {
         let service = HistoryService(context: context)
