@@ -31,32 +31,195 @@ struct MobileStudioButtonStyle: ButtonStyle {
     }
 }
 
+/// The studio's one segmented control, in two dialects that follow the Mac:
+/// - `.view` switches what the page shows (Takes | Recordings, Timeline | Mixer): a paper thumb with a dark
+///   label in the charcoal capsule, like Compose's Easy | Advanced.
+/// - `.value` picks a value (15s | 30s): a cobalt thumb with a white label.
+///
+/// A single capsule thumb slides between the segments on the Mac's `.spring(duration: 0.32, bounce: 0.08)`.
+/// It follows a finger as soon as it lands on a segment and springs back if the touch is cancelled, so a
+/// change of mind mid-slide retargets the spring instead of restarting it. With Reduce Motion the thumb does
+/// not travel: the old one fades out and the new one in over 0.2 s.
+///
+/// Segments are `Button`s styled with `MobileStudioSegmentStyle(selected:)`; the call site keeps the
+/// selection and the `.isSelected` trait.
 struct MobileStudioSegments<Options: View>: View {
-    @ViewBuilder let options: Options
+    typealias Dialect = MobileStudioSegmentDialect
+    typealias Width = MobileStudioSegmentWidth
+
+    static var minimumFittedSegment: CGFloat { 120 }
+
+    private let dialect: Dialect
+    private let width: Width
+    private let options: Options
+    @State private var group = MobileStudioSegmentGroup()
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ dialect: Dialect = .value, width: Width = .fill, @ViewBuilder options: () -> Options) {
+        self.dialect = dialect
+        self.width = width
+        self.options = options()
+    }
+
+    private var fits: Bool { width == .fit || (width == .fitWhenRegular && sizeClass == .regular) }
 
     var body: some View {
-        HStack(spacing: 1) { options }
+        let control = HStack(spacing: 1) { options }
             .padding(3)
+            .backgroundPreferenceValue(MobileStudioThumbKey.self) { thumb in
+                if !reduceMotion, let thumb {
+                    GeometryReader { proxy in
+                        let frame = proxy[thumb.bounds]
+                        Capsule()
+                            .fill(dialect.thumb)
+                            // Holding the selected segment presses the thumb in place.
+                            .scaleEffect(thumb.pressedInPlace ? 0.95 : 1)
+                            .animation(MobileStudioMotion.press, value: thumb.pressedInPlace)
+                            .frame(width: frame.width, height: frame.height)
+                            .offset(x: frame.minX, y: frame.minY)
+                            .animation(MobileStudioMotion.select, value: thumb.segment)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
             .background(Color(white: 0.10), in: Capsule())
             .overlay { Capsule().strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
+            .environment(\.mobileStudioSegments,
+                         MobileStudioSegmentContext(group: group, dialect: dialect,
+                                                    minimumWidth: fits ? Self.minimumFittedSegment : 44))
             .accessibilityElement(children: .contain)
+        if fits {
+            control.fixedSize()
+        } else {
+            control
+        }
     }
+}
+
+enum MobileStudioSegmentDialect {
+    /// Switches what the page shows: paper thumb, dark label.
+    case view
+    /// Picks a value: cobalt thumb, white label.
+    case value
+
+    var thumb: Color { self == .view ? StudioPalette.paper : StudioPalette.cobalt }
+    var onThumb: Color { self == .view ? Color(white: 0.06) : .white }
+}
+
+/// `.fill` takes the width it is offered. `.fit` hugs its segments, each at least 120 pt wide;
+/// `.fitWhenRegular` does so only in a regular-width size class, so a phone keeps the full-width switch.
+enum MobileStudioSegmentWidth { case fill, fit, fitWhenRegular }
+
+/// The page's shared motion vocabulary.
+enum MobileStudioMotion {
+    /// A selection moves: segment thumbs, a selected lane.
+    static let select = Animation.spring(duration: 0.32, bounce: 0.08)
+    /// A panel arrives or leaves.
+    static let panel = Animation.spring(duration: 0.35, bounce: 0.12)
+    /// A state flips in place: mute, solo, a drop slot.
+    static let quick = Animation.smooth(duration: 0.22)
+    /// Content changes shape: lanes inserted or removed, a view swapped.
+    static let layout = Animation.smooth(duration: 0.3)
+    /// Pointer hover and finger press.
+    static let press = Animation.easeOut(duration: 0.14)
+    /// Determinate progress.
+    static let progress = Animation.linear(duration: 0.18)
+    /// Reduce Motion: things cross-fade in place instead of travelling.
+    static let fade = Animation.easeInOut(duration: 0.2)
 }
 
 struct MobileStudioSegmentStyle: ButtonStyle {
     let selected: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        MobileStudioSegment(configuration: configuration, selected: selected)
+    }
+}
+
+private struct MobileStudioSegment: View {
+    let configuration: ButtonStyleConfiguration
+    let selected: Bool
+    @State private var id = UUID()
+    @Environment(\.mobileStudioSegments) private var context
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    /// The thumb sits under the segment being pressed, otherwise under the selected one.
+    private var underThumb: Bool {
+        guard let pressed = context?.group.pressed else { return selected }
+        return pressed == id
+    }
+
+    private var dialect: MobileStudioSegmentDialect { context?.dialect ?? .value }
+
+    var body: some View {
+        let onThumb = underThumb
+        // Without a container (or with Reduce Motion) each segment draws its own thumb and cross-fades it.
+        let drawsOwnThumb = context == nil || reduceMotion
         configuration.label
-            .font(.subheadline.weight(selected ? .semibold : .medium))
-            .foregroundStyle(selected ? .white : .white.opacity(0.76))
-            .frame(minWidth: 44, minHeight: 44)
-            .background(selected ? StudioPalette.cobalt : .clear, in: Capsule())
+            // One weight for both states, so labels never reflow while the thumb travels.
+            .font(.subheadline.weight(.semibold))
+            // Only the colour follows the thumb; the label's place is the layout's business.
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.select) {
+                $0.foregroundStyle(onThumb ? dialect.onThumb : .white.opacity(0.76))
+            }
+            .frame(minWidth: context?.minimumWidth ?? 44, minHeight: 44)
+            .background {
+                if drawsOwnThumb {
+                    Capsule()
+                        .fill(dialect.thumb)
+                        .animation(MobileStudioMotion.fade) { $0.opacity(onThumb ? 1 : 0) }
+                }
+            }
+            .anchorPreference(key: MobileStudioThumbKey.self, value: .bounds) { bounds in
+                onThumb ? MobileStudioThumb(segment: id, bounds: bounds,
+                                            pressedInPlace: configuration.isPressed && selected) : nil
+            }
             .contentShape(Capsule())
             .contentShape(.hoverEffect, Capsule())
             .hoverEffect(.highlight)
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
+            .opacity(isEnabled ? 1 : 0.45)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                guard let group = context?.group else { return }
+                if pressed {
+                    group.pressed = id
+                } else if group.pressed == id {
+                    group.pressed = nil
+                }
+            }
+            .onDisappear {
+                if context?.group.pressed == id { context?.group.pressed = nil }
+            }
+    }
+}
+
+/// Which segment a finger is on, shared by one control's segments.
+@MainActor @Observable
+final class MobileStudioSegmentGroup {
+    var pressed: UUID?
+}
+
+struct MobileStudioSegmentContext {
+    let group: MobileStudioSegmentGroup
+    let dialect: MobileStudioSegmentDialect
+    let minimumWidth: CGFloat
+}
+
+extension EnvironmentValues {
+    @Entry var mobileStudioSegments: MobileStudioSegmentContext? = nil
+}
+
+private struct MobileStudioThumb: Equatable {
+    let segment: UUID
+    let bounds: Anchor<CGRect>
+    let pressedInPlace: Bool
+}
+
+private struct MobileStudioThumbKey: PreferenceKey {
+    static var defaultValue: MobileStudioThumb? { nil }
+    static func reduce(value: inout MobileStudioThumb?, nextValue: () -> MobileStudioThumb?) {
+        value = value ?? nextValue()
     }
 }

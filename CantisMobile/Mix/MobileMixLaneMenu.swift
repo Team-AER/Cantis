@@ -10,6 +10,11 @@ struct MobileMixLaneMenu: View {
 
     var body: some View {
         if editTiming != nil || reimagine != nil {
+            // The inspector's order: Mute, Solo, Trim, Split, Reimagine, then the track's other options.
+            Section {
+                flag(track.isMuted ? "Unmute" : "Mute", symbol: "speaker.slash", key: \.isMuted)
+                flag(track.isSolo ? "Unsolo" : "Solo", symbol: "headphones", key: \.isSolo)
+            }
             Section {
                 if let editTiming {
                     Button("Trim and position", systemImage: "slider.horizontal.3") {
@@ -28,10 +33,6 @@ struct MobileMixLaneMenu: View {
                         reimagine()
                     }
                 }
-            }
-            Section {
-                flag(track.isMuted ? "Unmute" : "Mute", symbol: "speaker.slash", key: \.isMuted)
-                flag(track.isSolo ? "Unsolo" : "Solo", symbol: "headphones", key: \.isSolo)
             }
         }
         Section {
