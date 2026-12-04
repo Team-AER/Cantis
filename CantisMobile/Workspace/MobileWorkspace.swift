@@ -81,6 +81,7 @@ struct MobileWorkspace: View {
     @State private var libraryNavigationFrame = CGRect.zero
     @State private var printedResult: UUID?
     @State private var takeFlight: TakeFlight?
+    @State private var hostWindow = MobileHostWindow.Reference()
 
     private static let collapsedRailWidth: CGFloat = 72
 
@@ -136,6 +137,7 @@ struct MobileWorkspace: View {
                 }
             }
         }
+        .background { MobileHostWindow(reference: hostWindow) }
         .focusedSceneValue(\.mobileWorkspace, keyboardActions)
         .sheet(isPresented: $showingModels) { modelsSheet }
         .sensoryFeedback(.start, trigger: studio.active?.id) { _, id in id != nil }
@@ -242,6 +244,7 @@ struct MobileWorkspace: View {
                         .foregroundStyle(selected ? StudioPalette.ink : .secondary)
                         .frame(width: 48, height: 48)
                         .background(selected ? StudioPalette.ink.opacity(0.14) : .clear, in: Circle())
+                        .help(section.rawValue)
                         .transition(.opacity)
                 } else {
                     HStack(spacing: 9) {
@@ -267,7 +270,6 @@ struct MobileWorkspace: View {
         .buttonStyle(.plain)
         .contentShape(.hoverEffect, collapsed ? AnyShape(Circle()) : AnyShape(Capsule()))
         .hoverEffect(.highlight)
-        .help(collapsed ? section.rawValue : "")
         .accessibilityLabel(section.rawValue)
         .accessibilityShowsLargeContentViewer()
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -305,11 +307,11 @@ struct MobileWorkspace: View {
     }
 
     /// Hardware keyboard and menu bar actions; `MobileWorkspaceCommands` turns them into shortcuts. Destinations
-    /// stand aside while Compose or the workspace is presenting, so a sheet cannot be stranded. Space also waits
-    /// for any page's sheet, alert or text entry.
+    /// stand aside while any page or the workspace is presenting, so a sheet cannot be stranded; the Models sheet
+    /// alone closes when another destination is chosen. Space and Mix's commands also wait for text entry.
     private var keyboardActions: MobileWorkspaceActions {
-        let presenting = composePresenting || notice != nil
-        let spaceBlocked = presenting || showingModels || mixPresenting || libraryPresenting || textEntry.isEditing
+        let pagePresenting = composePresenting || mixPresenting || libraryPresenting
+        let covered = pagePresenting || notice != nil || showingModels
         let show: @MainActor (MobileSection) -> Void = { section in
             if section == .models {
                 openModels()
@@ -321,11 +323,12 @@ struct MobileWorkspace: View {
         let toggle: @MainActor () -> Void = { toggleSidebar() }
         let playPause: @MainActor () -> Void = { togglePlayback() }
         return MobileWorkspaceActions(section: selection,
-                                      show: presenting ? nil : show,
+                                      show: pagePresenting || notice != nil ? nil : show,
                                       toggleSidebar: isWide ? toggle : nil,
                                       sidebarCollapsed: sidebarCollapsed,
-                                      playPause: spaceBlocked || spaceTarget == nil ? nil : playPause,
-                                      typing: textEntry.isEditing)
+                                      playPause: covered || textEntry.isEditing || spaceTarget == nil ? nil : playPause,
+                                      mixCommandsApply: selection == .mix && !covered && !textEntry.isEditing
+                                          && studio.active == nil)
     }
 
     private var spaceTarget: MobileSpaceTarget? {
@@ -335,10 +338,8 @@ struct MobileWorkspace: View {
     }
 
     private func togglePlayback() {
-        // Sheets opened deeper in a page, such as take details, are not tracked here, but the key window knows.
-        let keyWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first(where: \.isKeyWindow)
-        guard keyWindow?.rootViewController?.presentedViewController == nil, let target = spaceTarget else { return }
+        // Sheets opened deeper in a page, such as take details, are not tracked here, but this scene's window knows.
+        guard hostWindow.window?.rootViewController?.presentedViewController == nil, let target = spaceTarget else { return }
         switch target {
         case .mix:
             mix.togglePlayback()
@@ -441,6 +442,7 @@ struct MobileWorkspace: View {
         }
         let flight = TakeFlight(id: result.id, title: result.libraryTitle, tags: result.libraryTags,
                                 origin: sleeve, destination: destination)
+        let departure = selection
         takeFlight = flight
         Task { @MainActor in
             // Let the sleeve appear at the pill before it moves.
@@ -449,8 +451,9 @@ struct MobileWorkspace: View {
             withAnimation(.easeIn(duration: 0.4), completionCriteria: .logicallyComplete) {
                 takeFlight?.landed = true
             } completion: {
-                openTake(flight.id)
                 takeFlight = nil
+                // A destination chosen during the flight, such as with ⌘1, wins over opening the take.
+                if selection == departure { openTake(flight.id) }
             }
         }
     }
@@ -460,8 +463,8 @@ struct MobileWorkspace: View {
         selection = .library
     }
 
-    /// Where the sleeve lands, in global coordinates: the Library icon in the sidebar, or the middle of the three
-    /// tabs, which sit at the top of a regular-width window and at the bottom of a phone.
+    /// Where the sleeve lands, in global coordinates: the Library icon in the sidebar, or the Library tab
+    /// measured in this scene's tab bar.
     private var libraryDestination: CGRect? {
         let side: CGFloat = 26
         let center: CGPoint
@@ -471,12 +474,8 @@ struct MobileWorkspace: View {
             center = sidebarCollapsed || type.isAccessibilitySize ? CGPoint(x: item.midX, y: item.midY)
                 : CGPoint(x: item.minX + 12 + 11, y: item.midY)
         } else {
-            guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                .flatMap(\.windows).first(where: \.isKeyWindow) else { return nil }
-            let bounds = window.bounds
-            let insets = window.safeAreaInsets
-            center = sizeClass == .regular ? CGPoint(x: bounds.midX, y: insets.top + 28)
-                : CGPoint(x: bounds.midX, y: bounds.maxY - max(insets.bottom, 20) - 22)
+            guard let item = hostWindow.tabItemFrame(named: MobileSection.library.rawValue) else { return nil }
+            center = CGPoint(x: item.midX, y: item.midY)
         }
         return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
     }
@@ -495,11 +494,14 @@ struct MobileWorkspace: View {
 }
 
 /// Whether a text field or text view is being edited anywhere in the app, so bare-key shortcuts such as
-/// Space stand aside. SwiftUI text fields are backed by UIKit, which announces editing for both kinds.
+/// Space stand aside. SwiftUI text fields are backed by UIKit, which announces editing for both kinds. Each
+/// editor is tracked on its own, so one field starting before another finishes cannot clear the state.
 @MainActor @Observable
 final class MobileTextEntry {
-    private(set) var isEditing = false
+    private var editors: Set<ObjectIdentifier> = []
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    var isEditing: Bool { !editors.isEmpty }
 
     init() {
         let changes: [(Notification.Name, Bool)] = [
@@ -507,13 +509,70 @@ final class MobileTextEntry {
             (UITextView.textDidBeginEditingNotification, true), (UITextView.textDidEndEditingNotification, false)
         ]
         for (name, editing) in changes {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.isEditing = editing }
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let editor = note.object.map({ ObjectIdentifier($0 as AnyObject) }) else { return }
+                MainActor.assumeIsolated {
+                    if editing { self?.editors.insert(editor) } else { self?.editors.remove(editor) }
+                }
             })
         }
     }
 
     isolated deinit {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+}
+
+/// Finds the window that hosts the workspace, so presentation checks and tab measurements use this scene
+/// rather than whichever window happens to be key.
+private struct MobileHostWindow: UIViewRepresentable {
+    final class Reference {
+        weak var window: UIWindow?
+
+        /// The tab bar item with this title, in window coordinates; the tab bar itself when its items are not
+        /// exposed. `nil` without a visible tab bar.
+        func tabItemFrame(named title: String) -> CGRect? {
+            guard let window, let bar = Self.first(UITabBar.self, in: window), !bar.isHidden, bar.window != nil else {
+                return nil
+            }
+            let item = Self.views(in: bar).first { $0.accessibilityLabel == title && !$0.bounds.isEmpty }
+            let view = item ?? bar
+            return view.convert(view.bounds, to: window)
+        }
+
+        private static func first<View: UIView>(_ type: View.Type, in root: UIView) -> View? {
+            views(in: root).lazy.compactMap { $0 as? View }.first
+        }
+
+        private static func views(in root: UIView) -> [UIView] {
+            root.subviews.flatMap { [$0] + views(in: $0) }
+        }
+    }
+
+    let reference: Reference
+
+    func makeUIView(context: Context) -> HostView {
+        HostView(reference: reference)
+    }
+
+    func updateUIView(_ view: HostView, context: Context) {}
+
+    final class HostView: UIView {
+        private let reference: Reference
+
+        init(reference: Reference) {
+            self.reference = reference
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            reference.window = window
+        }
     }
 }

@@ -20,6 +20,9 @@ struct MobileMixTimeline: View {
     @State private var targetedLane: UUID?
     @State private var slotTargeted = false
     @State private var timelineTargeted = false
+    /// The drop slot stays offered briefly after `dragging` ends, so moving between a lane and the gap
+    /// below it does not make the slot blink in and out.
+    @State private var slotOffered = false
 
     private static let standardRulerHeight: CGFloat = 44
     private static let laneTitleHeight: CGFloat = 44
@@ -70,13 +73,21 @@ struct MobileMixTimeline: View {
                     }
                     .id(track.id)
             }
-            if (addTrack != nil && mix.session.tracks.count == 1) || (dropAudio != nil && dragging) {
+            if (addTrack != nil && mix.session.tracks.count == 1) || (dropAudio != nil && (dragging || slotOffered)) {
                 addLane(addTrack)
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
             dropAudio?(urls, nil) ?? false
         } isTargeted: { timelineTargeted = $0 }
+        .task(id: dragging) {
+            guard !dragging else {
+                slotOffered = true
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { slotOffered = false }
+        }
         .overlay {
             GeometryReader { bounds in
                 let width = bounds.size.width - labelWidth
@@ -134,7 +145,7 @@ struct MobileMixTimeline: View {
     /// The empty lane at the end. It imports from Files when tapped and takes dropped audio as a new last track.
     private func addLane(_ action: (() -> Void)?) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10)
-        let label = Label(dragging ? "Drop to add a track" : "Add another track", systemImage: "plus")
+        let label = Label(dragging || slotOffered ? "Drop to add a track" : "Add another track", systemImage: "plus")
             .font(.subheadline.weight(.medium))
             .foregroundStyle(slotTargeted ? StudioPalette.ink : .secondary)
             .frame(maxWidth: .infinity, minHeight: max(waveformHeight, 44))
