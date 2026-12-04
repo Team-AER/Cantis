@@ -7,13 +7,16 @@ struct MobileModelsView: View {
     @State private var selectedPack = MobilePack.sft
     @State private var choosingFolder = false
     @State private var readyPacks = Set<MobilePack>()
+    @State private var freeBytes: Int64?
     @State private var feedback: String?
-    @State private var showFiles = false
-    @State private var showTurbo = false
+    @State private var checks = 0
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var device: String { MobileSetupFacts.device }
+    private var sftReady: Bool { readyPacks.contains(.sft) }
 
     var body: some View {
         GeometryReader { bounds in
@@ -27,13 +30,13 @@ struct MobileModelsView: View {
                     }
                     Divider()
                     if columns {
-                        HStack(alignment: .top, spacing: 36) {
-                            sftPack.frame(maxWidth: .infinity)
-                            options.frame(width: min(350, bounds.size.width * 0.37))
+                        HStack(alignment: .top, spacing: 32) {
+                            sftCard.frame(maxWidth: .infinity)
+                            sideColumn.frame(width: min(380, bounds.size.width * 0.38))
                         }
                     } else {
-                        sftPack
-                        options
+                        sftCard
+                        sideColumn
                     }
                 }
                 .padding(.horizontal, sizeClass == .regular ? 28 : 20)
@@ -48,6 +51,14 @@ struct MobileModelsView: View {
         .accessibilityIdentifier("models-workspace")
         .onAppear { refresh() }
         .onChange(of: phase) { _, next in if next == .active { refresh() } }
+        .sensoryFeedback(trigger: installer.outcome) { _, outcome in
+            switch outcome {
+            case .installed: .success
+            case .failed: .error
+            case .cancelled, nil: nil
+            }
+        }
+        .sensoryFeedback(.selection, trigger: checks)
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             do {
                 let source = try result.get()
@@ -58,67 +69,171 @@ struct MobileModelsView: View {
         }
     }
 
-    private var sftPack: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("SFT")
-                .font(.system(.largeTitle, design: .default, weight: .semibold))
-                .tracking(-1.4)
-                .accessibilityAddTraits(.isHeader)
-            Text("Create 15- or 30-second takes on this device.")
-                .font(.body).foregroundStyle(.secondary)
-            Label("About 9.5 GB on disk", systemImage: "internaldrive")
+    // MARK: Detailed model
+
+    @ViewBuilder private var sftCard: some View {
+        if sftReady {
+            readyCard
+        } else {
+            setupCard
+        }
+    }
+
+    private var setupCard: some View {
+        MobileSetupPanel(highlighted: true) {
+            MobileSetupTitle(pack: .sft, large: true)
+            Text("Makes 15 and 30 second takes on this \(device).")
+                .font(.body)
+                .foregroundStyle(.secondary)
+            storage(for: .sft)
+            if !MobileStudio.supportsInference { simulatorNote }
+            Divider().overlay(StudioPalette.rule)
+            VStack(alignment: .leading, spacing: 18) {
+                MobileSetupStep(number: 1, total: 3, title: "Get the prepared SFT folder",
+                                detail: "It’s made on a Mac with the Cantis model tools and is named SFT. See Model setup in the Cantis guide.")
+                MobileSetupStep(number: 2, total: 3, title: "Copy it into Cantis",
+                                detail: "Connect this \(device) to the Mac and drag the folder onto Cantis in the \(device)’s Files list in Finder. Or put it in the Files app under On My \(device) › Cantis.")
+                MobileSetupStep(number: 3, total: 3, title: "Let Cantis check it",
+                                detail: "Tap Check installed files. If the folder is somewhere else in Files, choose it with Import SFT folder and Cantis copies and verifies it.")
+            }
+            packAction(.sft)
+            Divider().overlay(StudioPalette.rule)
+            MobileSetupWithoutModel()
+        }
+    }
+
+    private var readyCard: some View {
+        MobileSetupPanel(highlighted: false) {
+            HStack(alignment: .top) {
+                MobileSetupTitle(pack: .sft, large: true)
+                Spacer(minLength: 12)
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.title)
+                    .foregroundStyle(StudioPalette.ink)
+                    .accessibilityHidden(true)
+            }
+            Text("Ready to make 15 and 30 second takes on this \(device).")
+                .font(.body)
+                .foregroundStyle(.secondary)
+            Label("Installed", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(StudioPalette.ink)
+            storage(for: .sft)
+            if !MobileStudio.supportsInference { simulatorNote }
+        }
+    }
+
+    private var simulatorNote: some View {
+        Label("Generate on a physical iPhone or iPad.", systemImage: "iphone")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    /// The disk requirement for a missing pack, or what an installed pack uses, with the device's free space.
+    private func storage(for pack: MobilePack) -> some View {
+        let needed = pack.approximateBytes
+        let installed = readyPacks.contains(pack)
+        let short = !installed && (freeBytes.map { $0 < needed } ?? false)
+        var text = installed ? "Uses about \(MobileSetupFacts.size(needed))" : "Needs about \(MobileSetupFacts.size(needed))"
+        if let freeBytes { text += " · \(MobileSetupFacts.size(freeBytes)) free on this \(device)" }
+        return VStack(alignment: .leading, spacing: 4) {
+            Label(text, systemImage: "internaldrive")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            packAction(.sft)
+            if short, let freeBytes {
+                Label("Free up about \(MobileSetupFacts.size(needed - freeBytes)) before copying.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(StudioPalette.pink)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(StudioPalette.panel, in: .rect(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.rule) }
     }
 
-    private var options: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            DisclosureGroup(isExpanded: $showTurbo) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("About 6.4 GB on disk").font(.subheadline)
-                    Text("Turbo uses the text and audio files in SFT.").font(.footnote).foregroundStyle(.secondary)
-                    packAction(.turbo)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
-            } label: { rowTitle("Turbo", subtitle: readyPacks.contains(.turbo) ? "Optional add-on · Installed" : "Optional add-on") }
-            Divider()
-            DisclosureGroup(isExpanded: $showFiles) {
-                Text("Choose a folder prepared for Cantis Mobile. You can also copy it into Cantis under On My iPhone or On My iPad in Files.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
-            } label: { Text("Model files").font(.headline).foregroundStyle(Color.white).frame(minHeight: 44) }
-            Divider()
+    // MARK: File checks and Turbo
+
+    private var sideColumn: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            filesPanel
+            turboPanel
+        }
+    }
+
+    private var filesPanel: some View {
+        MobileSetupPanel {
+            Text("Installed files")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                ForEach(MobilePack.allCases) { pack in
+                    HStack {
+                        Text(pack.rawValue).font(.subheadline.weight(.medium))
+                        Spacer()
+                        Label(readyPacks.contains(pack) ? "Found" : "Not found",
+                              systemImage: readyPacks.contains(pack) ? "checkmark.circle.fill" : "circle.dashed")
+                            .font(.subheadline)
+                            .foregroundStyle(readyPacks.contains(pack) ? StudioPalette.ink : .secondary)
+                    }
+                    .frame(minHeight: 36)
+                    .accessibilityElement(children: .combine)
+                    if pack != MobilePack.allCases.last { Divider().overlay(StudioPalette.rule) }
+                }
+            }
+            Text("Cantis looks for folders named SFT and Turbo in Files › On My \(device) › Cantis.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Button("Check installed files", systemImage: "arrow.clockwise") {
                 refresh()
+                checks += 1
                 feedback = readyPacks.isEmpty ? "No complete mobile pack found." : "Checked installed files."
-            }.buttonStyle(MobileStudioButtonStyle(.secondary))
-            if let feedback { Text(feedback).font(.footnote).foregroundStyle(.secondary) }
+            }
+            .buttonStyle(MobileStudioButtonStyle(.secondary))
+            if let feedback {
+                Text(feedback).font(.footnote).foregroundStyle(.secondary)
+            }
         }
     }
 
-    private func rowTitle(_ title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.headline).foregroundStyle(Color.white)
-            Text(subtitle).font(.subheadline).foregroundStyle(Color.white.opacity(0.67))
-        }.frame(minHeight: 44)
+    private var turboPanel: some View {
+        MobileSetupPanel {
+            MobileSetupTitle(pack: .turbo, large: false)
+            Text("Faster 8-step takes. Uses the text and audio files from the Detailed model.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            storage(for: .turbo)
+            if !readyPacks.contains(.turbo) {
+                Text(sftReady
+                     ? "Prepare a folder named Turbo the same way and copy it next to SFT, or import it here."
+                     : "Install the Detailed model first.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            packAction(.turbo)
+        }
     }
+
+    // MARK: Import
 
     @ViewBuilder private func packAction(_ pack: MobilePack) -> some View {
         if installer.pack == pack, let progress = installer.phase {
-            HStack {
+            HStack(spacing: 12) {
                 ProgressView()
-                Text(progress).font(.subheadline)
-                Spacer()
+                Text(progress)
+                    .font(.subheadline)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Cancel") { installer.cancel() }.buttonStyle(MobileStudioButtonStyle(.secondary))
             }
+            .padding(12)
+            .background(.white.opacity(0.05), in: .rect(cornerRadius: 10))
+            .accessibilityElement(children: .contain)
         } else if readyPacks.contains(pack) {
-            Label("Installed", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.medium)).foregroundStyle(StudioPalette.ink).padding(.vertical, 7)
+            if pack != .sft {
+                Label("Installed", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(StudioPalette.ink).padding(.vertical, 7)
+            }
         } else {
             Button {
                 selectedPack = pack
@@ -127,16 +242,20 @@ struct MobileModelsView: View {
             } label: {
                 Label("Import \(pack.rawValue) folder", systemImage: "folder")
             }
-            .buttonStyle(MobileStudioButtonStyle(.primary))
-            .disabled(installer.isInstalling || studio.active != nil || (pack == .turbo && !readyPacks.contains(.sft)))
+            .buttonStyle(MobileStudioButtonStyle(pack == .sft ? .primary : .secondary))
+            .disabled(installer.isInstalling || studio.active != nil || (pack == .turbo && !sftReady))
         }
         if installer.pack == pack, !installer.isInstalling, let message = installer.message, !readyPacks.contains(pack) {
-            Text(message).font(.footnote).foregroundStyle(.secondary)
+            Label(message, systemImage: installer.outcome == .failed ? "exclamationmark.circle" : "info.circle")
+                .font(.footnote)
+                .foregroundStyle(installer.outcome == .failed ? StudioPalette.pink : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func refresh() {
         readyPacks = Set(MobilePack.allCases.filter { $0.isPresent() })
+        freeBytes = MobileSetupFacts.freeBytes()
         studio.refreshModel()
     }
 }
