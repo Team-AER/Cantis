@@ -23,7 +23,16 @@ enum GenerationState: Equatable {
 @MainActor
 @Observable
 final class GenerationViewModel {
-    var prompt = ""
+    var prompt = "" {
+        didSet {
+            // Any edit other than the typing itself stops it where it stands.
+            if typingBrief != nil, prompt != typedPrompt { stopTypingBrief() }
+        }
+    }
+    /// The brief a preset is typing into `prompt`, while it types.
+    private(set) var typingBrief: String?
+    @ObservationIgnored private var typedPrompt: String?
+    @ObservationIgnored private var briefTyping: Task<Void, Never>?
     var lyrics = ""
     var tags: [String] = []
     var duration: Double = GenerationParameters.default.duration
@@ -77,6 +86,51 @@ final class GenerationViewModel {
             }
         }
         return nil
+    }
+
+    /// Types `text` into the brief over `duration`. Editing the brief stops the
+    /// typing where it stands, and generating finishes it first.
+    func typeBrief(_ text: String, over duration: Duration = .milliseconds(400)) {
+        stopTypingBrief()
+        let characters = Array(text)
+        guard !characters.isEmpty, duration > .zero else {
+            prompt = text
+            return
+        }
+        typingBrief = text
+        writeTypedPrompt("")
+        briefTyping = Task { [weak self] in
+            let clock = ContinuousClock()
+            let start = clock.now
+            var fraction = 0.0
+            while fraction < 1 {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let self, !Task.isCancelled else { return }
+                fraction = min(1, start.duration(to: clock.now) / duration)
+                let count = Int((Double(characters.count) * fraction).rounded(.up))
+                self.writeTypedPrompt(String(characters.prefix(count)))
+            }
+            self?.stopTypingBrief()
+        }
+    }
+
+    /// Writes the rest of a brief that is still typing.
+    func finishTypingBrief() {
+        guard let typingBrief else { return }
+        stopTypingBrief()
+        prompt = typingBrief
+    }
+
+    private func stopTypingBrief() {
+        briefTyping?.cancel()
+        briefTyping = nil
+        typingBrief = nil
+        typedPrompt = nil
+    }
+
+    private func writeTypedPrompt(_ text: String) {
+        typedPrompt = text
+        prompt = text
     }
 
     func useLofiExample() {
@@ -152,6 +206,7 @@ final class GenerationViewModel {
 
     func generate(in context: ModelContext) {
         guard !state.isBusy else { return }
+        finishTypingBrief()
         if let missingInput {
             state = .failed(missingInput)
             return

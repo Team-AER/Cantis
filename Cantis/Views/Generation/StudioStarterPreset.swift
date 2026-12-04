@@ -91,6 +91,8 @@ struct StudioStarterPreset: Identifiable, Equatable {
 struct StudioPresetJacket: View {
     let preset: StudioStarterPreset
     var selected = false
+    /// Pressed in while its brief types into the draft.
+    var pressed = false
     var ghost = false
     var hint = "Write this brief into your draft."
     let apply: () -> Void
@@ -102,6 +104,7 @@ struct StudioPresetJacket: View {
         Button(action: apply) {
             VStack(alignment: .leading, spacing: 9) {
                 RecordSleeve(name: preset.name, tags: preset.tags, lifted: hovered || selected)
+                    .scaleEffect(pressed ? 0.98 : 1)
                     .opacity(ghost && !hovered ? 0.42 : 1)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
@@ -132,6 +135,7 @@ struct StudioPresetJacket: View {
         .onHover { hovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
+        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.3), value: pressed)
         .help(preset.summary)
         .accessibilityLabel(preset.name)
         .accessibilityValue("\(preset.summary), \(Int(preset.duration)) seconds")
