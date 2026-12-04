@@ -7,6 +7,8 @@ struct MobileLibraryView: View {
     let studio: MobileStudio
     let player: MobilePlayer
     @Binding var requestedTake: UUID?
+    /// True while this page shows a sheet, dialog, alert or file picker, so the workspace's shortcuts stand aside.
+    @Binding var presenting: Bool
     let compose: () -> Void
     let reuse: (RenderMeasurement) -> Void
     let useReference: (MobilePersonalRecording) -> Void
@@ -38,6 +40,7 @@ struct MobileLibraryView: View {
     @State private var favoriteToggles = 0
     @State private var exportTake: RenderMeasurement?
     @State private var pendingDeletion: MobilePersonalRecording?
+    @State private var pendingTakeDeletion: RenderMeasurement?
     @State private var deleting = false
     /// Recordings that share a name and day with another, so their rows add the time of day.
     @State private var recordingsShowingTime: Set<UUID> = []
@@ -68,11 +71,12 @@ struct MobileLibraryView: View {
     }
 
     init(studio: MobileStudio, player: MobilePlayer, requestedTake: Binding<UUID?> = .constant(nil),
-         compose: @escaping () -> Void, reuse: @escaping (RenderMeasurement) -> Void,
+         presenting: Binding<Bool> = .constant(false), compose: @escaping () -> Void, reuse: @escaping (RenderMeasurement) -> Void,
          useReference: @escaping (MobilePersonalRecording) -> Void, addToMix: @escaping (URL) -> Void) {
         self.studio = studio
         self.player = player
         _requestedTake = requestedTake
+        _presenting = presenting
         self.compose = compose
         self.reuse = reuse
         self.useReference = useReference
@@ -84,6 +88,9 @@ struct MobileLibraryView: View {
     private var selectedTake: RenderMeasurement? { studio.history.first { $0.id.uuidString == takeID } }
     private var selectedRecording: MobilePersonalRecording? { recordings.first { $0.id.uuidString == recordingID } }
     private var canImport: Bool { !importing && !studio.importingAudio }
+    private var isPresenting: Bool {
+        showingImporter || exportTake != nil || pendingDeletion != nil || pendingTakeDeletion != nil || libraryError != nil
+    }
 
     private var matchingTakes: [RenderMeasurement] {
         let text = search
@@ -186,6 +193,15 @@ struct MobileLibraryView: View {
                 Text("This removes the Cantis copy of \(recording.originalName).")
             }
         }
+        .confirmationDialog("Delete this take?", isPresented: Binding(
+            get: { pendingTakeDeletion != nil }, set: { if !$0 { pendingTakeDeletion = nil } }
+        ), titleVisibility: .visible, presenting: pendingTakeDeletion) { take in
+            Button("Delete take", role: .destructive) { delete(take) }
+            Button("Cancel", role: .cancel) {}
+        } message: { take in
+            Text("This removes \(take.libraryTitle), its audio and its brief from this device. Mixes keep their own copy.")
+        }
+        .onChange(of: isPresenting, initial: true) { _, presenting in self.presenting = presenting }
         .task(id: notice) {
             guard notice != nil else { return }
             try? await Task.sleep(for: .seconds(5))
@@ -572,6 +588,10 @@ struct MobileLibraryView: View {
         Button(favored ? "Remove from favorites" : "Add to favorites", systemImage: favored ? "star.slash" : "star") {
             toggleFavorite(run)
         }
+        if idle {
+            Divider()
+            Button("Delete take", systemImage: "trash", role: .destructive) { pendingTakeDeletion = run }
+        }
     }
 
     private func toggleFavorite(_ run: RenderMeasurement) {
@@ -583,6 +603,25 @@ struct MobileLibraryView: View {
                 favoriteToggles += 1
             } catch {
                 libraryError = "Couldn’t save favorite. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func delete(_ take: RenderMeasurement) {
+        guard studio.active == nil else { return }
+        if player.url == take.audio { player.stop() }
+        Task {
+            do {
+                try await store.deleteTake(take.id, in: take.folder)
+                favorites.remove(take.id)
+                studio.acknowledgeResult(take.id)
+                if takeID == take.id.uuidString {
+                    takeID = nil
+                    closeDetail()
+                }
+                studio.refreshHistory()
+            } catch {
+                libraryError = "Couldn’t delete take. \(error.localizedDescription)"
             }
         }
     }

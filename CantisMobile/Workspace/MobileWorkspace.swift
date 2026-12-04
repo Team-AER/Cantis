@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum MobileSection: String, CaseIterable, Identifiable {
+enum MobileSection: String, CaseIterable, Identifiable {
     case compose = "Compose", library = "Library", mix = "Mix", models = "Models"
     var id: Self { self }
 
@@ -16,14 +16,42 @@ private enum MobileSection: String, CaseIterable, Identifiable {
     /// Destinations in the tab bar. Models is reached from the Compose masthead on a phone,
     /// and from the foot of the sidebar when there is room for one.
     static func tabs(wide: Bool) -> [Self] { wide ? allCases : [.compose, .library, .mix] }
+}
 
-    var shortcut: KeyEquivalent? {
+/// Whether the iPad sidebar shows labels or only icons. Stored, so the choice survives relaunch.
+enum MobileSidebarChoice: String {
+    case automatic, expanded, collapsed
+
+    /// Below this width Mix needs the room, so the automatic sidebar folds to icons there.
+    static let mixCollapseWidth: CGFloat = 1100
+
+    func isCollapsed(in section: MobileSection, width: CGFloat) -> Bool {
         switch self {
-        case .compose: "1"
-        case .library: "2"
-        case .mix: "3"
-        case .models: nil
+        case .collapsed: true
+        case .expanded: false
+        case .automatic: section == .mix && width < Self.mixCollapseWidth
         }
+    }
+
+    /// The choice after the musician toggles the sidebar. A wish that matches the automatic rule returns to it,
+    /// so expanding over a narrow Mix sticks while collapsing it again restores the automatic behaviour.
+    func toggled(in section: MobileSection, width: CGFloat) -> Self {
+        let collapse = !isCollapsed(in: section, width: width)
+        if collapse == Self.automatic.isCollapsed(in: section, width: width) { return .automatic }
+        return collapse ? .collapsed : .expanded
+    }
+}
+
+/// What Space plays or pauses. Something audible is paused first; otherwise Mix plays the mix and the
+/// other destinations resume the loaded take.
+enum MobileSpaceTarget: Equatable {
+    case take, mix
+
+    static func resolve(inMix: Bool, mixAvailable: Bool, mixPlaying: Bool, takeLoaded: Bool, takePlaying: Bool) -> Self? {
+        if takePlaying { return .take }
+        if mixPlaying { return .mix }
+        if inMix { return mixAvailable ? .mix : nil }
+        return takeLoaded ? .take : nil
     }
 }
 
@@ -34,7 +62,9 @@ struct MobileWorkspace: View {
     let installer: MobilePackInstaller
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var navigationLabelWidth: CGFloat = 76
+    @AppStorage("workspace.sidebar") private var sidebarChoice = MobileSidebarChoice.automatic
     @State private var selection: MobileSection = .compose
     @State private var requestedTake: UUID?
     @State private var sleeveSession = MobileSleeveSession()
@@ -43,16 +73,38 @@ struct MobileWorkspace: View {
     @State private var isWide = false
     @State private var showingModels = false
     @State private var composePresenting = false
+    @State private var mixPresenting = false
+    @State private var libraryPresenting = false
+    @State private var textEntry = MobileTextEntry()
+    @State private var width: CGFloat = 0
+    /// The Library destination in the sidebar, in global coordinates, where a finished take's sleeve lands.
+    @State private var libraryNavigationFrame = CGRect.zero
+    @State private var printedResult: UUID?
+    @State private var takeFlight: TakeFlight?
+
+    private static let collapsedRailWidth: CGFloat = 72
+
+    /// A finished take's sleeve on its way from the status pill to Library.
+    private struct TakeFlight {
+        let id: UUID
+        let title: String
+        let tags: [String]
+        let origin: CGRect
+        let destination: CGRect
+        var landed = false
+    }
 
     private var activity: MobileRenderActivity? {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
     }
 
+    private var sidebarCollapsed: Bool { sidebarChoice.isCollapsed(in: selection, width: width) }
+
     var body: some View {
         GeometryReader { geometry in
             let wide = sizeClass == .regular && geometry.size.width >= (type.isAccessibilitySize ? 950 : 760)
             HStack(spacing: 0) {
-                if wide { sidebar }
+                if wide { sidebar(collapsed: sidebarCollapsed) }
                 TabView(selection: $selection) {
                     ForEach(MobileSection.tabs(wide: wide)) { section in
                         Tab(section.rawValue, systemImage: section.symbol, value: section) {
@@ -69,6 +121,10 @@ struct MobileWorkspace: View {
                 }
                 .tabViewStyle(.tabBarOnly)
             }
+            // Reduce Motion swaps the rail's width at once and only cross-fades its contents.
+            .animation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.12), value: sidebarCollapsed)
+            .overlay(alignment: .topLeading) { flightLayer(in: geometry.frame(in: .global)) }
+            .onChange(of: geometry.size.width, initial: true) { _, next in width = next }
             .onChange(of: wide, initial: true) { _, wide in
                 isWide = wide
                 if wide, showingModels {
@@ -80,7 +136,7 @@ struct MobileWorkspace: View {
                 }
             }
         }
-        .background { keyboardShortcuts }
+        .focusedSceneValue(\.mobileWorkspace, keyboardActions)
         .sheet(isPresented: $showingModels) { modelsSheet }
         .sensoryFeedback(.start, trigger: studio.active?.id) { _, id in id != nil }
         .sensoryFeedback(.success, trigger: studio.latestResultID) { _, id in
@@ -113,56 +169,112 @@ struct MobileWorkspace: View {
         } message: { Text(notice ?? "") }
     }
 
-    private var sidebar: some View {
+    /// The rail folds to a 72 pt column of icons, with the wordmark reduced to its initial.
+    private func sidebar(collapsed: Bool) -> some View {
         GeometryReader { bounds in
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Cantis")
-                        .font(.system(.largeTitle, design: .serif, weight: .medium).italic())
-                        .tracking(-1.6)
-                        .padding(.leading, 12).padding(.bottom, 28)
+                VStack(alignment: collapsed ? .center : .leading, spacing: 4) {
+                    sidebarToggle(collapsed: collapsed)
+                        .padding(.leading, collapsed ? 0 : 2)
+                    Group {
+                        if collapsed {
+                            Text("C")
+                                .font(.system(.title, design: .serif, weight: .medium).italic())
+                                .accessibilityLabel("Cantis")
+                                .transition(.opacity)
+                        } else {
+                            Text("Cantis")
+                                .font(.system(.largeTitle, design: .serif, weight: .medium).italic())
+                                .tracking(-1.6)
+                                .fixedSize()
+                                .padding(.leading, 12)
+                                .transition(.opacity)
+                        }
+                    }
+                    .padding(.bottom, collapsed ? 20 : 28)
                     ForEach([MobileSection.compose, .library, .mix]) { section in
-                        navigationButton(section)
+                        navigationButton(section, collapsed: collapsed)
                     }
                     Spacer(minLength: 28)
-                    Divider().padding(.horizontal, 10).padding(.bottom, 6)
-                    navigationButton(.models)
+                    Divider().padding(.horizontal, collapsed ? 4 : 10).padding(.bottom, 6)
+                    navigationButton(.models, collapsed: collapsed)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 22)
-                .frame(minHeight: bounds.size.height, alignment: .topLeading)
+                .padding(.top, 10)
+                .padding(.bottom, 22)
+                .frame(minHeight: bounds.size.height, alignment: .top)
+                .animation(.easeInOut(duration: 0.2), value: collapsed)
             }
         }
-        .frame(width: type.isAccessibilitySize ? max(218, navigationLabelWidth + 48) : max(168, navigationLabelWidth + 92))
+        .frame(width: collapsed ? Self.collapsedRailWidth
+               : type.isAccessibilitySize ? max(218, navigationLabelWidth + 48) : max(168, navigationLabelWidth + 92))
         .background(StudioPalette.panel.ignoresSafeArea())
         .overlay(alignment: .trailing) { Rectangle().fill(StudioPalette.rule).frame(width: 1).ignoresSafeArea() }
     }
 
-    private func navigationButton(_ section: MobileSection) -> some View {
+    private func sidebarToggle(collapsed: Bool) -> some View {
+        Button(action: toggleSidebar) {
+            Image(systemName: "sidebar.leading")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .contentShape(.hoverEffect, Circle())
+        .hoverEffect(.highlight)
+        .help(collapsed ? "Expand sidebar (⌘\\)" : "Collapse sidebar (⌘\\)")
+        .accessibilityLabel(collapsed ? "Expand sidebar" : "Collapse sidebar")
+        .accessibilityIdentifier("workspace-sidebar-toggle")
+    }
+
+    private func toggleSidebar() {
+        sidebarChoice = sidebarChoice.toggled(in: selection, width: width)
+    }
+
+    private func navigationButton(_ section: MobileSection, collapsed: Bool) -> some View {
         let selected = selection == section
         return Button { selection = section } label: {
-            HStack(spacing: 9) {
-                if !type.isAccessibilitySize {
+            Group {
+                if collapsed {
                     Image(systemName: section.symbol)
-                        .frame(width: 22)
+                        .font(.body.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? StudioPalette.ink : .secondary)
+                        .frame(width: 48, height: 48)
+                        .background(selected ? StudioPalette.ink.opacity(0.14) : .clear, in: Circle())
+                        .transition(.opacity)
+                } else {
+                    HStack(spacing: 9) {
+                        if !type.isAccessibilitySize {
+                            Image(systemName: section.symbol)
+                                .frame(width: 22)
+                                .foregroundStyle(selected ? StudioPalette.ink : .secondary)
+                        }
+                        Text(section.rawValue)
+                            .font(.body.weight(selected ? .semibold : .regular))
+                            .fixedSize(horizontal: true, vertical: true)
+                            .layoutPriority(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .background(selected ? StudioPalette.ink.opacity(0.14) : .clear, in: Capsule())
+                    .transition(.opacity)
                 }
-                Text(section.rawValue)
-                    .font(.body.weight(selected ? .semibold : .regular))
-                    .fixedSize(horizontal: true, vertical: true)
-                    .layoutPriority(1)
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(selected ? StudioPalette.ink.opacity(0.14) : .clear, in: Capsule())
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .contentShape(.hoverEffect, Capsule())
+        .contentShape(.hoverEffect, collapsed ? AnyShape(Circle()) : AnyShape(Capsule()))
         .hoverEffect(.highlight)
+        .help(collapsed ? section.rawValue : "")
+        .accessibilityLabel(section.rawValue)
+        .accessibilityShowsLargeContentViewer()
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("workspace-nav-\(section.rawValue)")
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+            if section == .library { libraryNavigationFrame = frame }
+        }
     }
 
     /// On a phone Models opens over the current page. With a sidebar it is a destination of its own.
@@ -172,7 +284,8 @@ struct MobileWorkspace: View {
 
     private var modelsSheet: some View {
         MobileModelsView(studio: studio, installer: installer)
-            .safeAreaInset(edge: .top, spacing: 0) {
+            // A bar, not an inset: once the page scrolls under it, Done must still receive the tap.
+            .safeAreaBar(edge: .top, spacing: 0) {
                 HStack {
                     Spacer()
                     Button("Done") { showingModels = false }
@@ -191,28 +304,48 @@ struct MobileWorkspace: View {
             .preferredColorScheme(.dark)
     }
 
-    /// Hardware keyboard: ⌘1–⌘3 switch destinations and ⌘, opens Models. Compose owns ⌘↩.
-    /// Both stand aside while Compose or the workspace is presenting, so a sheet cannot be stranded.
-    private var keyboardShortcuts: some View {
+    /// Hardware keyboard and menu bar actions; `MobileWorkspaceCommands` turns them into shortcuts. Destinations
+    /// stand aside while Compose or the workspace is presenting, so a sheet cannot be stranded. Space also waits
+    /// for any page's sheet, alert or text entry.
+    private var keyboardActions: MobileWorkspaceActions {
         let presenting = composePresenting || notice != nil
-        return ZStack {
-            ForEach(MobileSection.tabs(wide: false)) { section in
-                if let key = section.shortcut {
-                    Button(section.rawValue) {
-                        showingModels = false
-                        selection = section
-                    }
-                    .keyboardShortcut(key, modifiers: .command)
-                }
+        let spaceBlocked = presenting || showingModels || mixPresenting || libraryPresenting || textEntry.isEditing
+        let show: @MainActor (MobileSection) -> Void = { section in
+            if section == .models {
+                openModels()
+            } else {
+                showingModels = false
+                selection = section
             }
-            Button("Models") { openModels() }
-                .keyboardShortcut(",", modifiers: .command)
         }
-        .disabled(presenting)
-        .frame(width: 0, height: 0)
-        .opacity(0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        let toggle: @MainActor () -> Void = { toggleSidebar() }
+        let playPause: @MainActor () -> Void = { togglePlayback() }
+        return MobileWorkspaceActions(section: selection,
+                                      show: presenting ? nil : show,
+                                      toggleSidebar: isWide ? toggle : nil,
+                                      sidebarCollapsed: sidebarCollapsed,
+                                      playPause: spaceBlocked || spaceTarget == nil ? nil : playPause,
+                                      typing: textEntry.isEditing)
+    }
+
+    private var spaceTarget: MobileSpaceTarget? {
+        MobileSpaceTarget.resolve(inMix: selection == .mix,
+                                  mixAvailable: !mix.session.tracks.isEmpty && !mix.busy && studio.active == nil,
+                                  mixPlaying: mix.isPlaying, takeLoaded: player.url != nil, takePlaying: player.isPlaying)
+    }
+
+    private func togglePlayback() {
+        // Sheets opened deeper in a page, such as take details, are not tracked here, but the key window knows.
+        let keyWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)
+        guard keyWindow?.rootViewController?.presentedViewController == nil, let target = spaceTarget else { return }
+        switch target {
+        case .mix:
+            mix.togglePlayback()
+        case .take:
+            guard let url = player.url else { return }
+            do { try player.toggle(url) } catch { notice = error.localizedDescription }
+        }
     }
 
     private func openInMix(_ url: URL) {
@@ -240,9 +373,10 @@ struct MobileWorkspace: View {
             MobileComposeView(studio: studio, waveforms: composeWaveforms, presenting: $composePresenting,
                               openModels: openModels)
                 .disabled(mix.busy || installer.isInstalling)
+                .environment(player)
         case .library:
             MobileLibraryView(studio: studio, player: player, requestedTake: $requestedTake,
-                              compose: { selection = .compose }, reuse: { run in
+                              presenting: $libraryPresenting, compose: { selection = .compose }, reuse: { run in
                 studio.reuse(run)
                 selection = .compose
             }, useReference: { recording in
@@ -252,7 +386,7 @@ struct MobileWorkspace: View {
                 } catch { notice = error.localizedDescription }
             }, addToMix: openInMix)
         case .mix:
-            MobileMixView(mix: mix) { url in
+            MobileMixView(mix: mix, presenting: $mixPresenting) { url in
                 try await studio.useSource(url)
                 selection = .compose
             }
@@ -273,31 +407,10 @@ struct MobileWorkspace: View {
             .buttonStyle(MobileStudioButtonStyle(.secondary))
             .padding(.vertical, 4)
         } else if let id = studio.latestResultID, let result = studio.history.first(where: { $0.id == id }) {
-            MobileStatusPill {
-                HStack(spacing: 4) {
-                    Button {
-                        requestedTake = id
-                        selection = .library
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: result.status.librarySymbol).foregroundStyle(StudioPalette.ink)
-                            Text(result.status == .complete ? "Take ready" : "Take \(result.status.libraryTitle.lowercased())")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                        .padding(.leading, 6)
-                        .frame(minHeight: 44)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("render-result")
-                    .accessibilityHint("Opens the take in Library.")
-                    Button("Dismiss", systemImage: "xmark") { studio.acknowledgeResult(id) }
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-            }
+            MobileTakeReadyPill(result: result, printed: printedResult == id, sleeveHidden: takeFlight?.id == id,
+                                didPrint: { printedResult = id },
+                                open: { openResult(result, sleeve: $0) },
+                                dismiss: { studio.acknowledgeResult(id) })
         } else if section != .mix && mix.isPlaying {
             MobileStatusPill {
                 HStack {
@@ -313,5 +426,94 @@ struct MobileWorkspace: View {
                 do { try player.toggle(url) } catch { notice = error.localizedDescription }
             }
         }
+    }
+
+    // MARK: Finished take
+
+    /// A finished take's sleeve flies from the pill to Library before Library opens. Reduce Motion, other
+    /// results and an unknown sleeve frame open Library at once.
+    private func openResult(_ result: RenderMeasurement, sleeve: CGRect) {
+        guard takeFlight == nil else { return }
+        guard result.status == .complete, !reduceMotion, !sleeve.isEmpty, !sleeve.isInfinite,
+              let destination = libraryDestination else {
+            openTake(result.id)
+            return
+        }
+        let flight = TakeFlight(id: result.id, title: result.libraryTitle, tags: result.libraryTags,
+                                origin: sleeve, destination: destination)
+        takeFlight = flight
+        Task { @MainActor in
+            // Let the sleeve appear at the pill before it moves.
+            await Task.yield()
+            guard takeFlight?.id == flight.id else { return }
+            withAnimation(.easeIn(duration: 0.4), completionCriteria: .logicallyComplete) {
+                takeFlight?.landed = true
+            } completion: {
+                openTake(flight.id)
+                takeFlight = nil
+            }
+        }
+    }
+
+    private func openTake(_ id: UUID) {
+        requestedTake = id
+        selection = .library
+    }
+
+    /// Where the sleeve lands, in global coordinates: the Library icon in the sidebar, or the middle of the three
+    /// tabs, which sit at the top of a regular-width window and at the bottom of a phone.
+    private var libraryDestination: CGRect? {
+        let side: CGFloat = 26
+        let center: CGPoint
+        if isWide {
+            let item = libraryNavigationFrame
+            guard !item.isEmpty else { return nil }
+            center = sidebarCollapsed || type.isAccessibilitySize ? CGPoint(x: item.midX, y: item.midY)
+                : CGPoint(x: item.minX + 12 + 11, y: item.midY)
+        } else {
+            guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .flatMap(\.windows).first(where: \.isKeyWindow) else { return nil }
+            let bounds = window.bounds
+            let insets = window.safeAreaInsets
+            center = sizeClass == .regular ? CGPoint(x: bounds.midX, y: insets.top + 28)
+                : CGPoint(x: bounds.midX, y: bounds.maxY - max(insets.bottom, 20) - 22)
+        }
+        return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+    }
+
+    @ViewBuilder private func flightLayer(in frame: CGRect) -> some View {
+        if let flight = takeFlight {
+            let rect = flight.landed ? flight.destination : flight.origin
+            RecordSleeve(name: flight.title, tags: flight.tags)
+                .frame(width: rect.width, height: rect.height)
+                .opacity(flight.landed ? 0.5 : 1)
+                .position(x: rect.midX - frame.minX, y: rect.midY - frame.minY)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Whether a text field or text view is being edited anywhere in the app, so bare-key shortcuts such as
+/// Space stand aside. SwiftUI text fields are backed by UIKit, which announces editing for both kinds.
+@MainActor @Observable
+final class MobileTextEntry {
+    private(set) var isEditing = false
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let changes: [(Notification.Name, Bool)] = [
+            (UITextField.textDidBeginEditingNotification, true), (UITextField.textDidEndEditingNotification, false),
+            (UITextView.textDidBeginEditingNotification, true), (UITextView.textDidEndEditingNotification, false)
+        ]
+        for (name, editing) in changes {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.isEditing = editing }
+            })
+        }
+    }
+
+    isolated deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 }
