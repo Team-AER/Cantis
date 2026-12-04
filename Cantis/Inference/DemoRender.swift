@@ -1,7 +1,6 @@
 #if DEBUG
 import AVFoundation
 import Foundation
-import SwiftData
 
 /// A debug-only stand-in for the music model, so Generate and its finish can be checked on a Mac
 /// without one. Launch with `--ui-demo-render`, alone or with `--ui-layout-audit`. Compose then
@@ -10,49 +9,6 @@ import SwiftData
 /// ordinary take that plays, appears in Library and can be dragged to Mix.
 enum DemoRender {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-render") }
-    /// With `--ui-demo-autorender` Compose writes a brief and starts a demo render a moment after launch, so the
-    /// render's motion can be watched or captured without touching the window. `--ui-demo-autocancel` also cancels
-    /// it partway through.
-    /// `--ui-demo-library` opens Library first, so the take lands on its shelf; `--ui-demo-then-library` opens it
-    /// after the renders, with the last take chosen; `--ui-demo-renders <n>` presses several takes in turn.
-    static var autostarts: Bool { isEnabled && ProcessInfo.processInfo.arguments.contains("--ui-demo-autorender") }
-    static var autocancels: Bool { autostarts && ProcessInfo.processInfo.arguments.contains("--ui-demo-autocancel") }
-    static var opensLibrary: Bool { autostarts && ProcessInfo.processInfo.arguments.contains("--ui-demo-library") }
-    static var renderCount: Int {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let flag = arguments.firstIndex(of: "--ui-demo-renders"), flag + 1 < arguments.count else { return 1 }
-        return max(1, Int(arguments[flag + 1]) ?? 1)
-    }
-
-    private static let briefs = [
-        ("synthwave track with pulsing bass arpeggios and gated snare", ["electronic", "synth", "driving"]),
-        ("warm piano, brushed snare, rainy Sunday", ["lofi", "jazz"]),
-        ("slow strings rising over a low choir", ["cinematic", "orchestral"]),
-        ("dusty breakbeat with a muted trumpet", ["jazz", "intimate"]),
-    ]
-
-    /// Starts the demo renders the launch arguments ask for, without touching the window.
-    @MainActor static func drive(_ draft: GenerationViewModel, sidebar: SidebarViewModel, in context: ModelContext) async {
-        guard autostarts else { return }
-        if opensLibrary { sidebar.selectedSection = .history }
-        for index in 0..<renderCount {
-            try? await Task.sleep(for: .seconds(2))
-            let brief = briefs[index % briefs.count]
-            draft.prompt = brief.0
-            draft.tags = brief.1
-            draft.generate(in: context)
-            if autocancels {
-                try? await Task.sleep(for: .seconds(4.5))
-                draft.cancel()
-                return
-            }
-            while draft.state.isBusy { try? await Task.sleep(for: .milliseconds(100)) }
-        }
-        guard ProcessInfo.processInfo.arguments.contains("--ui-demo-then-library") else { return }
-        try? await Task.sleep(for: .seconds(2.5))
-        sidebar.selectedSection = .history
-    }
-
     static let seconds = 15.0
     private static let sampleRate = 48_000.0
     /// A layout audit keeps everything out of the real library, demo takes included.
