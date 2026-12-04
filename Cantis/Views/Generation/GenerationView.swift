@@ -25,7 +25,7 @@ struct GenerationView: View {
     private var fields: some View {
         @Bindable var draft = viewModel
         return VStack(alignment: .leading, spacing: 24) {
-            StudioIntroduction()
+            ComposeIntroduction()
             Divider()
             if let sound = engine.draftSound {
                 HStack(spacing: 12) {
@@ -46,24 +46,32 @@ struct GenerationView: View {
             }
             CompositionBrief(action: action, showSetup: showSetup)
             generationFeedback
+            PresetListView(presentation: .shelf)
             TagEditorView(tags: viewModel.tags, draftTag: $tagText, onAddTag: viewModel.addTag, onRemoveTag: viewModel.removeTag)
             DisclosureGroup(isExpanded: $lyricsExpanded) {
                 LyricEditorView(lyrics: $draft.lyrics).padding(.top, 6)
             } label: {
                 Label(viewModel.lyrics.isEmpty ? "Add lyrics" : "Your lyrics", systemImage: "text.alignleft")
             }
-            if settings.advancedStudio {
-                ParameterControlsView()
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            } else {
-                PresetListView(presentation: .shelf)
-                    .transition(.opacity)
-            }
+            advancedSection
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: settings.advancedStudio)
         .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: viewModel.mode)
         .padding(.vertical, 24)
         .studioPageWidth()
+    }
+
+    /// Advanced controls unfold below everything else, so switching levels never
+    /// moves the brief, the shelf or the lyrics.
+    private var advancedSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if settings.advancedStudio {
+                ParameterControlsView()
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -10)), removal: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .clipped()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: settings.advancedStudio)
     }
 
     @ViewBuilder
@@ -92,6 +100,32 @@ struct GenerationView: View {
                 if engine.modelState.isReady, let hint = viewModel.missingInput {
                     Label(hint, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
                 }
+            }
+        }
+    }
+}
+
+/// The Compose masthead. Its artwork follows the draft, so loading a preset
+/// changes the sleeve.
+private struct ComposeIntroduction: View {
+    @Environment(SettingsViewModel.self) private var settings
+    @Environment(GenerationViewModel.self) private var draft
+
+    private var usesAudio: Bool { draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio }
+
+    var body: some View {
+        StudioMasthead(lead: usesAudio ? "Audio" : "Compose", accent: "studio.") {
+            Text(usesAudio
+                 ? "Choose a clip to reinterpret, edit, or use as a reference."
+                 : "Start with a description or a preset. Add lyrics if you like.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            StudioModePicker()
+        } artwork: {
+            if usesAudio {
+                StudioInstrument(page: .audio)
+            } else {
+                StudioPressing(mode: draft.mode, tags: draft.tags, expanded: settings.advancedStudio)
             }
         }
     }

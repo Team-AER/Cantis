@@ -24,33 +24,50 @@ struct PresetListView: View {
     }
 
     var body: some View {
-        if !presets.isEmpty {
-            switch presentation {
-            case .sidebar:
-                Section("Presets") { choices }
-            case .shelf:
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Start with a preset")
-                        .font(.title3.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 224), spacing: 20, alignment: .topLeading)],
-                              alignment: .leading, spacing: 14) {
-                        choices
+        switch presentation {
+        case .sidebar:
+            if !presets.isEmpty { Section("Presets") { choices } }
+        case .shelf:
+            if !shelf.isEmpty {
+                shelfView
+            } else if draft.prompt.isEmpty && draft.lyrics.isEmpty && draft.tags.isEmpty {
+                Button {
+                    draft.useLofiExample()
+                    showDraft()
+                } label: {
+                    Label("Try a lofi example", systemImage: "sparkles")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(StudioPalette.ink)
+            }
+        }
+    }
+
+    /// Saved presets when there are any, otherwise the jackets bundled with the app.
+    private var shelf: [StudioStarterPreset] {
+        presets.isEmpty ? StudioStarterPreset.bundled : presets.prefix(6).map(StudioStarterPreset.init)
+    }
+
+    private var shelfView: some View {
+        let items = shelf
+        let selection = items.first { $0.id == lastAppliedID && $0.matches(draft) }?.id
+            ?? items.first { $0.matches(draft) }?.id
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Start with a preset")
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 118, maximum: 150), spacing: 22, alignment: .topLeading)],
+                      alignment: .leading, spacing: 18) {
+                ForEach(items) { preset in
+                    StudioPresetJacket(preset: preset, selected: selection == preset.id) {
+                        preset.apply(to: draft)
+                        lastAppliedID = preset.id
+                        showDraft()
                     }
                 }
-                .padding(.top, 16)
-                .overlay(alignment: .top) { Rectangle().fill(StudioPalette.rule).frame(height: 1) }
             }
-        } else if draft.prompt.isEmpty && draft.lyrics.isEmpty && draft.tags.isEmpty {
-            Button {
-                draft.useLofiExample()
-                showDraft()
-            } label: {
-                Label("Try a lofi example", systemImage: "sparkles")
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(StudioPalette.ink)
         }
+        .accessibilityElement(children: .contain)
     }
 
     private var choices: some View {
