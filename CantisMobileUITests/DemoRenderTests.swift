@@ -84,6 +84,47 @@ final class DemoRenderTests: XCTestCase {
         deleteTake(title, in: app)
     }
 
+    // MARK: Library context menu
+
+    /// A finished take has a context menu and can also be dragged to Mix and Compose. The menu must open, close
+    /// cleanly and leave the app settled. While the menu is open the app does not go idle in XCUITest's sense when
+    /// the take is draggable (UIKit keeps the drag interaction busy until the menu closes), so each step taken with
+    /// the menu open waits out XCUITest's 60 s idle timeout. That costs time, not correctness, and the interaction
+    /// stays as designed. What must hold is that the app settles promptly once the menu has closed.
+    func testLongPressingATakeOpensItsMenuAndLetsGo() {
+        let app = launchDemo(seconds: 3)
+        let title = writeBrief(in: app)
+        let generate = app.buttons["Generate music"]
+        reveal(generate, in: app)
+        generate.tap()
+        let pill = app.buttons["render-result"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 30))
+        pill.tap()
+        XCTAssertTrue(app.staticTexts["take-player-title"].waitForExistence(timeout: 5))
+        if !isPad { app.navigationBars.buttons.firstMatch.tap() }
+        let row = takeRow(title, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        reveal(row, in: app)
+
+        row.press(forDuration: 1.2)
+        let favorite = app.buttons["Add to favorites"].firstMatch
+        XCTAssertTrue(favorite.waitForExistence(timeout: 5), "Long-pressing a take should open its menu.")
+        XCTAssertTrue(app.buttons["Add to Mix"].firstMatch.exists)
+        snapshot("Take menu", in: app)
+        dismissMenu(in: app)
+        XCTAssertTrue(favorite.waitForNonExistence(timeout: 5), "Tapping outside should close the menu.")
+        snapshot("Menu closed", in: app)
+
+        // Once the menu is gone nothing may keep the app busy: the next taps are answered at once.
+        let showFavorites = app.buttons["Show favorites"]
+        assertSettles("closing the menu", in: app) { showFavorites.tap() }
+        let showAll = app.buttons["Show all takes"]
+        XCTAssertTrue(showAll.waitForExistence(timeout: 3), "The favorites filter should respond.")
+        assertSettles("filtering", in: app) { showAll.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        deleteTake(title, in: app)
+    }
+
     // MARK: iPad keyboard
 
     func testIPadKeyboardShortcuts() throws {
@@ -262,6 +303,20 @@ final class DemoRenderTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The deleted take should leave Library.")
+    }
+
+    /// Closes a context menu by tapping beside it, as a person would: in the left margin of a phone's grid, or the
+    /// empty stretch of the iPad sidebar, where the menu never sits.
+    private func dismissMenu(in app: XCUIApplication) {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
+    }
+
+    /// Runs `action`, which waits for the app to go idle first, and fails when that takes more than a few seconds.
+    private func assertSettles(_ step: String, in app: XCUIApplication, _ action: () -> Void) {
+        let start = Date()
+        action()
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertLessThan(elapsed, 4, "After \(step) the app took \(Int(elapsed)) s to settle.")
     }
 
     private func percent(_ element: XCUIElement) -> Int? {
