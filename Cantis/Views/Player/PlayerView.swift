@@ -119,7 +119,7 @@ struct PlayerView: View {
     @ViewBuilder private var notices: some View {
         if let error = viewModel.errorMessage {
             Label(error, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
+                .foregroundStyle(StudioPalette.pink)
                 .font(.callout)
         } else if track.audioFilePath == nil {
             Label("Audio file unavailable", systemImage: "waveform.slash")
@@ -274,7 +274,7 @@ struct PlayerView: View {
                     }.font(.caption)
                 case .failure(let error):
                     Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red)
+                        .font(.callout).foregroundStyle(StudioPalette.pink)
                 }
             }
             HStack(spacing: 12) {

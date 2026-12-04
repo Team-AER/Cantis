@@ -70,7 +70,7 @@ struct ModelDownloadSheet: View {
                 }
                 if let failure {
                     Label(failure, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange).font(.callout)
+                        .foregroundStyle(StudioPalette.pink).font(.callout)
                 }
             }
 
