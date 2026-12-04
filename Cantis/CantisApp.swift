@@ -111,7 +111,7 @@ struct CantisApp: App {
     /// The studio window's scene ID. AppKit names its windows with this prefix.
     static let studioWindowID = "studio"
 
-    static var isLayoutAudit: Bool {
+    nonisolated static var isLayoutAudit: Bool {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("--ui-layout-audit")
         #else

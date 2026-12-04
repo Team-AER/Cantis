@@ -12,10 +12,14 @@ enum DemoRender {
 
     static let seconds = 15.0
     private static let sampleRate = 48_000.0
+    /// A layout audit keeps everything out of the real library, demo takes included.
+    private static let takes = CantisApp.isLayoutAudit
+        ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Demo-Takes-\(UUID())", directoryHint: .isDirectory)
+        : FileUtilities.generatedAudioDirectory
 
     /// Progress events in the engine's shape. Cancelling the consumer stops the render and removes
     /// anything it wrote.
-    static func stream(for request: GenerationParameters, directory: URL = FileUtilities.generatedAudioDirectory,
+    static func stream(for request: GenerationParameters, directory: URL = takes,
                        pass: Duration = .milliseconds(850)) -> AsyncThrowingStream<GenerationProgress, Error> {
         let (stream, continuation) = AsyncThrowingStream<GenerationProgress, Error>.makeStream()
         let seed = UInt64(truncatingIfNeeded: request.seed ?? 0)
