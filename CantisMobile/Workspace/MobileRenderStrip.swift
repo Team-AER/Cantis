@@ -11,6 +11,8 @@ struct MobileRenderActivity: Equatable {
     static let decodingShare = 0.12
 
     let title: String
+    /// The render is in a phase that reports no progress of its own, such as saving the take, so the bar holds.
+    var waiting = false
     /// Progress through the whole render, from 0 to 1, or nil when cancelling or when a phase reports no total.
     var fraction: Double?
     var percentage: String? { fraction?.formatted(.percent.precision(.fractionLength(0))) }
@@ -40,6 +42,7 @@ struct MobileRenderActivity: Equatable {
             return
         case .saving:
             title = "Saving take"
+            waiting = true
             fraction = decoded + Self.decodingShare
             return
         case .completed:
