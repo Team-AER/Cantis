@@ -10,20 +10,20 @@ struct StudioSliderScale: Equatable, Sendable {
         case none
     }
 
-    /// A drag that lands within this share of the range settles on the detent.
-    static let defaultSnapTolerance = 0.02
+    /// A drag within this many points of the detent settles on it.
+    static let capturePoints = 3.0
+    /// Once settled, the pointer must move this far before the value leaves the detent,
+    /// so the detent cannot chatter (and repeat its haptic) at the boundary.
+    static let releasePoints = 6.0
 
     let range: ClosedRange<Double>
     let step: Double?
     let detent: Double?
-    let snapTolerance: Double
 
-    init(range: ClosedRange<Double>, step: Double? = nil, detent: Double? = nil,
-         snapTolerance: Double = StudioSliderScale.defaultSnapTolerance) {
+    init(range: ClosedRange<Double>, step: Double? = nil, detent: Double? = nil) {
         self.range = range
         self.step = step.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.detent = detent.flatMap { range.contains($0) ? $0 : nil }
-        self.snapTolerance = snapTolerance.isFinite ? max(0, snapTolerance) : 0
     }
 
     var span: Double { range.upperBound - range.lowerBound }
@@ -54,14 +54,23 @@ struct StudioSliderScale: Equatable, Sendable {
         return result
     }
 
-    func snapped(_ value: Double) -> Double {
-        guard let detent, span > 0, abs(value - detent) <= snapTolerance * span else { return value }
-        return detent
+    /// How far from the detent, in value units, a drag is held on it. The window is a few points of
+    /// track, never wider than a step, so the values one step either side of the detent stay reachable.
+    func snapWindow(trackLength: Double, holding: Bool) -> Double {
+        guard detent != nil, trackLength.isFinite, trackLength > 0, span > 0 else { return 0 }
+        var window = (holding ? Self.releasePoints : Self.capturePoints) / trackLength * span
+        if let step { window = min(window, step * (holding ? 0.75 : 0.5)) }
+        return window
     }
 
-    /// The value for a pointer at `fraction` of the track: stepped, then pulled onto a nearby detent.
-    func dragValue(atFraction fraction: Double) -> Double {
-        snapped(stepped(value(atFraction: fraction)))
+    /// The value for a pointer at `fraction` of a track `trackLength` points long. A pointer close to the
+    /// detent settles on it; one already settled there stays until it moves past the wider release window.
+    func dragValue(atFraction fraction: Double, trackLength: Double, from current: Double) -> Double {
+        let raw = value(atFraction: fraction)
+        if let detent, abs(raw - detent) <= snapWindow(trackLength: trackLength, holding: isAtDetent(current)) {
+            return detent
+        }
+        return stepped(raw)
     }
 
     /// Keyboard and accessibility adjustment. Moves by whole steps (or 1% of the range) without snapping,
@@ -120,15 +129,23 @@ struct StudioSlider: View {
     private let onEditingChanged: (Bool) -> Void
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .body) private var thumbHeight: CGFloat = StudioSlider.baseThumbHeight
     @State private var drag: DragState?
     @State private var detentHits = 0
+    /// Resets when the gesture ends or is cancelled, so an interrupted drag still closes its edit.
+    @GestureState private var touching = false
 
     private struct DragState {
-        var offset: CGFloat = 0
+        var startX: CGFloat = 0
         var adjusting = false
         var ignored = false
     }
+
+    /// Like the system slider, the minimum sits at the trailing edge in right-to-left layouts.
+    private var mirrored: Bool { layoutDirection == .rightToLeft }
+    /// Level drags must travel this far first, so a vertical scroll that starts on the row never moves the value.
+    private static let levelDragThreshold: CGFloat = 8
 
     #if os(iOS)
     private static let minimumHeight: CGFloat = 44
@@ -139,7 +156,6 @@ struct StudioSlider: View {
     private static let baseThumbHeight: CGFloat = 16
     private static let detentHeight: CGFloat = 10
     #endif
-    private static let grabRadius: CGFloat = 22
 
     /// - Parameters:
     ///   - detent: A single rest value drawn as a tick. Drags snap to it and touch devices tap lightly on reaching it.
@@ -176,17 +192,23 @@ struct StudioSlider: View {
         .frame(minWidth: 44)
         .opacity(isEnabled ? 1 : 0.45)
         .modifier(ResetOnDoubleTap(enabled: resetValue != nil && style == .level, action: reset))
-        .focusable(isEnabled)
+        // Keyboard focus only: a click must not take focus from the surrounding row (and its ⌘Z).
+        .focusable(isEnabled, interactions: .activate)
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             guard isEnabled else { return .ignored }
-            let direction = press.key == .leftArrow || press.key == .downArrow ? -1 : 1
+            let towardsLeft = press.key == .leftArrow
+            let direction = press.key == .downArrow || (towardsLeft != mirrored && press.key != .upArrow) ? -1 : 1
             let count = press.modifiers.contains(.option) || press.modifiers.contains(.shift) ? 10 : 1
             commit(scale.nudged(value, by: direction * count))
             return .handled
         }
+        .onChange(of: touching) { _, active in
+            if !active { finishDrag() }
+        }
         #if os(iOS)
         .sensoryFeedback(.impact(weight: .light), trigger: detentHits)
         #endif
+        // Drawing and gestures use physical coordinates; `mirrored` flips the value axis instead.
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityRepresentation { representation }
     }
@@ -209,18 +231,19 @@ struct StudioSlider: View {
         let y = trackInset.map { size.height - $0 } ?? size.height / 2
         let width = size.width
         let x = thumbX(scale.fraction(of: value), width: width)
-        let accent = tint ?? (style == .time ? StudioPalette.pink : StudioPalette.cobalt)
+        let accent = tint ?? (style == .time ? StudioPalette.pink : StudioPalette.ink)
         return ZStack(alignment: .topLeading) {
             Capsule()
-                .fill(StudioPalette.rule)
+                .fill(.white.opacity(0.17))
                 .frame(width: width, height: 2)
                 .position(x: width / 2, y: y)
             if let filled = scale.fill(for: value, from: fillOrigin) {
-                let start = filled.lowerBound * width
-                let length = max(2, (filled.upperBound - filled.lowerBound) * width)
+                let ends = [screen(filled.lowerBound), screen(filled.upperBound)]
+                let start = (ends.min() ?? 0) * width
+                let length = max(2, abs(ends[1] - ends[0]) * width)
                 Capsule()
                     .fill(style == .time ? accent.opacity(0.45) : accent)
-                    .frame(width: length, height: 2)
+                    .frame(width: length, height: 3)
                     .position(x: start + length / 2, y: y)
             }
             if let detent = scale.detent {
@@ -238,14 +261,18 @@ struct StudioSlider: View {
         .frame(width: width, height: size.height)
     }
 
+    /// Maps a value fraction to a left-to-right screen fraction, and back.
+    private func screen(_ fraction: Double) -> Double { mirrored ? 1 - fraction : fraction }
+
     private func thumbX(_ fraction: Double, width: CGFloat) -> CGFloat {
         let inset: CGFloat = style == .time ? 1 : 1.5
         guard width > 2 * inset else { return width / 2 }
-        return min(width - inset, max(inset, fraction * width))
+        return min(width - inset, max(inset, screen(fraction) * width))
     }
 
     private func dragGesture(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: style == .time ? 0 : 2)
+        DragGesture(minimumDistance: style == .time ? 0 : Self.levelDragThreshold)
+            .updating($touching) { _, touching, _ in touching = true }
             .onChanged { gesture in
                 guard isEnabled, width > 0 else { return }
                 var state = drag ?? DragState()
@@ -255,25 +282,29 @@ struct StudioSlider: View {
                     // A vertical swipe belongs to the surrounding scroll view.
                     if style == .level, dy > dx { state.ignored = true }
                     else {
-                        let thumb = thumbX(scale.fraction(of: value), width: width)
-                        if style == .level, abs(gesture.startLocation.x - thumb) <= Self.grabRadius {
-                            state.offset = thumb - gesture.startLocation.x
-                        }
+                        state.startX = thumbX(scale.fraction(of: value), width: width)
                         state.adjusting = true
                         onEditingChanged(true)
                     }
                 }
                 drag = state
                 guard state.adjusting, style == .level || dx >= dy else { return }
-                let fraction = Double((gesture.location.x + state.offset) / width)
-                let next = style == .time ? scale.stepped(scale.value(atFraction: fraction)) : scale.dragValue(atFraction: fraction)
+                // Levels move relative to the thumb, so touching beside it never jumps the value.
+                // The playback cursor follows the finger, so a tap on the ruler seeks there.
+                let x = style == .time ? gesture.location.x : state.startX + gesture.translation.width
+                let fraction = screen(Double(x / width))
+                let next = style == .time
+                    ? scale.stepped(scale.value(atFraction: fraction))
+                    : scale.dragValue(atFraction: fraction, trackLength: Double(width), from: value)
                 set(next)
             }
-            .onEnded { _ in
-                let adjusting = drag?.adjusting == true
-                drag = nil
-                if adjusting { onEditingChanged(false) }
-            }
+            .onEnded { _ in finishDrag() }
+    }
+
+    private func finishDrag() {
+        guard let state = drag else { return }
+        drag = nil
+        if state.adjusting { onEditingChanged(false) }
     }
 
     private func set(_ next: Double) {

@@ -20,7 +20,7 @@ struct SliderControl: View {
                     .foregroundStyle(valueLabelStyle)
             }
             StudioSlider(label, value: $value, in: range, step: step, fill: .fromMinimum,
-                         valueText: valueLabel, tint: trackColor ?? StudioPalette.cobalt)
+                         valueText: valueLabel, tint: trackColor)
             if isWarning, let warningMessage {
                 Text(warningMessage)
                     .font(.caption2)
@@ -40,7 +40,7 @@ struct SliderControl: View {
 
     /// Interpolates from blue toward red **only for sliders that affect memory**
     /// (i.e. those given a `warningThreshold`). All other sliders use the studio's
-    /// cobalt fill so they don't visually imply danger.
+    /// ink fill so they don't visually imply danger.
     private var trackColor: Color? {
         guard let warningThreshold else { return nil }
         let span = max(range.upperBound - warningThreshold, 0.0001)
