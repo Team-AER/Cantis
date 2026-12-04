@@ -212,7 +212,7 @@ struct HistoryBrowserView: View {
             "Delete all history?",
             isPresented: $showDeleteAllConfirm
         ) {
-            Button("Delete All", role: .destructive) {
+            Button("Delete all", role: .destructive) {
                 withAnimation(shelfAnimation) { viewModel.deleteAll(context: modelContext) }
             }
             Button("Cancel", role: .cancel) { }
@@ -313,16 +313,16 @@ struct HistoryBrowserView: View {
             .accessibilityAction(named: "Open in player") { select(track) }
             .accessibilityAction(named: playing ? "Pause" : "Play") { play(track) }
             .accessibilityAction(named: "Add to Mix") { addTakeToMix(track) }
-            .accessibilityAction(named: track.isFavorite ? "Remove Favorite" : "Favorite") {
+            .accessibilityAction(named: track.isFavorite ? "Remove favorite" : "Favorite") {
                 viewModel.toggleFavorite(track, context: modelContext)
             }
             .accessibilityAction(named: "Delete") { pendingDelete = track }
             .contextMenu {
                 Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") { play(track) }
                     .disabled(track.audioFilePath == nil)
-                Button("Add to mix", systemImage: "slider.horizontal.3") { addTakeToMix(track) }
+                Button("Add to Mix", systemImage: "slider.horizontal.3") { addTakeToMix(track) }
                     .disabled(track.audioFilePath == nil)
-                Button(track.isFavorite ? "Remove Favorite" : "Favorite") {
+                Button(track.isFavorite ? "Remove favorite" : "Favorite") {
                     viewModel.toggleFavorite(track, context: modelContext)
                 }
                 Divider()

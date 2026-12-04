@@ -145,7 +145,7 @@ struct StudioPressing: View {
                 }
                 .offset(x: nudged ? -side * 0.014 : 0)
                 .rotation3DEffect(.degrees(flip), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
-                .shadow(color: .black.opacity(0.48), radius: 3, x: 3, y: 3)
+                .sleeveShadow()
                 .rotationEffect(.degrees(out ? -4 : open ? (expanded ? -10 : -6) : -2))
                 .offset(x: -side * (out ? 0.3 : expanded ? 0.27 : 0.24))
             }

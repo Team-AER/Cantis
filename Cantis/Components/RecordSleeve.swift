@@ -115,6 +115,14 @@ struct RecordSleeve: View {
     }
 }
 
+extension View {
+    /// The one shadow a printed sleeve casts on the page, shared by the pressing, Sounds' version sleeves and the
+    /// sound press.
+    func sleeveShadow() -> some View {
+        shadow(color: .black.opacity(0.48), radius: 3, x: 3, y: 3)
+    }
+}
+
 /// A small record's printed label. It turns with the record and coasts to rest when the record stops.
 private struct SleeveRecordLabel: View {
     let turning: Bool

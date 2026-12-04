@@ -61,7 +61,7 @@ struct SoundPress: View {
                         }
                 }
                 .frame(width: side, height: side)
-                .shadow(color: StudioPalette.backdrop.opacity(0.7), radius: 3, x: 3, y: 3)
+                .sleeveShadow()
                 .rotationEffect(.degrees(out ? -4 : open ? -6 : -2))
                 .offset(x: -side * (out ? 0.3 : 0.24))
             }

@@ -133,7 +133,7 @@ struct MixGenerationSheet: View {
     private var redrawOptions: some View {
         let draft = request.generation
         return VStack(alignment: .leading, spacing: 6) {
-            Picker("Add to mix", selection: Binding(get: { draft.instrumentLayer }, set: { layer in
+            Picker("Add to Mix", selection: Binding(get: { draft.instrumentLayer }, set: { layer in
                 draft.instrumentLayer = layer
                 draft.mode = layer == nil ? .repaint : .instrumentLayer
                 draft.applySamplingDefaults(from: settings)

@@ -197,7 +197,7 @@ struct MusicEditorView: View {
             Button("Generate…", systemImage: "waveform.badge.plus") { generate(nil, false) }
                 .accessibilityIdentifier("editor-generate")
             Menu {
-                Button("Check mix…", systemImage: "waveform.path") {
+                Button("Mix check…", systemImage: "waveform.path") {
                     model.endMixAudition()
                     mixCheck = MixCheckRequest(trackID: model.selectedID, position: model.playback.position)
                 }.accessibilityIdentifier("editor-check-mix")
