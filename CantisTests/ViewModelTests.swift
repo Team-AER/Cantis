@@ -394,7 +394,7 @@ final class ViewModelTests: XCTestCase {
         sidebar.open(.history, in: draft)
         // Compose keeps the starting point chosen in its own menu.
         sidebar.open(.generate, in: draft)
-        XCTAssertEqual(sidebar.selectedSection?.destination, .generate)
+        XCTAssertEqual(sidebar.selectedSection, .audioToAudio)
         XCTAssertEqual(draft.mode, .repaint)
         draft.mode = .text2music
         sidebar.open(.history, in: draft)
@@ -433,6 +433,29 @@ final class ViewModelTests: XCTestCase {
         sidebar.hasLibraryActivity = { false }
         sidebar.selectedSection = .generate
         XCTAssertFalse(sidebar.showPlayer)
+    }
+
+    func testComposeModesShareOnePlayerOrigin() {
+        let sidebar = SidebarViewModel()
+        sidebar.hasLibraryActivity = { true }
+        sidebar.selectedSection = .generate
+        sidebar.showPlayer = true
+
+        // Choosing a clip mode stays on Compose, so the player stays open.
+        sidebar.selectedSection = .audioToAudio
+        XCTAssertTrue(sidebar.showPlayer)
+
+        // Leaving from a clip mode and returning in text mode restores it.
+        sidebar.selectedSection = .soundLibrary
+        XCTAssertFalse(sidebar.showPlayer)
+        sidebar.selectedSection = .generate
+        XCTAssertTrue(sidebar.showPlayer)
+
+        // And the other way round: leave in text mode, return in a clip mode.
+        sidebar.selectedSection = .musicEditor
+        XCTAssertFalse(sidebar.showPlayer)
+        sidebar.selectedSection = .audioToAudio
+        XCTAssertTrue(sidebar.showPlayer)
     }
 
     func testIdleLibraryPanelRetainsItsOrdinaryWorkspaceBehavior() {

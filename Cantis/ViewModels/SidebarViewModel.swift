@@ -48,12 +48,13 @@ final class SidebarViewModel {
 
     var selectedSection: SidebarSection? = .generate {
         didSet {
-            guard oldValue != selectedSection else { return }
+            // Text and clip modes share the Compose page, so compare destinations.
+            guard oldValue?.destination != selectedSection?.destination else { return }
             guard hasLibraryActivity() else { playerOrigin = nil; return }
             if expanded, oldValue?.offersPlayer == true {
-                playerOrigin = oldValue
+                playerOrigin = oldValue?.destination
                 expanded = false
-            } else if let playerOrigin, playerOrigin == selectedSection {
+            } else if let playerOrigin, playerOrigin == selectedSection?.destination {
                 expanded = true
                 self.playerOrigin = nil
             }
