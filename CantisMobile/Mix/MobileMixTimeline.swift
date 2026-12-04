@@ -13,16 +13,25 @@ struct MobileMixTimeline: View {
     var addTrack: (() -> Void)?
     var editTiming: ((MixTrack) -> Void)?
     var reimagine: ((MixTrack) -> Void)?
+    /// Adds dropped files below the given lane, or at the end for `nil`. Returns whether the drop was taken.
+    var dropAudio: (([URL], UUID?) -> Bool)?
+    var waveformHeight = Self.standardWaveformHeight
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var targetedLane: UUID?
+    @State private var slotTargeted = false
+    @State private var timelineTargeted = false
 
     private static let standardRulerHeight: CGFloat = 44
     private static let laneTitleHeight: CGFloat = 44
-    private static let waveformHeight: CGFloat = 82
+    static let standardWaveformHeight: CGFloat = 82
     private static let rowSpacing: CGFloat = 8
 
-    static func compactHeight(lanes: Int) -> CGFloat {
+    static func compactHeight(lanes: Int, waveformHeight: CGFloat = standardWaveformHeight) -> CGFloat {
         standardRulerHeight + CGFloat(lanes) * (rowSpacing + laneTitleHeight + waveformHeight)
     }
+
+    /// A drag is over the lanes, so the slot at the end is offered as a target too.
+    private var dragging: Bool { targetedLane != nil || slotTargeted || timelineTargeted }
 
     private var rulerHeight: CGFloat { typeSize.isAccessibilitySize ? 60 : Self.standardRulerHeight }
     private var duration: Double { mix.session.duration }
@@ -43,12 +52,31 @@ struct MobileMixTimeline: View {
             ForEach(Array(mix.session.tracks.enumerated()), id: \.element.id) { index, track in
                 lane(track, tint: index.isMultiple(of: 2) ? StudioPalette.ink : StudioPalette.pink,
                      active: !track.isMuted && (!hasSolo || track.isSolo))
+                    .overlay(alignment: .bottom) {
+                        // Where the dropped audio will land: directly below this lane.
+                        if targetedLane == track.id {
+                            Capsule()
+                                .fill(StudioPalette.ink)
+                                .frame(height: 3)
+                                .offset(y: Self.rowSpacing / 2 + 1.5)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .dropDestination(for: URL.self) { urls, _ in
+                        dropAudio?(urls, track.id) ?? false
+                    } isTargeted: { targeted in
+                        if targeted { targetedLane = track.id } else if targetedLane == track.id { targetedLane = nil }
+                    }
                     .id(track.id)
             }
-            if let addTrack, mix.session.tracks.count == 1 {
+            if (addTrack != nil && mix.session.tracks.count == 1) || (dropAudio != nil && dragging) {
                 addLane(addTrack)
             }
         }
+        .dropDestination(for: URL.self) { urls, _ in
+            dropAudio?(urls, nil) ?? false
+        } isTargeted: { timelineTargeted = $0 }
         .overlay {
             GeometryReader { bounds in
                 let width = bounds.size.width - labelWidth
@@ -103,24 +131,36 @@ struct MobileMixTimeline: View {
         .frame(height: rulerHeight)
     }
 
-    private func addLane(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label("Add another track", systemImage: "plus")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: Self.waveformHeight)
-                .background {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(StudioPalette.rule, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 10))
+    /// The empty lane at the end. It imports from Files when tapped and takes dropped audio as a new last track.
+    private func addLane(_ action: (() -> Void)?) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        let label = Label(dragging ? "Drop to add a track" : "Add another track", systemImage: "plus")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(slotTargeted ? StudioPalette.ink : .secondary)
+            .frame(maxWidth: .infinity, minHeight: max(waveformHeight, 44))
+            .background {
+                shape.fill(slotTargeted ? StudioPalette.ink.opacity(0.14) : .clear)
+                shape.strokeBorder(slotTargeted ? StudioPalette.ink : StudioPalette.rule,
+                                   style: StrokeStyle(lineWidth: slotTargeted ? 2 : 1, dash: slotTargeted ? [] : [5, 4]))
+            }
+            .contentShape(shape)
+        return Group {
+            if let action {
+                Button(action: action) { label }
+                    .buttonStyle(.plain)
+                    .contentShape(.hoverEffect, shape)
+                    .hoverEffect(.highlight)
+                    .accessibilityHint("Imports audio from Files")
+                    .accessibilityIdentifier("mix-add-lane")
+            } else {
+                // Only shown during a drag, which VoiceOver does not use to add tracks.
+                label.accessibilityHidden(true)
+            }
         }
-        .buttonStyle(.plain)
-        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10))
-        .hoverEffect(.highlight)
+        .dropDestination(for: URL.self) { urls, _ in
+            dropAudio?(urls, nil) ?? false
+        } isTargeted: { slotTargeted = $0 }
         .padding(.top, aligned ? 0 : Self.rowSpacing)
-        .accessibilityHint("Imports audio from Files")
-        .accessibilityIdentifier("mix-add-lane")
     }
 
     private func lane(_ track: MixTrack, tint: Color, active: Bool) -> some View {
@@ -214,7 +254,7 @@ struct MobileMixTimeline: View {
                 .onTapGesture { select(track) }
                 .simultaneousGesture(scrubGesture(width: bounds.size.width))
         }
-        .frame(height: Self.waveformHeight)
+        .frame(height: waveformHeight)
         .accessibilityHidden(true)
     }
 
