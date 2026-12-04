@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import SwiftData
@@ -22,20 +23,69 @@ enum GenerationState: Equatable {
 @MainActor
 @Observable
 final class GenerationViewModel {
-    var prompt = GenerationParameters.default.prompt
-    var lyrics = GenerationParameters.default.lyrics
-    var tags: [String] = GenerationParameters.default.tags
+    var prompt = ""
+    var lyrics = ""
+    var tags: [String] = []
     var duration: Double = GenerationParameters.default.duration
     var variance: Double = GenerationParameters.default.variance
     var seedText = ""
 
     // ── DiT knobs (mirror GenerationParameters) ─────────────────────────────
     var mode: GenerationMode = .text2music
-    var numSteps: Int = 8
+    var instrumentLayer: InstrumentLayer?
+    var numSteps: Int
     var scheduleShift: Double = 1.0
-    var cfgScale: Double = 1.0
+    var cfgScale: Double
     var referAudioURL: URL?
-    var sourceAudioURL: URL?
+    var sourceAudioURL: URL? {
+        didSet { sourceDuration = sourceAudioURL.flatMap(Self.audioDuration) }
+    }
+    private(set) var sourceDuration: TimeInterval?
+
+    var trackLength: TimeInterval? {
+        mode.requiresSourceAudio ? sourceDuration : duration
+    }
+
+    func useSoundDescription(_ description: String) {
+        guard prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if sourceAudioURL == nil, referAudioURL == nil, tags.isEmpty,
+           lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, repaintRanges.isEmpty {
+            mode = .text2music
+        }
+        prompt = description
+    }
+
+    private static func audioDuration(_ url: URL) -> TimeInterval? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let file = try? AVAudioFile(forReading: url), file.fileFormat.sampleRate > 0 else { return nil }
+        return Double(file.length) / file.fileFormat.sampleRate
+    }
+
+    var missingInput: String? {
+        if let hint = engine.busyHint { return hint }
+        if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Describe your music to get started." }
+        if mode.requiresSourceAudio && sourceAudioURL == nil { return "Choose a source clip." }
+        if mode.requiresReferAudio && referAudioURL == nil { return "Choose a reference clip." }
+        if mode.requiresSourceAudio && sourceDuration == nil { return "Choose a readable audio file." }
+        if mode.requiresSourceAudio, let sourceDuration, sourceDuration > 600 { return "Choose a source clip of up to ten minutes." }
+        if mode == .instrumentLayer, instrumentLayer == nil { return "Choose an instrument." }
+        if mode.requiresRepaintMask {
+            guard !repaintRanges.isEmpty else { return "Add a time range to change." }
+            if repaintRanges.contains(where: { $0.start < 0 || $0.end <= $0.start || $0.end > (sourceDuration ?? 0) }) {
+                return "Keep each time range within the source clip."
+            }
+        }
+        return nil
+    }
+
+    func useLofiExample() {
+        let example = GenerationParameters.default
+        prompt = example.prompt
+        lyrics = example.lyrics
+        tags = example.tags
+    }
+
     /// Time-ranges (seconds) to repaint. Frames inside any range are
     /// regenerated; everything else is kept from the source audio.
     var repaintRanges: [RepaintRange] = []
@@ -52,13 +102,20 @@ final class GenerationViewModel {
 
     init(engine: NativeInferenceEngine) {
         self.engine = engine
+        let settings = engine.settings
+        numSteps = settings.defaultNumSteps
+        cfgScale = settings.ditVariant.respectsCFG ? settings.defaultCfgScale : 1.0
+        scheduleShift = settings.defaultScheduleShift
+        mode = GenerationMode.studioModes.contains(settings.defaultMode) ? settings.defaultMode : .text2music
     }
 
-    /// Seed the per-request controls from saved settings. Called by the view
-    /// when it appears so users see their configured defaults; per-request
-    /// edits stay in this VM and don't leak back into settings.
-    func applyDefaults(from settings: SettingsViewModel) {
-        mode = settings.defaultMode
+    func applySamplingDefaults(from settings: SettingsViewModel) {
+        if mode == .instrumentLayer {
+            numSteps = DiTVariant.base.defaultNumSteps
+            scheduleShift = 1
+            cfgScale = DiTVariant.base.defaultCfgScale
+            return
+        }
         numSteps = settings.defaultNumSteps
         scheduleShift = settings.defaultScheduleShift
         cfgScale = settings.ditVariant.respectsCFG ? settings.defaultCfgScale : 1.0
@@ -70,9 +127,7 @@ final class GenerationViewModel {
     func resetParameters(using settings: SettingsViewModel) {
         duration = GenerationParameters.default.duration
         variance = GenerationParameters.default.variance
-        numSteps = settings.defaultNumSteps
-        scheduleShift = settings.defaultScheduleShift
-        cfgScale = settings.ditVariant.respectsCFG ? settings.defaultCfgScale : 1.0
+        applySamplingDefaults(from: settings)
         seedText = ""
     }
 
@@ -96,8 +151,9 @@ final class GenerationViewModel {
     }
 
     func generate(in context: ModelContext) {
-        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            state = .failed("Prompt is required.")
+        guard !state.isBusy else { return }
+        if let missingInput {
+            state = .failed(missingInput)
             return
         }
 
@@ -117,7 +173,7 @@ final class GenerationViewModel {
             prompt: prompt,
             lyrics: lyrics,
             tags: tags,
-            duration: duration,
+            duration: trackLength ?? duration,
             variance: variance,
             seed: Int(seedText),
             mode: mode,
@@ -126,13 +182,15 @@ final class GenerationViewModel {
             cfgScale: cfgScale,
             referAudioURL: referAudioURL,
             sourceAudioURL: sourceAudioURL,
-            repaintMaskRanges: repaintRanges
+            instrumentLayer: mode == .instrumentLayer ? instrumentLayer : nil,
+            repaintMaskRanges: mode == .repaint ? repaintRanges : []
         )
 
-        log.info("Starting generation: \"\(prompt.prefix(60))\" duration=\(duration)s", category: .generation)
+        log.info("Starting \(mode.rawValue) generation for \(duration) seconds", category: .generation)
 
         let stream = engine.generate(request: request)
 
+        let sound = request.mode == .instrumentLayer ? nil : engine.draftSound
         generationTask = Task {
             defer { generationTask = nil }
             do {
@@ -145,21 +203,30 @@ final class GenerationViewModel {
                     case .step(let current, let total):
                         state = .generating
                         progress = Double(current) / Double(total)
-                        progressMessage = "Step \(current) / \(total)"
+                        progressMessage = "Composing · pass \(current) of \(total)"
+                    case .renderingAudio(let frames, let totalFrames):
+                        state = .generating
+                        progress = Double(frames) / Double(totalFrames)
+                        let ready = Duration.seconds(Double(frames) / 25).formatted(.time(pattern: .minuteSecond))
+                        let length = Duration.seconds(Double(totalFrames) / 25).formatted(.time(pattern: .minuteSecond))
+                        progressMessage = "Rendering audio · \(ready) of \(length)"
                     case .saving:
-                        progressMessage = "Saving audio..."
+                        state = .preparing
+                        progressMessage = "Saving track…"
                     case .completed(let audioURL):
                         let track = GeneratedTrack(
                             title: request.prompt,
                             prompt: request.prompt,
                             lyrics: request.lyrics,
                             tags: request.tags,
-                            duration: request.duration,
+                            duration: Self.audioDuration(audioURL) ?? request.duration,
                             variance: request.variance,
                             seed: request.seed,
                             generationID: UUID().uuidString,
                             audioFilePath: FileUtilities.relativeAudioPath(from: audioURL.path)
                         )
+                        track.soundID = sound?.id
+                        track.soundName = sound?.name
                         try historyService.insert(track)
                         await Task.yield()
                         lastTrack = track

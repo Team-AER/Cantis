@@ -8,11 +8,12 @@ import Observation
 final class CustomModelRegistry {
     private(set) var models: [CustomModel] = []
 
-    private let storeURL: URL = FileUtilities.appSupportDirectory
-        .appendingPathComponent("CustomModels", isDirectory: true)
-        .appendingPathComponent("registry.json")
+    private let storeURL: URL
 
-    init() { load() }
+    init(storeURL: URL = FileUtilities.appSupportDirectory.appending(path: "CustomModels/registry.json")) {
+        self.storeURL = storeURL
+        load()
+    }
 
     func model(id: String) -> CustomModel? {
         models.first { $0.id == id }

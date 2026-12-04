@@ -13,7 +13,6 @@ enum AppConstants {
 
     // ACE-Step 1.5 model configuration
     static let ditModelName = "acestep-v15-turbo"
-    static let llmModelName = "acestep-5Hz-lm-0.6B"
     static let aceStepRepoID = "ACE-Step/Ace-Step1.5"
 
     // Local storage

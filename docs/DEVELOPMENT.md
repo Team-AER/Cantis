@@ -2,11 +2,11 @@
 
 ## Prerequisites
 
-- macOS 26+ (Tahoe)
-- Xcode 26+ (or Swift 6.2 toolchain) — SDK requires the macOS 26 SDK
+- macOS 27+ with Xcode 27 and the macOS 27 SDK for generation and personal-sound comparisons
+- macOS 26 with Xcode 26 and Swift 6.2 for library and MLX training development
 - Apple Silicon (M1 or later)
 - Internet connection (for the first-launch model download)
-- Python 3.11+ — only required if you intend to run `tools/convert_weights.py` to convert XL or custom weights
+- Python for offline model tooling. The Core AI pack builder was verified with Python 3.13.
 
 ## Running the App
 
@@ -20,17 +20,11 @@ Open `Package.swift` in Xcode, select the `Cantis` executable target, and run (C
 swift run Cantis
 ```
 
-On first launch the in-app onboarding overlay (`SetupView`) will:
-
-1. Check whether the active `DiTVariant` is already present in `~/Library/Application Support/Cantis/Models/`.
-2. If not, download the variant's manifest from HuggingFace via `ModelDownloader` (sequential, resumable, weighted progress).
-3. Load weights into MLX on a detached task and transition `modelState` → `ready`.
-
-After that, generation runs locally in the same process — there is no server, no port, no subprocess.
+On first launch, review the active model’s download in the studio, or choose **Explore first** to work on a brief. On macOS 27 or later, choose **Install Core AI pack…** and select the folder for that exact checkpoint. The first generation loads all four Core AI components, tokenizes the brief and renders audio in the app process. The library and MLX sound training are available on macOS 26. Rendering requires both a 27 SDK build and a 27+ runtime.
 
 ## Converting XL or Custom Weights
 
-The Turbo, SFT, and Base variants are pre-converted and download from HuggingFace directly. The converter includes XL targets, although `DiTVariant.isAvailable` currently hides XL from the standard model picker. Treat XL conversion as developer tooling, not a supported in-app selection. Non-turbo variants share Turbo components, so prepare Turbo first:
+The Turbo, SFT, and Base variants are pre-converted and download from HuggingFace directly. The converter includes XL targets, although `DiTVariant.isAvailable` currently hides XL from the standard model picker. Treat XL conversion as developer tooling, not a supported in-app selection. The in-app installer retrieves shared components with the selected built-in model. For offline XL conversion, prepare Turbo first:
 
 ```bash
 python3 -m venv .venv
@@ -44,24 +38,44 @@ The converter reads safetensors and the serialized silence latent without a runt
 
 Output is written into `~/Library/Application Support/Cantis/Models/<variant-directory>/`. See `tools/convert_weights.py` for flags and `modeling_acestep_v15_turbo.py` for the reference PyTorch model used by the converter.
 
-## Running Tests
+## Building a Core AI pack
 
-```bash
-swift test
+Once the full converted model folder exists, run the following command in the development environment from the [pack guide](../tools/coreai/README.md). The output directory must be new. Select that folder in Cantis when the build finishes.
+
+```sh
+python tools/coreai/build_pack.py '/path/to/converted/model' '/path/to/exports/Turbo Core AI'
 ```
 
-CI runs the deterministic suites and skips MLX integration tests, which require a local Metal / GPU runtime:
+The original weights stay installed. The text encoder, audio VAE and conditioning graph each bind to the exact source checkpoint SHA-256. The DiT graph reads compatible external weights. Pack construction and installation publish all four components together.
 
+## Package a local app preview
+
+Run `tools/build_app_bundle.sh` to build a debug `Cantis.app` and print its path. The default bundle supports installing a local pack from Settings. To include packs with the app, point the script at the preview’s `Models` folder, or at a directory containing your own exports. It accepts `Turbo Core AI`, `SFT Core AI` and `Base Core AI`, or the lowercase folder names `turbo`, `sft` and `base`. Each included variant folder must contain the `dit`, `text` and `vae` exports from the pack builder. You can include any subset.
+
+```sh
+CANTIS_COREAI_PACKS_DIR='/path/to/packs' tools/build_app_bundle.sh
 ```
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests'
+
+Use Xcode 27 with the Metal Toolchain installed to reproduce the generation and training preview. Set `CONFIGURATION=release` for an optimized build. The script verifies each compiled graph’s digest and embeds the four components in `Contents/Resources/CoreAI/<variant>`. It also embeds the compiled MLX shaders for local training when the build produces them. With Xcode 27’s default SwiftPM build system, the script ad-hoc signs and verifies the app. Original checkpoints and tokenizer files are installed through the app’s usual model download or local setup. Pack exports and model files belong outside the repository.
+
+## Running tests
+
+CI builds the Swift package and runs deterministic model, service, engine-state, view-model and sound-library tests using the `macos-26` and `xcode-27` GitHub-hosted images. The second image also executes a small, weight-free Core AI graph and compares adapted outputs against NumPy. [GitHub’s runner catalog](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+
+```sh
+swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
 ```
 
-Suites:
+On an Apple silicon Mac with Metal, run `TurboLoRATrainerTests` to exercise synthetic training, frozen weights and optimizer restoration. Run the MLX suites from Xcode when the SwiftPM build lacks the MLX Metal shader library. Real-weight tests are opt-in. Set the appropriate environment variable for the test process.
 
-- **ModelTests** — SwiftData model creation, mutations, validation
-- **ServiceTests** — service-layer behavior and error handling
-- **ViewModelTests** — state transitions, preset application, settings persistence
-- **ACEStepDiTTests / ACEStepLMTests / FeasibilityProbeTests / Qwen3ConditioningTests / Qwen3RealWeightsTests** — MLX integration (Xcode-only)
+```sh
+CANTIS_TEST_TURBO_DIRECTORY='/path/to/converted/turbo' \
+  swift test --filter SoundTrainingIntegrationTests
+CANTIS_TEST_MODEL_DIRECTORY='/path/to/converted/model' CANTIS_TEST_MODEL_VARIANT=turbo \
+  swift test --filter CoreAIGenerationTests
+```
+
+The generation check needs the matching pack and macOS 27+. It verifies 48 kHz stereo output from all four production modes. Use `sft` and the matching model directory to render an eight-second text prompt with the fresh-install 60-step settings. The other cases use one-second clips. Base also exercises classifier-free guidance. Training tests use actual local Turbo weights and can compare base and adapted audio when a Turbo pack is installed.
 
 ## Settings and User Defaults
 
@@ -74,9 +88,8 @@ Most knobs surface via `SettingsViewModel` and persist in `UserDefaults` under `
 | Default num steps | `settings.defaultNumSteps` | Clamped to `DiTVariant.maxNumSteps` |
 | Default schedule shift | `settings.defaultScheduleShift` | One of {1.0, 2.0, 3.0} |
 | Default CFG scale | `settings.defaultCfgScale` | Ignored by CFG-distilled variants |
-| Load 5 Hz LM | `settings.useLM` | Off by default; ~1.2 GB resident |
 | Quantization mode | `settings.quantizationMode` | Currently `fp16` only |
-| Low-memory mode | `settings.lowMemoryMode` | Halves `MLX.Memory.cacheLimit` |
+| Low-memory mode | `settings.lowMemoryMode` | Releases the Core AI renderer after each track and halves the MLX training cache |
 
 There are no environment variables for runtime configuration — everything is in-app settings or UserDefaults.
 
@@ -84,30 +97,32 @@ There are no environment variables for runtime configuration — everything is i
 
 ```
 Cantis/
-├── CantisApp.swift                     # App entry point, MLX cache, ModelContainer, env injection
+├── CantisApp.swift                     # App entry point, ModelContainer and environment injection
 ├── Info.plist                           # App metadata
 ├── Entitlements.plist                   # App Sandbox + network/files/audio entitlements
 │
 ├── Components/                          # Reusable UI components
 │   ├── AudioDropZone.swift
-│   ├── EngineStatusView.swift
+│   ├── StudioToolbarAction.swift
 │   ├── ProgressOverlay.swift
 │   ├── SliderControl.swift
 │   └── TagChip.swift
 │
-├── Inference/                           # Native Swift inference (mlx-swift)
+├── Inference/                           # Core AI rendering and MLX training
 │   ├── NativeInferenceEngine.swift      # @MainActor coordinator
+│   ├── CoreAI/                          # Text, conditioning, DiT and Oobleck runtime
+│   ├── Training/                        # MLX dataset preparation and LoRA updates
 │   ├── DiT/
 │   │   ├── ACEStepDiT.swift
 │   │   ├── DiTWeightLoader.swift
 │   │   ├── TurboSampler.swift           # 8-step CFG-distilled sampler
 │   │   ├── CFGSampler.swift             # Twin-pass CFG sampler (base/SFT)
-│   │   ├── AudioVAE.swift               # DC-HiFi-GAN VAE
+│   │   ├── AudioVAE.swift               # Oobleck codec for MLX training
 │   │   ├── VAEWeightLoader.swift
 │   │   ├── AceStepAudioTokenizer.swift  # FSQ audio token codec
 │   │   ├── AudioFileLoader.swift        # cover/repaint/extract source loading
 │   │   └── SilenceLatentLoader.swift
-│   ├── LM/                              # Optional 5 Hz audio-token LM
+│   ├── LM/                              # Research-only 5 Hz audio-token LM
 │   │   ├── ACEStepLM.swift
 │   │   ├── ACEStepLMSampler.swift
 │   │   ├── BPETokenizer.swift
@@ -189,7 +204,8 @@ CantisTests/
 └── Qwen3RealWeightsTests.swift         # MLX integration (Xcode-only)
 
 tools/
-└── convert_weights.py                  # PyTorch → MLX weight converter
+├── coreai/                             # Pack builder, graph exporters and parity tests
+└── convert_weights.py                  # Cantis checkpoint converter
 
 modeling_acestep_v15_turbo.py           # Reference PyTorch model (used by converter)
 ```
@@ -198,8 +214,9 @@ modeling_acestep_v15_turbo.py           # Reference PyTorch model (used by conve
 
 ```bash
 swift build
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests'
+swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
 python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
+python3 -m compileall -q tools/coreai
 ```
 
 Run the MLX integration suites from Xcode if your change touches `Cantis/Inference/`.
@@ -207,11 +224,11 @@ Run the MLX integration suites from Xcode if your change touches `Cantis/Inferen
 ## Troubleshooting
 
 - **Setup overlay sticks at "downloading"**: check the Cantis log window (Window > Cantis Logs) for HTTP errors. Downloads are resumable — quit and re-launch and the engine will pick up where it left off.
-- **`weightsNotFound` error after download**: confirm every file listed in `NativeInferenceEngine.isDownloaded(_:)` is present under `~/Library/Application Support/Cantis/Models/<variant>/`. Non-turbo variants symlink into the turbo directory; if you deleted the turbo bundle, re-download it.
+- **`weightsNotFound` error after download**: confirm every file listed in `ModelDownloader.requiredWeightPaths` is present under `~/Library/Application Support/Cantis/Models/<variant>/`. For a built-in model, run its download action to restore missing shared encoders or reconnect them to the checkpoint.
 - **XL variant missing in Settings**: XL targets exist in conversion tooling but are filtered out of the standard model picker by `DiTVariant.isAvailable`.
-- **Resident memory grows across generations**: enable Settings → Low-memory mode; it halves the MLX cache limit. Also confirm "Load 5 Hz LM" is off unless you actually need it (~1.2 GB extra).
+- **Memory pressure between renders**. Enable low-memory mode to release the Core AI renderer at the end of each track. During training this setting also reduces the MLX cache.
 - **App not appearing in Dock**: the SPM executable relies on `AppDelegate` to set `setActivationPolicy(.regular)`. Make sure `CantisApp.swift` still uses `@NSApplicationDelegateAdaptor`.
-- **`swift build` complains about SDK version**: you need Xcode 26 or the macOS 26 SDK. CI runs on `macos-26` for the same reason.
+- **A build on macOS 27 cannot generate**. Check the active SDK with `xcrun --sdk macosx --show-sdk-version`. Build with Xcode 27 and install the matching pack for the active model.
 
 ## Coding Expectations
 

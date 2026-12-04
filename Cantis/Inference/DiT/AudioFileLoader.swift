@@ -41,6 +41,7 @@ enum AudioFileLoader {
     ///
     /// - Parameters:
     ///   - url:           Source file (any AVFoundation-readable format).
+    ///   - start:         Offset into the recording in seconds.
     ///   - maxDuration:   Optional ceiling on duration in seconds. Trims after
     ///                    decoding so we don't allocate huge buffers for long
     ///                    files we'll only sample a few seconds from.
@@ -48,8 +49,17 @@ enum AudioFileLoader {
     ///   multiple of `samplesPerLatentFrame`.
     static func load(
         url: URL,
+        start: TimeInterval = 0,
         maxDuration: TimeInterval? = nil
     ) throws -> MLXArray {
+        let stereo = try loadPCM(url: url, start: start, maxDuration: maxDuration)
+        return MLXArray(stereo, [1, stereo.count / 2, 2])
+    }
+
+    static func loadPCM(url: URL, start: TimeInterval = 0, maxDuration: TimeInterval? = nil) throws -> [Float] {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
         // Open with AVAudioFile — supports WAV/AIFF/AAC/M4A/MP3/CAF/FLAC.
         let file: AVAudioFile
         do {
@@ -87,9 +97,11 @@ enum AudioFileLoader {
         }
 
         let totalInputFrames = file.length
-        if totalInputFrames == 0 {
+        guard totalInputFrames > 0, start.isFinite, start >= 0, start < Double(totalInputFrames) / inputRate else {
             throw AudioFileLoaderError.empty(url)
         }
+
+        if start > 0 { file.framePosition = AVAudioFramePosition(start * inputRate) }
 
         // Compute conversion ratio + output capacity.
         let ratio = targetSampleRate / inputRate
@@ -176,6 +188,6 @@ enum AudioFileLoader {
             interleaved[i * 2]     = leftSamples[i]
             interleaved[i * 2 + 1] = rightSamples[i]
         }
-        return MLXArray(interleaved, [1, T, 2])
+        return interleaved
     }
 }

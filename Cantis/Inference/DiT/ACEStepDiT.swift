@@ -208,10 +208,10 @@ final class TimestepEmbedder: Module, @unchecked Sendable {
 // MARK: - Attention (GQA + per-head QK norms + optional RoPE)
 
 final class AceStepAttention: Module, @unchecked Sendable {
-    let qProj: Linear
-    let kProj: Linear
-    let vProj: Linear
-    let oProj: Linear
+    @ModuleInfo var qProj: Linear
+    @ModuleInfo var kProj: Linear
+    @ModuleInfo var vProj: Linear
+    @ModuleInfo var oProj: Linear
     let qNorm: RMSNorm
     let kNorm: RMSNorm
     let rope: RoPE
@@ -707,5 +707,19 @@ final class ACEStepDiT: Module, @unchecked Sendable {
         textProjector  = Linear(config.textHiddenDim, config.encoderHiddenSize, bias: false)
         nullConditionEmb = MLXArray.zeros([1, 1, config.encoderHiddenSize])
         super.init()
+    }
+}
+
+extension DiTVariant {
+    /// AceStepConfig preset for this variant.
+    var modelConfig: AceStepConfig {
+        switch self {
+        case .turbo:   return .turbo
+        case .sft:     return .sft
+        case .base:    return .base
+        case .xlTurbo: return .xlTurbo
+        case .xlSft:   return .xlSft
+        case .xlBase:  return .xlBase
+        }
     }
 }

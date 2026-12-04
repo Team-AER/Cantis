@@ -4,13 +4,56 @@ struct SettingsView: View {
     @Environment(SettingsViewModel.self) private var viewModel
     @Environment(NativeInferenceEngine.self) private var engine
 
+    @State private var showModelSetup = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 24) {
-                leftColumn
-                rightColumn
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    StudioTitle(lead: "Studio", accent: "settings.", size: 32)
+                    StudioInstrument(page: .settings).frame(width: 68, height: 36)
+                    Spacer()
+                    StudioModePicker()
+                }
+                Divider()
+                Button("Replay the welcome tour", systemImage: "pianokeys") { engine.isOnboarding = true }
+                    .buttonStyle(.borderless)
+                if viewModel.advancedStudio {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 24) {
+                            leftColumn.frame(width: 370)
+                            rightColumn.frame(minWidth: 330)
+                        }
+                        VStack(alignment: .leading, spacing: 22) { leftColumn; rightColumn }
+                    }
+                    .transition(.opacity)
+                } else {
+                    settingsCard("Generation", systemImage: "waveform") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            MusicModelPicker()
+                            if !MusicRenderer.isAvailable {
+                                Text("Music generation needs macOS 27 and Core AI.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            } else if !engine.selectedCustomModelMissing && (!engine.weightsExist || engine.activeDownloadID != nil) {
+                                Button("Review model download…") { showModelSetup = true }
+                            } else if !engine.selectedCustomModelMissing && !engine.hasCoreAIPack {
+                                CoreAIPackInstallButton(replacing: false)
+                            }
+                        }
+                    }
+                    exportCard
+                    Toggle("Use less memory", isOn: Bindable(viewModel).lowMemoryMode)
+                }
             }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: viewModel.advancedStudio)
+            .frame(maxWidth: 900)
             .padding(28)
+            .frame(maxWidth: .infinity)
+        }
+        .background(StudioPalette.backdrop)
+        .sheet(isPresented: $showModelSetup) {
+            ModelDownloadSheet(variant: viewModel.ditVariant, customModel: engine.activeCustomModel)
         }
     }
 
@@ -29,44 +72,15 @@ struct SettingsView: View {
                         Toggle("", isOn: Bindable(viewModel).lowMemoryMode)
                             .labelsHidden()
                     }
-                    Divider()
-                    VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent("Load 5Hz LM") {
-                            Toggle("", isOn: Bindable(viewModel).useLM)
-                                .labelsHidden()
-                                .onChange(of: viewModel.useLM) { _, _ in
-                                    engine.unloadModels()
-                                }
-                        }
-                        Text("Loads the 5 Hz audio-token LM (~1.2 GB resident). Reserved for the upcoming text2music-LM mode; off by default.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+
                 }
             }
 
             settingsCard("Generation", systemImage: "waveform") {
                 VStack(spacing: 10) {
-                    LabeledContent("DiT variant") {
-                        Picker("", selection: Bindable(viewModel).ditVariant) {
-                            ForEach(DiTVariant.allCases.filter(\.isAvailable)) { variant in
-                                Text(variant.displayName)
-                                    .tag(variant)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 220)
-                        .onChange(of: viewModel.ditVariant) { _, _ in
-                            // Picking a built-in variant clears any active custom selection.
-                            viewModel.activeCustomModelID = nil
-                            engine.unloadModels()
-                        }
-                    }
-                    Divider()
                     LabeledContent("Default mode") {
                         Picker("", selection: Bindable(viewModel).defaultMode) {
-                            ForEach(GenerationMode.allCases.filter(\.isImplemented)) { mode in
+                            ForEach(GenerationMode.studioModes) { mode in
                                 Text(mode.displayName)
                                     .tag(mode)
                             }
@@ -109,7 +123,7 @@ struct SettingsView: View {
                                 .frame(width: 32, alignment: .trailing)
                         }
                         if !viewModel.ditVariant.respectsCFG {
-                            Text("Turbo ignores CFG. Switch DiT variant to enable.")
+                            Text("SFT and Base support adjustable guidance.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -117,20 +131,23 @@ struct SettingsView: View {
                 }
             }
 
-            settingsCard("Export", systemImage: "square.and.arrow.up") {
-                LabeledContent("Default format") {
-                    Picker("", selection: Bindable(viewModel).defaultExportFormat) {
-                        ForEach(AudioExportFormat.allCases.filter(\.isAvailable)) { format in
-                            Text(format.rawValue.uppercased()).tag(format)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 100)
-                }
-            }
+            exportCard
 
         }
-        .frame(width: 300)
+    }
+
+    private var exportCard: some View {
+        settingsCard("Export", systemImage: "square.and.arrow.up") {
+            LabeledContent("Default format") {
+                Picker("", selection: Bindable(viewModel).defaultExportFormat) {
+                    ForEach(AudioExportFormat.allCases.filter(\.isAvailable)) { format in
+                        Text(format.rawValue.uppercased()).tag(format)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 100)
+            }
+        }
     }
 
     // MARK: - Right Column

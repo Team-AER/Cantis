@@ -1,33 +1,44 @@
-import Accelerate
 import SwiftUI
 
+/// Dotted level strips use the same cool-to-warm spectrum as the Cantis site.
 struct SpectrumAnalyzerView: View {
-    var magnitudes: [Float]
-    var isPlaying: Bool
-
-    private let barCount = 36
+    let magnitudes: [Float]
 
     var body: some View {
-        Canvas { context, size in
-            let barWidth = size.width / CGFloat(barCount)
-
-            for index in 0..<barCount {
-                let magnitude: CGFloat
-                if magnitudes.isEmpty || !isPlaying {
-                    magnitude = 0.04
-                } else {
-                    let bucket = Int(Double(index) / Double(barCount) * Double(magnitudes.count))
-                    let clamped = min(max(0, bucket), magnitudes.count - 1)
-                    magnitude = CGFloat(min(1.0, magnitudes[clamped]))
+        VStack(spacing: 4) {
+            Canvas { context, size in
+                let columns = 36
+                let rows = 17
+                let pitch = size.width / CGFloat(columns)
+                let rowHeight = size.height / CGFloat(rows)
+                var unlit = Path()
+                for column in 0..<columns {
+                    let band = magnitudes.isEmpty ? 0 : magnitudes[column * magnitudes.count / columns]
+                    let litRows = Int((max(0, min(1, band)) * Float(rows)).rounded())
+                    var lit = Path()
+                    for row in 0..<rows {
+                        let cell = CGRect(x: CGFloat(column) * pitch + 0.5,
+                                          y: size.height - CGFloat(row + 1) * rowHeight,
+                                          width: max(1, pitch - 2), height: max(1, rowHeight - 1.5))
+                        if row < litRows {
+                            lit.addRect(cell)
+                        } else {
+                            unlit.addRect(cell)
+                        }
+                    }
+                    let fraction = Double(column) / Double(columns - 1)
+                    let color = StudioPalette.ink.mix(with: StudioPalette.pink, by: fraction)
+                    context.fill(lit, with: .color(color))
                 }
-
-                let height = max(4, magnitude * size.height)
-                let x = CGFloat(index) * barWidth
-                let rect = CGRect(x: x + 1, y: size.height - height, width: barWidth - 2, height: height)
-                let opacity = isPlaying ? 0.75 : 0.3
-                context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(.mint.opacity(opacity)))
+                context.fill(unlit, with: .color(.white.opacity(0.05)))
             }
+            HStack {
+                Text("Bass")
+                Spacer()
+                Text("Treble")
+            }
+            .font(.caption2.monospaced()).foregroundStyle(.secondary)
         }
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityHidden(true)
     }
 }

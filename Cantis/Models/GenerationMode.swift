@@ -7,17 +7,26 @@ import Foundation
 /// addition for the LM-driven hint path that the upstream calls "audio_codes".
 ///
 /// `text2music`, `cover`, `repaint`, `extract` are wired end-to-end.
-/// `text2musicLM` is opt-in once the 5 Hz LM toggle is on AND the
-/// upstream-canonical audio-code tokeniser is implemented (see
-/// `ACEStepLMSampler` for status).
+/// `text2musicLM` is reserved for future audio-code hints.
 enum GenerationMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case text2music
     case text2musicLM
     case cover
     case repaint
     case `extract`
+    case instrumentLayer
 
     var id: String { rawValue }
+
+    var taskName: String {
+        switch self {
+        case .text2music, .text2musicLM: "Start with words"
+        case .cover: "Reimagine a clip"
+        case .repaint: "Change part of a clip"
+        case .extract: "Match a clip’s sound"
+        case .instrumentLayer: "Add an instrument"
+        }
+    }
 
     var displayName: String {
         switch self {
@@ -26,26 +35,29 @@ enum GenerationMode: String, Codable, CaseIterable, Identifiable, Sendable {
         case .cover:        return "Cover"
         case .repaint:      return "Repaint"
         case .extract:      return "Extract"
+        case .instrumentLayer: return "Instrument layer"
         }
     }
 
     /// Whether the engine currently knows how to run this mode.
     var isImplemented: Bool {
         switch self {
-        case .text2music, .extract, .cover, .repaint: return true
+        case .text2music, .extract, .cover, .repaint, .instrumentLayer: return true
         case .text2musicLM:                            return false
         }
     }
 
     var requiresSourceAudio: Bool {
-        self == .cover || self == .repaint
+        self == .cover || self == .repaint || self == .instrumentLayer
     }
 
     var requiresReferAudio: Bool {
-        self == .extract || self == .cover
+        self == .extract
     }
 
     var requiresRepaintMask: Bool {
         self == .repaint
     }
+
+    static var studioModes: [Self] { allCases.filter { $0.isImplemented && $0 != .instrumentLayer } }
 }

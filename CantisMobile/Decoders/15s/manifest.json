@@ -1,0 +1,231 @@
+{
+  "formatVersion": 1,
+  "architecture": {
+    "width": 2048,
+    "heads": 16,
+    "kvHeads": 8,
+    "headDim": 128,
+    "intermediate": 6144,
+    "layers": 24,
+    "latent": 64,
+    "condition": 2048,
+    "frequency": 256,
+    "window": 128,
+    "rank": 8
+  },
+  "begin": {
+    "projIn.weight": [
+      2048,
+      2,
+      192
+    ],
+    "projIn.bias": [
+      2048
+    ],
+    "conditionEmbedder.weight": [
+      2048,
+      2048
+    ],
+    "conditionEmbedder.bias": [
+      2048
+    ],
+    "timeEmbed.linear1.weight": [
+      2048,
+      256
+    ],
+    "timeEmbed.linear1.bias": [
+      2048
+    ],
+    "timeEmbed.linear2.weight": [
+      2048,
+      2048
+    ],
+    "timeEmbed.linear2.bias": [
+      2048
+    ],
+    "timeEmbed.timeProj.weight": [
+      12288,
+      2048
+    ],
+    "timeEmbed.timeProj.bias": [
+      12288
+    ],
+    "timeEmbedR.linear1.weight": [
+      2048,
+      256
+    ],
+    "timeEmbedR.linear1.bias": [
+      2048
+    ],
+    "timeEmbedR.linear2.weight": [
+      2048,
+      2048
+    ],
+    "timeEmbedR.linear2.bias": [
+      2048
+    ],
+    "timeEmbedR.timeProj.weight": [
+      12288,
+      2048
+    ],
+    "timeEmbedR.timeProj.bias": [
+      12288
+    ]
+  },
+  "block": {
+    "scaleShiftTable": [
+      1,
+      6,
+      2048
+    ],
+    "selfAttnNorm.weight": [
+      2048
+    ],
+    "crossAttnNorm.weight": [
+      2048
+    ],
+    "mlpNorm.weight": [
+      2048
+    ],
+    "mlp.gateProj.weight": [
+      6144,
+      2048
+    ],
+    "mlp.upProj.weight": [
+      6144,
+      2048
+    ],
+    "mlp.downProj.weight": [
+      2048,
+      6144
+    ],
+    "selfAttn.qProj.weight": [
+      2048,
+      2048
+    ],
+    "selfAttn.kProj.weight": [
+      1024,
+      2048
+    ],
+    "selfAttn.vProj.weight": [
+      1024,
+      2048
+    ],
+    "selfAttn.oProj.weight": [
+      2048,
+      2048
+    ],
+    "selfAttn.qNorm.weight": [
+      128
+    ],
+    "selfAttn.kNorm.weight": [
+      128
+    ],
+    "crossAttn.qProj.weight": [
+      2048,
+      2048
+    ],
+    "crossAttn.kProj.weight": [
+      1024,
+      2048
+    ],
+    "crossAttn.vProj.weight": [
+      1024,
+      2048
+    ],
+    "crossAttn.oProj.weight": [
+      2048,
+      2048
+    ],
+    "crossAttn.qNorm.weight": [
+      128
+    ],
+    "crossAttn.kNorm.weight": [
+      128
+    ]
+  },
+  "end": {
+    "scaleShiftTable": [
+      1,
+      2,
+      2048
+    ],
+    "normOut.weight": [
+      2048
+    ],
+    "projOut.weight": [
+      64,
+      2,
+      2048
+    ],
+    "projOut.bias": [
+      64
+    ]
+  },
+  "adapter": {
+    "selfAttn.qProj.loraA": [
+      8,
+      2048
+    ],
+    "selfAttn.qProj.loraB": [
+      2048,
+      8
+    ],
+    "selfAttn.kProj.loraA": [
+      8,
+      2048
+    ],
+    "selfAttn.kProj.loraB": [
+      1024,
+      8
+    ],
+    "selfAttn.vProj.loraA": [
+      8,
+      2048
+    ],
+    "selfAttn.vProj.loraB": [
+      1024,
+      8
+    ],
+    "selfAttn.oProj.loraA": [
+      8,
+      2048
+    ],
+    "selfAttn.oProj.loraB": [
+      2048,
+      8
+    ],
+    "crossAttn.qProj.loraA": [
+      8,
+      2048
+    ],
+    "crossAttn.qProj.loraB": [
+      2048,
+      8
+    ],
+    "crossAttn.kProj.loraA": [
+      8,
+      2048
+    ],
+    "crossAttn.kProj.loraB": [
+      1024,
+      8
+    ],
+    "crossAttn.vProj.loraA": [
+      8,
+      2048
+    ],
+    "crossAttn.vProj.loraB": [
+      1024,
+      8
+    ],
+    "crossAttn.oProj.loraA": [
+      8,
+      2048
+    ],
+    "crossAttn.oProj.loraB": [
+      2048,
+      8
+    ]
+  }
+}

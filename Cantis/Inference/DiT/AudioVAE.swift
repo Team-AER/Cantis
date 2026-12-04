@@ -256,10 +256,10 @@ final class DCHiFiGANEncoder: Module, @unchecked Sendable {
     ///   of 1920 — pad with zeros at the call site if needed.
     /// - Returns: `[B, T_audio / 1920, 64]` — the *mean* of the diagonal
     ///   Gaussian. Use this directly as the DiT acoustic latent.
-    func encode(audio: MLXArray) -> MLXArray {
+    func encode(audio: MLXArray, samplePosterior: Bool = false) -> MLXArray {
         let T = audio.shape[1] / 1920
         guard T > DCHiFiGANEncoder.kChunkFrames else {
-            return encodeSlice(audio)
+            return encodeSlice(audio, samplePosterior: samplePosterior)
         }
         var chunks: [MLXArray] = []
         var start = 0
@@ -267,7 +267,7 @@ final class DCHiFiGANEncoder: Module, @unchecked Sendable {
             let end      = min(start + DCHiFiGANEncoder.kChunkFrames, T)
             let padLeft  = min(start, DCHiFiGANEncoder.kOverlapFrames)
             let padRight = min(T - end, DCHiFiGANEncoder.kOverlapFrames)
-            var lat      = encodeSlice(audio[0..., (start - padLeft) * 1920..<(end + padRight) * 1920, 0...])
+            var lat = encodeSlice(audio[0..., (start - padLeft) * 1920..<(end + padRight) * 1920, 0...], samplePosterior: samplePosterior)
             let latLen   = lat.shape[1]
             lat = lat[0..., padLeft..<(latLen - padRight), 0...]
             eval(lat)
@@ -278,12 +278,15 @@ final class DCHiFiGANEncoder: Module, @unchecked Sendable {
         return concatenated(chunks, axis: 1)
     }
 
-    private func encodeSlice(_ audio: MLXArray) -> MLXArray {
+    private func encodeSlice(_ audio: MLXArray, samplePosterior: Bool) -> MLXArray {
         var x = audio.asType(.float32)
         x = conv1(x)
         for block in blocks { x = block(x) }
         x = conv2(snake1(x))
-        return x[0..., 0..., 0..<64]
+        let mean = x[0..., 0..., 0..<64]
+        guard samplePosterior else { return mean }
+        let deviation = softplus(x[0..., 0..., 64..<128]) + Float(1e-4)
+        return mean + deviation * MLXRandom.normal(mean.shape)
     }
 }
 

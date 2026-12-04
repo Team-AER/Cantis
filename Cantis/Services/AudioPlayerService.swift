@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class AudioPlayerService {
     var isPlaying = false
+    private(set) var hasActivePlayback = false
     var isLooping = false
     var currentTime: TimeInterval = 0
     var duration: TimeInterval = 0
@@ -79,8 +80,10 @@ final class AudioPlayerService {
         ensureEngine()
         do {
             let file = try AVAudioFile(forReading: url)
+            segmentGeneration += 1
             playerNode.stop()
             isPlaying = false
+            hasActivePlayback = false
             progressTask?.cancel()
             progressTask = nil
             audioFile = file
@@ -122,6 +125,7 @@ final class AudioPlayerService {
         ensureEngineRunning()
         playerNode.play()
         isPlaying = true
+        hasActivePlayback = true
         startProgressUpdates()
         diagnostics.logInfo("play_started", fields: [
             "engine_running": "\(engine.isRunning)",
@@ -130,6 +134,8 @@ final class AudioPlayerService {
     }
 
     func pause() {
+        guard isPlaying else { return }
+        updateProgress()
         playerNode.pause()
         isPlaying = false
         progressTask?.cancel()
@@ -137,10 +143,17 @@ final class AudioPlayerService {
         diagnostics.logInfo("playback_paused", fields: ["current_time": String(format: "%.3f", currentTime)])
     }
 
+    /// Another transport took over. Replaying this track resumes at its own playhead.
+    func yieldPlayback() {
+        pause()
+        hasActivePlayback = false
+    }
+
     func stop() {
         segmentGeneration += 1
         playerNode.stop()
         isPlaying = false
+        hasActivePlayback = false
         currentTime = 0
         scheduledStartTime = 0
         hasScheduledAudio = false
@@ -158,6 +171,7 @@ final class AudioPlayerService {
             return
         }
         let wasPlaying = isPlaying
+        segmentGeneration += 1
         playerNode.stop()
 
         let sampleRate = audioFile.processingFormat.sampleRate
@@ -169,20 +183,24 @@ final class AudioPlayerService {
         guard remainingFrames > 0 else {
             currentTime = duration
             isPlaying = false
+            hasActivePlayback = false
+            progressTask?.cancel()
+            progressTask = nil
             hasScheduledAudio = false
             diagnostics.logInfo("seek_clamped_to_end")
             return
         }
 
-        segmentGeneration += 1
         let gen = segmentGeneration
         scheduledStartTime = Double(clampedFrame) / sampleRate
-        playerNode.scheduleSegment(audioFile, startingFrame: clampedFrame, frameCount: remainingFrames, at: nil) { [weak self] in
+        playerNode.scheduleSegment(audioFile, startingFrame: clampedFrame, frameCount: remainingFrames, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             guard let self else { return }
             Task { @MainActor in
                 guard self.segmentGeneration == gen else { return }
                 let finishedAt = self.currentTime
+                let shouldLoop = self.isPlaying && self.isLooping
                 self.isPlaying = false
+                self.hasActivePlayback = false
                 self.hasScheduledAudio = false
                 self.progressTask?.cancel()
                 self.progressTask = nil
@@ -192,7 +210,7 @@ final class AudioPlayerService {
                     "finished_at": String(format: "%.3f", finishedAt),
                     "duration": String(format: "%.3f", self.duration)
                 ])
-                if self.isLooping {
+                if shouldLoop {
                     self.scheduleFile()
                     self.play()
                 }
@@ -218,12 +236,14 @@ final class AudioPlayerService {
         scheduledStartTime = 0
         segmentGeneration += 1
         let gen = segmentGeneration
-        playerNode.scheduleFile(audioFile, at: nil) { [weak self] in
+        playerNode.scheduleFile(audioFile, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             guard let self else { return }
             Task { @MainActor in
                 guard self.segmentGeneration == gen else { return }
                 let finishedAt = self.currentTime
+                let shouldLoop = self.isPlaying && self.isLooping
                 self.isPlaying = false
+                self.hasActivePlayback = false
                 self.hasScheduledAudio = false
                 self.progressTask?.cancel()
                 self.progressTask = nil
@@ -233,7 +253,7 @@ final class AudioPlayerService {
                     "finished_at": String(format: "%.3f", finishedAt),
                     "duration": String(format: "%.3f", self.duration)
                 ])
-                if self.isLooping {
+                if shouldLoop {
                     self.scheduleFile()
                     self.play()
                 }

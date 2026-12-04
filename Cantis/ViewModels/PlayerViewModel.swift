@@ -2,16 +2,44 @@ import AVFoundation
 import Accelerate
 import Foundation
 import Observation
+import SwiftData
+
+/// Display metadata stays valid if the user deletes the history item during encoding.
+@MainActor
+struct ActiveTrackExport {
+    let id: UUID
+    let title: String
+    let destination: URL
+    private let source: GeneratedTrack
+
+    init(_ track: GeneratedTrack, destination: URL) {
+        id = track.id
+        title = track.title
+        self.destination = destination
+        source = track
+    }
+
+    var availableTrack: GeneratedTrack? {
+        source.modelContext != nil && !source.isDeleted ? source : nil
+    }
+}
 
 @MainActor
 @Observable
 final class PlayerViewModel {
     let playerService: AudioPlayerService
-    var loadedPath: String?
+    private(set) var loadedPath: String?
+    private(set) var loadedTrack: GeneratedTrack?
+    private(set) var exportingTrack: ActiveTrackExport?
+    private(set) var exportProgress: Double?
+    private(set) var lastExport: (trackID: UUID, result: Result<URL, Error>)?
+    @ObservationIgnored var willPlay: (() -> Void)?
+    private var exportID: UUID?
     var errorMessage: String?
     private var waveformTask: Task<Void, Never>?
     private let log = AppLogger.shared
 
+    var hasActivePlayback: Bool { playerService.hasActivePlayback }
     var isPlaying: Bool { playerService.isPlaying }
     var currentTime: TimeInterval { playerService.currentTime }
     var duration: TimeInterval { playerService.duration }
@@ -43,13 +71,21 @@ final class PlayerViewModel {
         self.playerService = playerService
     }
 
+    func load(track: GeneratedTrack) {
+        load(path: track.audioFilePath)
+        loadedTrack = loadedPath != nil ? track : nil
+    }
+
     func load(path: String?) {
-        guard let path else { return }
         guard loadedPath != path else { return }
+        stop()
+        loadedTrack = nil
+        loadedPath = nil
         errorMessage = nil
         waveformTask?.cancel()
         waveformSamples = []
         spectrogram = []
+        guard let path else { return }
         log.info("PlayerViewModel load path=\(path)", category: .player)
         guard let url = FileUtilities.resolveAudioPath(path) else {
             loadedPath = nil
@@ -85,8 +121,46 @@ final class PlayerViewModel {
             log.info("PlayerViewModel pause requested", category: .player)
             playerService.pause()
         } else {
+            guard loadedPath != nil else { return }
+            willPlay?()
             log.info("PlayerViewModel play requested", category: .player)
             playerService.play()
+        }
+    }
+
+    func yieldPlayback() {
+        playerService.yieldPlayback()
+    }
+
+    func export(_ track: GeneratedTrack, to destination: URL, format: AudioExportFormat) {
+        guard exportingTrack == nil else { return }
+        let trackID = track.id
+        guard let path = track.audioFilePath, let source = FileUtilities.resolveAudioPath(path) else {
+            lastExport = (trackID, .failure(AudioExportError.invalidSource))
+            return
+        }
+        let job = UUID()
+        exportID = job
+        exportingTrack = ActiveTrackExport(track, destination: destination)
+        exportProgress = format == .wav ? nil : 0
+        lastExport = nil
+        Task {
+            defer {
+                exportID = nil
+                exportingTrack = nil
+                exportProgress = nil
+            }
+            do {
+                let result = try await AudioExportService().export(sourceURL: source, destinationURL: destination, format: format) { fraction in
+                    Task { @MainActor in
+                        guard self.exportID == job else { return }
+                        self.exportProgress = max(self.exportProgress ?? 0, fraction)
+                    }
+                }
+                lastExport = (trackID, .success(result))
+            } catch {
+                lastExport = (trackID, .failure(error))
+            }
         }
     }
 

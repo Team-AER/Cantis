@@ -20,10 +20,20 @@ struct AddCustomModelSheet: View {
     @State private var hfURL: String = ""
     @State private var localFolder: URL? = nil
     @State private var displayName: String = ""
-    @State private var baseVariant: DiTVariant = .turbo
+    @State private var baseVariant: DiTVariant = .defaultGenerationVariant
     @State private var errorMessage: String? = nil
 
+    @State private var registeredModel: CustomModel?
+
     var body: some View {
+        if let registeredModel {
+            ModelDownloadSheet(variant: registeredModel.baseVariant, customModel: registeredModel)
+        } else {
+            addModelForm
+        }
+    }
+
+    private var addModelForm: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
             Divider().opacity(0.4)
@@ -82,12 +92,12 @@ struct AddCustomModelSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Base Variant")
+                Text("Model this checkpoint was trained from")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Picker("", selection: $baseVariant) {
-                    ForEach(DiTVariant.allCases.filter { $0.canDownloadInApp }) { v in
-                        Text(v.displayName).tag(v)
+                Picker("Source model", selection: $baseVariant) {
+                    ForEach(DiTVariant.studioChoices) { variant in
+                        Text(variant.shortName).tag(variant)
                     }
                 }
                 .labelsHidden()
@@ -109,7 +119,7 @@ struct AddCustomModelSheet: View {
                 .foregroundStyle(.secondary)
             TextField("https://huggingface.co/owner/repo", text: $hfURL)
                 .textFieldStyle(.roundedBorder)
-            Text("The repo must follow the ACE-Step MLX layout (dit/, lm/, vae/, text/, silence_latent.safetensors).")
+            Text("The repo must follow the ACE-Step MLX layout (dit/, vae/, and text/, including dit/silence_latent.safetensors).")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -137,11 +147,11 @@ struct AddCustomModelSheet: View {
     }
 
     private var baseVariantHint: String {
-        switch baseVariant {
-        case .turbo: return "8-step CFG-distilled. Custom weights need lm/, vae/, text/ included."
-        case .sft, .base: return "60-step. Custom weights only need dit/. lm/, vae/, text/ are linked from Turbo (which must already be downloaded)."
-        default: return ""
+        if baseVariant == .turbo { return "Turbo checkpoints include the generator, audio and text files." }
+        if source == .localFolder {
+            return "Use the audio and text files in the folder, or share them with a built-in model already on this Mac."
         }
+        return "Cantis downloads the custom generator and uses the audio and text files from the Turbo installation."
     }
 
     private var footer: some View {
@@ -152,14 +162,14 @@ struct AddCustomModelSheet: View {
             Button(primaryButtonTitle) { confirm() }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!isReady)
+                .disabled(!isReady || !engine.canBeginModelOperation)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
     }
 
     private var primaryButtonTitle: String {
-        source == .huggingFace ? "Add & Download" : "Import"
+        source == .huggingFace ? "Add model" : "Import"
     }
 
     private var isReady: Bool {
@@ -184,6 +194,10 @@ struct AddCustomModelSheet: View {
     }
 
     private func confirm() {
+        guard engine.canBeginModelOperation else {
+            errorMessage = "Finish the current model operation before adding a model."
+            return
+        }
         errorMessage = nil
         switch source {
         case .huggingFace:
@@ -200,11 +214,8 @@ struct AddCustomModelSheet: View {
             )
             engine.customModels.add(model)
             // Activate immediately so the download progress surfaces in the main status row.
-            settings.ditVariant = baseVariant
-            settings.activeCustomModelID = model.id
-            engine.unloadModels()
-            Task { await engine.downloadCustom(model) }
-            dismiss()
+            _ = settings.selectModel(baseVariant, customModelID: model.id, engine: engine)
+            registeredModel = model
         case .localFolder:
             guard let folder = localFolder else { return }
             do {
@@ -213,9 +224,7 @@ struct AddCustomModelSheet: View {
                     folder: folder,
                     baseVariant: baseVariant
                 )
-                settings.ditVariant = baseVariant
-                settings.activeCustomModelID = model.id
-                engine.unloadModels()
+                _ = settings.selectModel(baseVariant, customModelID: model.id, engine: engine)
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ModelSettingsView: View {
     @Environment(NativeInferenceEngine.self) private var engine
@@ -8,6 +9,7 @@ struct ModelSettingsView: View {
     @State private var pendingDelete: DiTVariant? = nil
     @State private var pendingRedownload: DiTVariant? = nil
     @State private var showAddCustomSheet = false
+    @State private var customDownloadModel: CustomModel?
     @State private var pendingCustomDelete: CustomModel? = nil
     @State private var pendingCustomRedownload: CustomModel? = nil
 
@@ -44,9 +46,23 @@ struct ModelSettingsView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .disabled(!engine.canBeginModelOperation)
             }
 
+            MusicModelPicker()
             loadedModelStatus
+            if MusicRenderer.isAvailable && engine.weightsExist {
+                HStack {
+                    Text(engine.hasCoreAIPack ? "Generation uses Core AI" : "Add the Core AI pack for this model.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    CoreAIPackInstallButton(replacing: engine.hasCoreAIPack)
+                }
+            } else if !MusicRenderer.isAvailable {
+                Text("Generating music requires macOS 27 or later with Core AI. Your library and local training remain available.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+
             variantList
             if !engine.customModels.models.isEmpty {
                 customList
@@ -57,6 +73,9 @@ struct ModelSettingsView: View {
             AddCustomModelSheet()
                 .environment(engine)
                 .environment(settings)
+        }
+        .sheet(item: $customDownloadModel) { model in
+            ModelDownloadSheet(variant: model.baseVariant, customModel: model)
         }
         .sheet(item: $downloadSheetVariant) { variant in
             ModelDownloadSheet(variant: variant)
@@ -80,11 +99,11 @@ struct ModelSettingsView: View {
 
                 switch engine.modelState {
                 case .notDownloaded:
-                    Text("Select a model below and click Download.")
+                    Text("Choose Download beside the model you want.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 case .downloaded:
-                    Text("Models are unloaded. They will load automatically when you generate.")
+                    Text(engine.hasCoreAIPack ? "Cantis loads the selected model when you generate." : "Install the matching Core AI pack to generate.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 case .downloading(let progress):
@@ -135,10 +154,10 @@ struct ModelSettingsView: View {
     private var statusTitle: String {
         switch engine.modelState {
         case .ready:                    return "Models loaded — ready to generate"
-        case .downloaded:               return "Ready — models load on first generate"
+        case .downloaded:               return "Model files downloaded"
         case .loading:                  return "Loading model weights…"
         case .downloading(let p):       return "Downloading (\(Int(p * 100))%)"
-        case .notDownloaded:            return "No model loaded"
+        case .notDownloaded:            return "Model files needed"
         case .error:                    return "Failed to load models"
         }
     }
@@ -147,7 +166,7 @@ struct ModelSettingsView: View {
 
     private var variantList: some View {
         VStack(spacing: 0) {
-            let variants = DiTVariant.allCases.filter(\.isAvailable)
+            let variants = DiTVariant.studioChoices
             ForEach(variants) { variant in
                 variantRow(variant)
                 if variant.id != variants.last?.id {
@@ -182,22 +201,20 @@ struct ModelSettingsView: View {
         let isDownloading = engine.activeDownloadVariant == variant
         let isActive = settings.activeCustomModelID == nil
             && settings.ditVariant == variant
-            && engine.modelState.isReady
 
         HStack(spacing: 12) {
             // Status dot
             Circle()
-                .fill(rowDotColor(variant: variant, downloaded: downloaded,
-                                  downloading: isDownloading, active: isActive))
+                .fill(rowDotColor(downloaded: downloaded, downloading: isDownloading))
                 .frame(width: 7, height: 7)
 
             // Name + description
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(variant.displayName)
+                    Text(variant.shortName + " · " + variant.studioRole)
                         .font(.body.weight(.medium))
                     if isActive {
-                        Text("In Use")
+                        Text("Selected")
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
@@ -208,7 +225,7 @@ struct ModelSettingsView: View {
                 Text(rowSubtitle(variant: variant, downloaded: downloaded, downloading: isDownloading))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
@@ -227,8 +244,7 @@ struct ModelSettingsView: View {
         .contentShape(Rectangle())
     }
 
-    private func rowDotColor(variant: DiTVariant, downloaded: Bool, downloading: Bool, active: Bool) -> Color {
-        if active       { return .green }
+    private func rowDotColor(downloaded: Bool, downloading: Bool) -> Color {
         if downloading  { return .blue }
         if downloaded   { return .green.opacity(0.5) }
         return .gray.opacity(0.4)
@@ -238,16 +254,9 @@ struct ModelSettingsView: View {
         if downloading {
             return "Downloading \(Int(engine.downloadProgress * 100))%…"
         }
-        if downloaded {
-            return "Downloaded — \(formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant)))"
-        }
-        if !variant.canDownloadInApp {
-            return "Requires conversion script"
-        }
-        if variant.requiresTurboBase && !engine.isDownloaded(.turbo) {
-            return "Requires Turbo base first — \(formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant)))"
-        }
-        return "Not downloaded — \(formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant)))"
+        if downloaded { return "Downloaded" }
+        let request = ModelDownloadRequest(variant: variant, customModel: nil, engine: engine)
+        return request.remainingBytes == 0 ? "Files ready to connect" : "\(request.downloadSize) to download"
     }
 
     @ViewBuilder
@@ -263,11 +272,10 @@ struct ModelSettingsView: View {
     @ViewBuilder
     private func downloadedActions(variant: DiTVariant) -> some View {
         HStack(spacing: 8) {
-            Text(formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant)))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-
             Menu {
+                if settings.activeCustomModelID != nil || settings.ditVariant != variant {
+                    Button("Use this model") { _ = settings.selectModel(variant, engine: engine) }
+                }
                 Button {
                     pendingRedownload = variant
                 } label: {
@@ -286,21 +294,21 @@ struct ModelSettingsView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Manage \(variant.displayName)")
+            .help("Manage \(variant.shortName)")
+            .disabled(!engine.canBeginModelOperation)
         }
     }
 
     @ViewBuilder
     private func downloadButton(variant: DiTVariant) -> some View {
-        Button {
+        let request = ModelDownloadRequest(variant: variant, customModel: nil, engine: engine)
+        let action = request.remainingBytes == 0 ? "Finish setup" : "Download"
+        Button(action + "…") {
             downloadSheetVariant = variant
-        } label: {
-            Image(systemName: "arrow.down.circle")
-                .font(.body)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.tint)
-        .help(variant.canDownloadInApp ? "Download \(variant.displayName)" : "Requires conversion script")
+        .controlSize(.small)
+        .disabled(!engine.canBeginModelOperation)
+        .accessibilityLabel(action + " for " + variant.shortName)
     }
 
     // MARK: - Custom row
@@ -309,11 +317,11 @@ struct ModelSettingsView: View {
     private func customRow(_ model: CustomModel) -> some View {
         let downloaded = engine.isDownloaded(model)
         let isDownloading = engine.activeDownloadCustomID == model.id
-        let isActive = settings.activeCustomModelID == model.id && engine.modelState.isReady
+        let isActive = settings.activeCustomModelID == model.id
 
         HStack(spacing: 12) {
             Circle()
-                .fill(customRowDotColor(downloaded: downloaded, downloading: isDownloading, active: isActive))
+                .fill(rowDotColor(downloaded: downloaded, downloading: isDownloading))
                 .frame(width: 7, height: 7)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -321,7 +329,7 @@ struct ModelSettingsView: View {
                     Text(model.displayName)
                         .font(.body.weight(.medium))
                     if isActive {
-                        Text("In Use")
+                        Text("Selected")
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
@@ -355,32 +363,19 @@ struct ModelSettingsView: View {
                 customDownloadedActions(model)
             } else {
                 Button {
-                    Task { await engine.downloadCustom(model) }
+                    customDownloadModel = model
                 } label: {
                     Image(systemName: "arrow.down.circle")
                         .font(.body)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tint)
-                .help("Download \(model.displayName)")
+                .help(model.isHFManaged ? "Download \(model.displayName)" : "Check model folder")
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .contentShape(Rectangle())
-        .onTapGesture {
-            // Click anywhere on the row to make this model active.
-            settings.ditVariant = model.baseVariant
-            settings.activeCustomModelID = model.id
-            engine.unloadModels()
-        }
-    }
-
-    private func customRowDotColor(downloaded: Bool, downloading: Bool, active: Bool) -> Color {
-        if active      { return .green }
-        if downloading { return .blue }
-        if downloaded  { return .green.opacity(0.5) }
-        return .gray.opacity(0.4)
     }
 
     private func customRowSubtitle(model: CustomModel, downloaded: Bool, downloading: Bool) -> String {
@@ -388,7 +383,7 @@ struct ModelSettingsView: View {
             return "Downloading \(Int(engine.downloadProgress * 100))%…"
         }
         if downloaded {
-            return "Ready — \(model.sourceDescription)"
+            return "Downloaded · \(model.sourceDescription)"
         }
         if case .localFolder = model.source {
             return "Folder missing required files — \(model.sourceDescription)"
@@ -399,12 +394,10 @@ struct ModelSettingsView: View {
     @ViewBuilder
     private func customDownloadedActions(_ model: CustomModel) -> some View {
         Menu {
-            Button {
-                settings.ditVariant = model.baseVariant
-                settings.activeCustomModelID = model.id
-                engine.unloadModels()
-            } label: {
-                Label("Use This Model", systemImage: "checkmark.circle")
+            if settings.activeCustomModelID != model.id {
+                Button("Use this model") {
+                    _ = settings.selectModel(model.baseVariant, customModelID: model.id, engine: engine)
+                }
             }
             if case .huggingFace = model.source {
                 Button {
@@ -427,6 +420,7 @@ struct ModelSettingsView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Manage \(model.displayName)")
+        .disabled(!engine.canBeginModelOperation)
     }
 
     private func customDeleteMessage(for model: CustomModel) -> String {
@@ -462,35 +456,12 @@ struct ModelSettingsView: View {
 
     // MARK: - Helpers
 
-    private func formattedSize(bytes: Int64) -> String {
-        guard bytes > 0 else { return "—" }
-        let gb = Double(bytes) / 1_000_000_000
-        return String(format: "~%.1f GB", gb)
-    }
-
     private func deleteMessage(for variant: DiTVariant) -> String {
-        let size = formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant))
-        if variant == .turbo {
-            // SFT/Base symlink lm/, vae/, text/ from Turbo — they break if Turbo is removed.
-            let dependents = DiTVariant.allCases.filter { $0.requiresTurboBase && engine.isDownloaded($0) }
-            if !dependents.isEmpty {
-                let names = dependents.map(\.displayName).joined(separator: ", ")
-                return "Removes Turbo (\(size)) and the variants that share its components: \(names). You'll need to redownload them separately."
-            }
-        }
-        return "Removes \(variant.displayName) weights from disk (\(size) freed)."
+        "Removes " + variant.shortName + " from this Mac. Files shared with other installed models stay available."
     }
 
     private func redownloadMessage(for variant: DiTVariant) -> String {
-        let size = formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant))
-        if variant == .turbo {
-            let dependents = DiTVariant.allCases.filter { $0.requiresTurboBase && engine.isDownloaded($0) }
-            if !dependents.isEmpty {
-                let names = dependents.map(\.displayName).joined(separator: ", ")
-                return "Deletes Turbo and its dependent variants (\(names)), then redownloads Turbo (\(size)). Other variants must be redownloaded manually."
-            }
-        }
-        return "Deletes and redownloads \(variant.displayName) (\(size))."
+        "Removes " + variant.shortName + " and downloads it again. Files shared with other installed models stay available."
     }
 }
 

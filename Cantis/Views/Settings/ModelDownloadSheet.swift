@@ -1,296 +1,214 @@
 import SwiftUI
 
-/// Per-variant download sheet — presented from ModelSettingsView or the
-/// model-not-ready banner in GenerationView.
 struct ModelDownloadSheet: View {
     let variant: DiTVariant
+    var customModel: CustomModel? = nil
+    var setupOnly = false
 
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(SettingsViewModel.self) private var settings
+    @Environment(SidebarViewModel.self) private var sidebar
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showDetails = false
+    @State private var requested = false
+    @State private var failure: String?
 
-    private var isThisVariantDownloading: Bool {
-        engine.activeDownloadVariant == variant
+    private var request: ModelDownloadRequest {
+        ModelDownloadRequest(variant: variant, customModel: customModel, engine: engine)
     }
-    private var isAlreadyDownloaded: Bool {
-        engine.isDownloaded(variant)
-    }
-    private var turboMissing: Bool {
-        variant.requiresTurboBase && !engine.isDownloaded(.turbo)
-    }
-
-    // MARK: - Body
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerSection
-            Divider().opacity(0.4)
-            contentSection
-            Divider().opacity(0.4)
-            footerSection
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: request.installed ? "checkmark.circle" : "internaldrive")
+                    .font(.title2.weight(.medium))
+                    .foregroundStyle(StudioPalette.ink)
+                    .frame(width: 46, height: 46)
+                    .background(StudioPalette.cobalt.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Music model").font(.caption).foregroundStyle(.secondary)
+                    Text(request.name)
+                        .font(.system(size: 29, weight: .medium, design: .serif).italic())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+
+            Text(purpose)
+                .font(.body).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if request.remainingBytes > 0, request.downloadingName == nil {
+                HStack {
+                    Text(customModel?.isHFManaged == true ? "Estimated download" : "Download size")
+                    Spacer()
+                    Text(request.downloadSize).font(.headline.monospacedDigit())
+                }
+                .padding(.vertical, 11)
+                .overlay(alignment: .top) { Divider() }
+                .overlay(alignment: .bottom) { Divider() }
+            }
+
+            if !request.installed {
+                if let downloadingName = request.downloadingName {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProgressView(value: engine.downloadProgress)
+                        HStack {
+                            Text("Downloading \(downloadingName)")
+                            Spacer()
+                            Text(engine.downloadProgress, format: .percent.precision(.fractionLength(0)))
+                        }
+                        .font(.caption.monospacedDigit())
+                    }
+                } else if engine.activeDownloadID != nil {
+                    Text("Another model is downloading. You can start this one when it finishes.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if let failure {
+                    Label(failure, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange).font(.callout)
+                }
+            }
+
+            DisclosureGroup("Model details", isExpanded: $showDetails) {
+                details
+                    .padding(.top, 8)
+                    .textSelection(.enabled)
+            }
+
+            HStack {
+                Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                if request.installed, MusicRenderer.isAvailable {
+                    if setupOnly {
+                        if !hasPack { CoreAIPackInstallButton(replacing: false, builtinVariant: variant) }
+                        else { Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+                    } else if selected {
+                        if !engine.hasCoreAIPack { CoreAIPackInstallButton(replacing: false) }
+                    } else {
+                        Button("Use " + request.name) {
+                            _ = settings.selectModel(request.base, customModelID: customModel?.id, engine: engine)
+                        }
+                        .disabled(!engine.canBeginModelOperation)
+                    }
+                } else if !request.installed {
+                    if !request.packages.isEmpty {
+                        Button(action: download) {
+                            if request.needsTurbo && !request.canDownloadTarget {
+                                Text("Download prerequisite")
+                            } else {
+                                Text(request.remainingBytes == 0 ? "Finish setup" : "Download")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(requested || !engine.canBeginModelOperation)
+                    } else if request.local {
+                        Button("Open model settings") {
+                            settings.advancedStudio = true
+                            sidebar.selectedSection = .settings
+                            dismiss()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .padding(.top, 4)
         }
-        .frame(width: 420)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.18), radius: 28, y: 10)
+        .padding(26)
+        .frame(width: 430)
+        .background(StudioPalette.panel)
+        .preferredColorScheme(.dark)
+        .tint(StudioPalette.cobalt)
+        .onAppear { showDetails = settings.advancedStudio }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showDetails)
     }
 
-    // MARK: - Header
+    private var selected: Bool {
+        settings.ditVariant == request.base && settings.activeCustomModelID == customModel?.id
+    }
 
-    private var headerSection: some View {
-        VStack(spacing: 8) {
-            Image(systemName: headerIcon)
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(headerIconColor)
-                .padding(.top, 24)
+    private var hasPack: Bool {
+        if selected { return engine.hasCoreAIPack }
+        let weights = customModel?.localDirectory ?? engine.mlxModelDirectory(for: variant)
+        return MusicRenderer.packageRoot(for: weights, variant: request.base, builtin: customModel == nil) != nil
+    }
 
-            Text(headerTitle)
-                .font(.headline)
-
-            Text(variant.description(showSteps: true))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
+    private var purpose: String {
+        if request.installed {
+            if !MusicRenderer.isAvailable { return "The model files are on this Mac. Music generation needs macOS 27 and Core AI." }
+            if hasPack {
+                return selected ? request.name + " is set up for generation on this Mac." : request.name + " is installed and ready to select."
+            }
+            return selected ? "The model files are here. Add the matching Core AI pack to generate." : "The model files are here. Choose this model to check its generation setup."
         }
-        .padding(.bottom, 20)
+        if request.local {
+            if request.needsTurbo { return "This local model uses audio tools from Turbo. Download Turbo to restore them, then check your model folder." }
+            return "Cantis can’t find all the files for this local model. Restore its folder, or add the model again in Settings."
+        }
+        if !request.base.canDownloadInApp {
+            return "Convert the \(request.name) checkpoint on your Mac with the command in Model details. The conversion uses Turbo’s shared files."
+        }
+        let packNote = MusicRenderer.isAvailable && !hasPack ? " Generation also needs a matching Core AI pack." : ""
+        if request.remainingBytes == 0 { return "The model files are on this Mac. Finish setup to connect them." + packNote }
+        let description = customModel == nil ? variant.studioDescription : "A custom model based on " + request.base.shortName + "."
+        if request.needsTurbo { return description + " This download includes shared files and the Turbo model." + packNote }
+        if request.includesSharedFiles { return description + " Includes shared audio and text files." + packNote }
+        return description + packNote
     }
-
-    private var headerIcon: String {
-        if isAlreadyDownloaded        { return "checkmark.circle.fill" }
-        if !variant.canDownloadInApp  { return "terminal" }
-        if turboMissing               { return "exclamationmark.triangle" }
-        if isThisVariantDownloading   { return "arrow.down.circle" }
-        return "arrow.down.circle"
-    }
-
-    private var headerIconColor: Color {
-        if isAlreadyDownloaded        { return .green }
-        if turboMissing               { return .orange }
-        if !variant.canDownloadInApp  { return .secondary }
-        return .accentColor
-    }
-
-    private var headerTitle: String {
-        if isAlreadyDownloaded        { return "\(variant.displayName) — Ready" }
-        if !variant.canDownloadInApp  { return "Script Conversion Required" }
-        if turboMissing               { return "Turbo Base Required" }
-        if isThisVariantDownloading   { return "Downloading…" }
-        return "Download \(variant.displayName)"
-    }
-
-    // MARK: - Content
 
     @ViewBuilder
-    private var contentSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if !variant.canDownloadInApp {
-                scriptRequiredContent
-            } else if turboMissing {
-                turboRequiredContent
-            } else if isAlreadyDownloaded {
-                alreadyDownloadedContent
-            } else {
-                downloadInfoContent
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("ACE-Step v1.5 · \(request.base.displayName)")
+                .font(.caption)
+            if request.local || request.installed {
+                let path = customModel?.localDirectory ?? engine.mlxModelDirectory(for: variant)
+                Text(path.path(percentEncoded: false)).font(.caption.monospaced())
+            }
+            if !request.local, !request.base.canDownloadInApp, !request.installed {
+                Text("python tools/convert_weights.py --variant \(request.base.rawValue)")
+                    .font(.caption.monospaced())
+            }
+            if !request.packages.isEmpty, customModel?.isHFManaged != true {
+                LabeledContent("Bytes to download", value: request.remainingBytes.formatted())
+                    .font(.caption.monospacedDigit())
+            }
+            let sources = Dictionary(grouping: request.remainingFiles, by: \.repoID)
+            ForEach(sources.keys.sorted(), id: \.self) { source in
+                let entries = sources[source] ?? []
+                Text(source).font(.caption.monospaced().weight(.medium))
+                    .padding(.top, 3)
+                ForEach(["dit", "vae", "text"], id: \.self) { directory in
+                    let bytes = entries.filter { $0.path.hasPrefix(directory + "/") }.reduce(Int64(0)) { $0 + $1.bytes }
+                    if bytes > 0 {
+                        let label = switch directory {
+                        case "dit": "Music generator"
+                        case "vae": "Audio encoder and decoder"
+                        default: "Text encoder"
+                        }
+                        LabeledContent(label, value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
             }
         }
-        .padding(24)
+        .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // Script-only variants (XL)
-    private var scriptRequiredContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(
-                "XL variants require converting upstream PyTorch checkpoints. Run the conversion script after downloading the Turbo base.",
-                systemImage: "info.circle"
-            )
-            .font(.callout)
-            .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Conversion command")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-                Text("python tools/convert_weights.py --variant \(variant.rawValue)")
-                    .font(.caption.monospaced())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-                    .textSelection(.enabled)
-            }
-        }
-    }
-
-    // Turbo not downloaded yet
-    private var turboRequiredContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(
-                "SFT and Base variants share the language model, VAE decoder, and text encoder from the Turbo package. Turbo must be downloaded first.",
-                systemImage: "link"
-            )
-            .font(.callout)
-            .foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                ForEach(["LM (1.3 GB)", "VAE (169 MB)", "Text Encoder (~1.2 GB)"], id: \.self) { label in
-                    Text(label)
-                        .font(.caption)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.quaternary.opacity(0.5), in: Capsule())
-                }
-            }
-        }
-    }
-
-    // Already downloaded
-    private var alreadyDownloadedContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("All weight files are present on disk.", systemImage: "checkmark.circle")
-                .foregroundStyle(.green)
-                .font(.callout)
-            Text("Weights stored in ~/Library/Application Support/Cantis/Models/\(variant.mlxDirectoryName)/")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .textSelection(.enabled)
-        }
-    }
-
-    // Normal download info + optional progress
-    private var downloadInfoContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            componentList
-
-            if isThisVariantDownloading {
-                downloadProgressSection
-            } else {
-                sizeFooter
-            }
-        }
-    }
-
-    private var componentList: some View {
-        VStack(spacing: 0) {
-            if variant == .turbo {
-                componentRow(icon: "cpu", label: "DiT Weights",    detail: "~3.9 GB")
-                componentRow(icon: "waveform",  label: "VAE Decoder",    detail: "~169 MB", divider: true)
-                componentRow(icon: "brain",     label: "Text Encoder",   detail: "~1.2 GB", divider: true)
-                componentRow(icon: "music.note",label: "Language Model", detail: "~1.3 GB", divider: true)
-            } else {
-                componentRow(icon: "cpu",   label: "DiT Weights",       detail: "~4.8 GB")
-                componentRow(icon: "link",  label: "Shared Components", detail: "via Turbo", divider: true)
-            }
-        }
-        .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func componentRow(icon: String, label: String, detail: String, divider: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            if divider { Divider() }
-            HStack {
-                Image(systemName: icon)
-                    .frame(width: 18)
-                    .foregroundStyle(.secondary)
-                Text(label)
-                    .font(.callout)
-                Spacer()
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-        }
-    }
-
-    private var downloadProgressSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: engine.downloadProgress)
-                .progressViewStyle(.linear)
-                .accentColor(.accentColor)
-
-            HStack {
-                Text("\(Int(engine.downloadProgress * 100))% downloaded")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant)))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-    }
-
-    private var sizeFooter: some View {
-        HStack {
-            Image(systemName: "internaldrive")
-                .foregroundStyle(.secondary)
-                .font(.caption)
-            Text("Total download: \(formattedSize(bytes: ModelDownloader.estimatedBytes(for: variant)))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: - Footer
-
-    private var footerSection: some View {
-        HStack {
-            Button("Close") { dismiss() }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            if !variant.canDownloadInApp {
-                EmptyView()
-            } else if turboMissing {
-                Button("Download Turbo First") {
-                    dismiss()
-                    Task { await engine.download(.turbo) }
-                }
-                .buttonStyle(.borderedProminent)
-            } else if isAlreadyDownloaded {
-                EmptyView()
-            } else if isThisVariantDownloading {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Downloading…")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Button("Download") {
-                    Task { await engine.download(variant) }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
-        .animation(.default, value: isThisVariantDownloading)
-    }
-
-    // MARK: - Helpers
-
-    private func formattedSize(bytes: Int64) -> String {
-        let gb = Double(bytes) / 1_000_000_000
-        return String(format: "~%.1f GB", gb)
-    }
-}
-
-// MARK: - DiTVariant display helper (local)
-
-private extension DiTVariant {
-    func description(showSteps: Bool) -> String {
-        switch self {
-        case .turbo:   return "ACE-Step v1.5 — 8-step CFG-distilled, MLX-native (DiT 2B + LM 0.6B)"
-        case .sft:     return "ACE-Step v1.5 — 60-step flow-matching, MLX-native (DiT 2B, shares base)"
-        case .base:    return "ACE-Step v1.5 — 60-step flow-matching, MLX-native (DiT 2B, shares base)"
-        case .xlTurbo: return "ACE-Step v1.5 — 8-step CFG-distilled, MLX-native (DiT 5B + LM 0.6B)"
-        case .xlSft:   return "ACE-Step v1.5 — 60-step flow-matching, MLX-native (DiT 5B, shares base)"
-        case .xlBase:  return "ACE-Step v1.5 — 60-step flow-matching, MLX-native (DiT 5B, shares base)"
+    // One explicit confirmation covers the packages and total shown above.
+    // The download continues if the sheet is closed between the two stages.
+    private func download() {
+        guard !requested, engine.canBeginModelOperation else { return }
+        requested = true
+        failure = nil
+        Task { @MainActor in
+            defer { requested = false }
+            do { try await request.download() }
+            catch { failure = error.localizedDescription }
         }
     }
 }

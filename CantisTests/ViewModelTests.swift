@@ -1,9 +1,26 @@
+import AVFoundation
 import SwiftData
 import XCTest
 @testable import Cantis
 
 @MainActor
 final class ViewModelTests: XCTestCase {
+
+    func testListeningPromptUsesComparisonCaptionAndKeepsBlankProjectsPlayable() {
+        var project = SoundProject(id: UUID(), name: "Tape room")
+        func clip(_ role: SoundSourceClip.Role, _ description: String) -> SoundSourceClip {
+            SoundSourceClip(id: UUID(), originalName: "clip.wav", fileExtension: "wav", duration: 2,
+                            checksum: "test", caption: description, role: role)
+        }
+
+        project.clips = [clip(.excluded, "Skipped"), clip(.training, "  Muted upright piano  "), clip(.holdout, "  ")]
+        XCTAssertEqual(SoundComparisonSheet.suggestedPrompt(for: project, draft: "  A shuffle  "), "A shuffle")
+        XCTAssertEqual(SoundComparisonSheet.suggestedPrompt(for: project, draft: ""), "Muted upright piano")
+        project.clips.append(clip(.holdout, " Brushed snare "))
+        XCTAssertEqual(SoundComparisonSheet.suggestedPrompt(for: project, draft: "Existing draft"), "Brushed snare")
+        project.clips = []
+        XCTAssertFalse(SoundComparisonSheet.suggestedPrompt(for: project, draft: " ").isEmpty)
+    }
 
     // MARK: - GenerationViewModel Tags
 
@@ -14,27 +31,81 @@ final class ViewModelTests: XCTestCase {
         viewModel.addTag("ambient")
         viewModel.addTag("piano")
 
-        XCTAssertEqual(viewModel.tags, ["lofi", "piano", "chill", "ambient"])
+        XCTAssertEqual(viewModel.tags, ["ambient", "piano"])
 
         viewModel.removeTag("ambient")
-        XCTAssertEqual(viewModel.tags, ["lofi", "piano", "chill"])
+        XCTAssertEqual(viewModel.tags, ["piano"])
     }
 
     func testAddEmptyTagIsIgnored() {
         let viewModel = GenerationViewModel(engine: NativeInferenceEngine())
         viewModel.addTag("")
         viewModel.addTag("   ")
-        XCTAssertEqual(viewModel.tags, ["lofi", "piano", "chill"])
+        XCTAssertTrue(viewModel.tags.isEmpty)
     }
 
     func testRemoveNonexistentTagDoesNothing() {
         let viewModel = GenerationViewModel(engine: NativeInferenceEngine())
         viewModel.addTag("rock")
         viewModel.removeTag("jazz")
-        XCTAssertEqual(viewModel.tags, ["lofi", "piano", "chill", "rock"])
+        XCTAssertEqual(viewModel.tags, ["rock"])
+    }
+
+    func testBlankDraftAndExplicitExample() {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        XCTAssertTrue(draft.prompt.isEmpty && draft.lyrics.isEmpty && draft.tags.isEmpty)
+        draft.useLofiExample()
+        XCTAssertEqual(draft.prompt, GenerationParameters.default.prompt)
+        XCTAssertEqual(draft.tags, GenerationParameters.default.tags)
+        XCTAssertFalse(draft.lyrics.isEmpty)
+    }
+
+    func testAudioModeInputsAndClipLength() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000))
+        buffer.frameLength = buffer.frameCapacity
+        try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.prompt = "A quiet waltz"
+        draft.mode = .cover
+        XCTAssertNotNil(draft.missingInput)
+        draft.sourceAudioURL = url
+        XCTAssertNil(draft.missingInput)
+        XCTAssertEqual(draft.trackLength, 1)
+        draft.mode = .repaint
+        XCTAssertNotNil(draft.missingInput)
+        draft.repaintRanges = [RepaintRange(start: 0, end: 0.5)]
+        XCTAssertNil(draft.missingInput)
+        draft.mode = .extract
+        XCTAssertNotNil(draft.missingInput)
+        draft.referAudioURL = url
+        XCTAssertNil(draft.missingInput)
+        XCTAssertEqual(draft.trackLength, draft.duration)
     }
 
     // MARK: - GenerationViewModel Preset
+
+    func testApplyingASoundToAnEmptyAudioDraftCanGenerateFromTheComparisonPrompt() {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.mode = .cover
+        draft.useSoundDescription("Solo piano")
+        XCTAssertEqual(draft.mode, .text2music)
+        XCTAssertEqual(draft.prompt, "Solo piano")
+        XCTAssertNil(draft.missingInput)
+    }
+
+    func testApplyingASoundPreservesAnExistingReferenceOrWrittenPrompt() {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.mode = .extract
+        draft.referAudioURL = URL(fileURLWithPath: "/example/reference.wav")
+        draft.useSoundDescription("Quiet piano")
+        XCTAssertEqual(draft.mode, .extract)
+        XCTAssertEqual(draft.prompt, "Quiet piano")
+        draft.useSoundDescription("Louder piano")
+        XCTAssertEqual(draft.prompt, "Quiet piano")
+    }
 
     func testApplyingPresetUpdatesParameters() {
         let viewModel = GenerationViewModel(engine: NativeInferenceEngine())
@@ -76,7 +147,7 @@ final class ViewModelTests: XCTestCase {
         let container = try ModelContainer(for: GeneratedTrack.self, Preset.self, Tag.self, configurations: config)
         viewModel.generate(in: container.mainContext)
 
-        XCTAssertEqual(viewModel.state, .failed("Prompt is required."))
+        XCTAssertEqual(viewModel.state, .failed("Describe your music to get started."))
     }
 
     func testCancelResetsState() {
@@ -124,6 +195,7 @@ final class ViewModelTests: XCTestCase {
         // First-launch default tracks the machine class: ≤ 16 GiB Macs opt in.
         XCTAssertEqual(vm.lowMemoryMode, AppConstants.isLowMemoryMachine)
         XCTAssertEqual(vm.defaultExportFormat, .wav)
+        XCTAssertFalse(vm.advancedStudio)
     }
 
     func testSettingsPersistenceRoundTrip() {
@@ -132,15 +204,122 @@ final class ViewModelTests: XCTestCase {
 
         let vm1 = SettingsViewModel(defaults: defaults)
         vm1.quantizationMode = .fp16
+        vm1.advancedStudio = true
         vm1.lowMemoryMode = true
         vm1.defaultExportFormat = .alac  // .flac is unavailable, use .alac
 
         let vm2 = SettingsViewModel(defaults: defaults)
         XCTAssertEqual(vm2.quantizationMode, .fp16)
+        XCTAssertTrue(vm2.advancedStudio)
         XCTAssertTrue(vm2.lowMemoryMode)
         XCTAssertEqual(vm2.defaultExportFormat, .alac)
 
         defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    func testFreshStudioAndEditorDraftsUseSFTQualityAndRestoreExplicitChoices() throws {
+        let suite = "Cantis-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsViewModel(defaults: defaults)
+        let engine = NativeInferenceEngine(settings: settings)
+        let studio = GenerationViewModel(engine: engine)
+        let editor = MixGenerationDraft(mixID: UUID(), source: nil, redraw: false, engine: engine, settings: settings).generation
+        XCTAssertEqual(engine.currentVariant, .sft)
+        XCTAssertEqual(engine.activeModelDirectory, engine.mlxModelDirectory(for: .sft))
+        for draft in [studio, editor] {
+            XCTAssertEqual(draft.numSteps, 60)
+            XCTAssertEqual(draft.cfgScale, 15)
+        }
+
+        XCTAssertTrue(settings.selectModel(.turbo, engine: engine))
+        XCTAssertEqual(engine.currentVariant, .turbo)
+        XCTAssertEqual(settings.defaultNumSteps, 8)
+        XCTAssertEqual(settings.defaultCfgScale, 1)
+        settings.defaultNumSteps = 12
+        XCTAssertTrue(settings.selectModel(.turbo, engine: engine))
+        let reopened = SettingsViewModel(defaults: defaults)
+        XCTAssertEqual(reopened.ditVariant, .turbo)
+        XCTAssertEqual(reopened.defaultNumSteps, 12)
+
+        XCTAssertTrue(settings.selectModel(.sft, engine: engine))
+        settings.defaultNumSteps = 48
+        settings.defaultCfgScale = 7.5
+        settings.defaultScheduleShift = 2
+        let restored = SettingsViewModel(defaults: defaults)
+        let restoredDraft = GenerationViewModel(engine: NativeInferenceEngine(settings: restored))
+        XCTAssertEqual(restoredDraft.numSteps, 48)
+        XCTAssertEqual(restoredDraft.cfgScale, 7.5)
+        XCTAssertEqual(restoredDraft.scheduleShift, 2)
+        restored.resetToDefaults()
+        XCTAssertEqual(restored.ditVariant, .sft)
+        XCTAssertEqual(restored.defaultNumSteps, 60)
+        XCTAssertEqual(restored.defaultCfgScale, 15)
+    }
+
+    func testImportedModelKeepsItsCheckpointAndAMissingImportCannotLoadAnotherModel() async throws {
+        let suite = "Cantis-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let registryURL = root.appending(path: "registry.json")
+        let registry = CustomModelRegistry(storeURL: registryURL)
+        let model = CustomModel(id: UUID().uuidString, displayName: "My base checkpoint",
+                                source: .localFolder(absolutePath: root.appending(path: "weights").path),
+                                baseVariant: .base, addedAt: .now)
+        registry.add(model)
+        let settings = SettingsViewModel(defaults: defaults)
+        let engine = NativeInferenceEngine(settings: settings, customModels: registry)
+        XCTAssertTrue(settings.selectModel(model.baseVariant, customModelID: model.id, engine: engine))
+        settings.defaultNumSteps = 44
+        settings.defaultCfgScale = 9
+        let restored = SettingsViewModel(defaults: defaults)
+        let reopened = NativeInferenceEngine(settings: restored, customModels: CustomModelRegistry(storeURL: registryURL))
+        XCTAssertEqual(reopened.activeCustomModel?.id, model.id)
+        XCTAssertEqual(reopened.currentVariant, .base)
+        XCTAssertEqual(reopened.activeModelDirectory, model.localDirectory)
+        XCTAssertEqual(restored.defaultNumSteps, 44)
+        XCTAssertEqual(restored.defaultCfgScale, 9)
+        reopened.customModels.remove(id: model.id)
+        await reopened.checkStatus()
+        XCTAssertTrue(reopened.selectedCustomModelMissing)
+        XCTAssertFalse(reopened.weightsExist)
+        XCTAssertFalse(reopened.hasCoreAIPack)
+        guard case .error = reopened.modelState else { return XCTFail("A missing import needs a recovery action") }
+        XCTAssertTrue(restored.selectModel(.sft, engine: reopened))
+        XCTAssertFalse(reopened.selectedCustomModelMissing)
+    }
+
+    func testPersonalSoundKeepsPreviewOnTurboAndOnlyAttachesToAnExplicitTurboDraft() throws {
+        let suite = "Cantis-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let adapter = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: adapter)
+        }
+        try Data([0]).write(to: adapter)
+        let settings = SettingsViewModel(defaults: defaults)
+        let engine = NativeInferenceEngine(settings: settings)
+        let sound = NativeInferenceEngine.DraftSound(id: UUID(), name: "Piano", url: adapter)
+        let preview = NativeInferenceEngine(settings: settings, turboPreviewDirectory: adapter.deletingLastPathComponent())
+        XCTAssertEqual(preview.currentVariant, .turbo)
+        XCTAssertNoThrow(try preview.selectSound(sound))
+        XCTAssertThrowsError(try engine.selectSound(sound))
+        XCTAssertEqual(engine.currentVariant, .sft)
+
+        XCTAssertTrue(engine.beginTraining())
+        XCTAssertFalse(settings.selectModel(.turbo, engine: engine))
+        XCTAssertEqual(settings.ditVariant, .sft)
+        engine.endTraining()
+        XCTAssertTrue(settings.selectModel(.turbo, engine: engine))
+        XCTAssertNoThrow(try engine.selectSound(sound))
+        XCTAssertEqual(engine.draftSound?.id, sound.id)
+        XCTAssertTrue(settings.selectModel(.sft, engine: engine))
+        XCTAssertNil(engine.draftSound)
     }
 
     func testSettingsUnavailableExportFormatFallsBackToWAV() {
@@ -200,6 +379,54 @@ final class ViewModelTests: XCTestCase {
     }
 
     // MARK: - SidebarViewModel
+
+    func testRailDestinationsPreserveTheDraftWhileSwitchingStudios() {
+        let sidebar = SidebarViewModel()
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.prompt = "A quiet waltz"
+
+        sidebar.open(.audioToAudio, in: draft)
+        XCTAssertEqual(draft.mode, .cover)
+        draft.mode = .repaint
+        sidebar.open(.soundLibrary, in: draft)
+        sidebar.open(.audioToAudio, in: draft)
+        XCTAssertEqual(draft.mode, .repaint)
+        sidebar.open(.generate, in: draft)
+        XCTAssertEqual(sidebar.selectedSection, .generate)
+        XCTAssertEqual(draft.mode, .text2music)
+        XCTAssertEqual(draft.prompt, "A quiet waltz")
+    }
+
+    func testActiveLibraryPlayerCompactsAcrossScreensAndRestoresAtItsOrigin() {
+        let sidebar = SidebarViewModel()
+        sidebar.selectedSection = .history
+        sidebar.showPlayer = true
+        sidebar.hasLibraryActivity = { true }
+        sidebar.selectedSection = .soundLibrary
+        XCTAssertFalse(sidebar.showPlayer)
+        sidebar.selectedSection = .settings
+        XCTAssertFalse(sidebar.showPlayer)
+        sidebar.selectedSection = .history
+        XCTAssertTrue(sidebar.showPlayer)
+
+        sidebar.selectedSection = .generate
+        sidebar.showPlayer = true
+        sidebar.selectedSection = .musicEditor
+        sidebar.selectedSection = .generate
+        XCTAssertTrue(sidebar.showPlayer)
+
+        sidebar.selectedSection = .settings
+        sidebar.hasLibraryActivity = { false }
+        sidebar.selectedSection = .generate
+        XCTAssertFalse(sidebar.showPlayer)
+    }
+
+    func testIdleLibraryPanelRetainsItsOrdinaryWorkspaceBehavior() {
+        let sidebar = SidebarViewModel()
+        sidebar.showPlayer = true
+        sidebar.selectedSection = .history
+        XCTAssertTrue(sidebar.showPlayer)
+    }
 
     func testSidebarViewModelDefaultSection() {
         let vm = SidebarViewModel()

@@ -6,31 +6,37 @@ struct SliderControl: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let unit: String
+    var step: Double? = nil
     var warningThreshold: Double? = nil
     var warningMessage: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(label)
-                    .frame(width: 100, alignment: .leading)
-                Slider(value: $value, in: range)
-                    .tint(trackColor)
+                Text(label).font(.callout)
+                Spacer()
                 Text(verbatim: valueLabel)
                     .font(.caption.monospacedDigit())
-                    .frame(width: 70, alignment: .trailing)
                     .foregroundStyle(valueLabelStyle)
             }
+            Group {
+                if let step {
+                    Slider(value: $value, in: range, step: step)
+                } else {
+                    Slider(value: $value, in: range)
+                }
+            }
+            .tint(trackColor)
+            .accessibilityLabel(label)
+            .accessibilityValue(valueLabel)
             if isWarning, let warningMessage {
                 Text(warningMessage)
                     .font(.caption2)
                     .foregroundStyle(.red)
-                    .padding(.leading, 100)
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isWarning)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.1), value: value)
     }
 
     /// True only when this slider is wired to a memory-impacting threshold and
@@ -62,7 +68,8 @@ struct SliderControl: View {
     }
 
     private var valueLabel: String {
-        if unit == "" {
+        if step == 1 && unit.isEmpty { return String(Int(value)) }
+        if unit.isEmpty {
             return String(format: "%.2f", value)
         }
         return "\(Int(value)) \(unit)"

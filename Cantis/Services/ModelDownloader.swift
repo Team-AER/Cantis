@@ -6,7 +6,13 @@ import Foundation
 /// Already-present files are skipped so interrupted downloads are resumable.
 actor ModelDownloader {
 
+    typealias Fetch = @Sendable (URL, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
     static let shared = ModelDownloader()
+    private let fetch: Fetch
+
+    init(fetch: @escaping Fetch = ModelDownloader.downloadFile) {
+        self.fetch = fetch
+    }
 
     private static let hfBase = "https://huggingface.co"
 
@@ -24,37 +30,58 @@ actor ModelDownloader {
         case .turbo:
             let repo = "Team-AER/ace-step-v1.5-mlx"
             return [
-                ManifestEntry(path: "dit/dit_weights.safetensors",   repoID: repo, bytes: 3_900_000_000),
-                ManifestEntry(path: "dit/silence_latent.safetensors", repoID: repo, bytes:     1_920_000),
-                ManifestEntry(path: "lm/lm_weights.safetensors",      repoID: repo, bytes: 1_280_000_000),
-                ManifestEntry(path: "vae/vae_weights.safetensors",    repoID: repo, bytes:   169_000_000),
-                ManifestEntry(path: "text/text_weights.safetensors",  repoID: repo, bytes: 1_200_000_000),
-                ManifestEntry(path: "text/text_vocab.json",           repoID: repo, bytes:     5_000_000),
-                ManifestEntry(path: "text/text_merges.txt",           repoID: repo, bytes:     1_500_000),
-                ManifestEntry(path: "lm/lm_tokenizer.json",          repoID: repo, bytes:    24_300_000),
-                ManifestEntry(path: "lm/lm_tokenizer_config.json",   repoID: repo, bytes:    13_100_000),
-                ManifestEntry(path: "lm/lm_vocab.json",              repoID: repo, bytes:     2_600_000),
-                ManifestEntry(path: "lm/lm_merges.txt",              repoID: repo, bytes:     1_600_000),
-                ManifestEntry(path: "lm/lm_added_tokens.json",       repoID: repo, bytes:     2_100_000),
-                ManifestEntry(path: "lm/lm_special_tokens_map.json", repoID: repo, bytes:     1_700_000),
-                ManifestEntry(path: "lm/lm_chat_template.jinja",     repoID: repo, bytes:         4_100),
-                ManifestEntry(path: "lm/lm_config.json",             repoID: repo, bytes:         1_400),
+                ManifestEntry(path: "dit/dit_weights.safetensors",   repoID: repo, bytes: 4_787_822_588),
+                ManifestEntry(path: "dit/silence_latent.safetensors", repoID: repo, bytes: 1_920_096),
+                ManifestEntry(path: "vae/vae_weights.safetensors",    repoID: repo, bytes: 337_352_384),
+                ManifestEntry(path: "text/text_weights.safetensors",  repoID: repo, bytes: 1_191_585_576),
+                ManifestEntry(path: "text/text_vocab.json",           repoID: repo, bytes: 2_776_833),
+                ManifestEntry(path: "text/text_merges.txt",           repoID: repo, bytes: 1_671_853),
             ]
         case .sft:
             let repo = "Team-AER/ace-step-v1.5-sft-mlx"
             return [
-                ManifestEntry(path: "dit/dit_weights.safetensors",   repoID: repo, bytes: 4_790_000_000),
-                ManifestEntry(path: "dit/silence_latent.safetensors", repoID: repo, bytes:     1_920_000),
+                ManifestEntry(path: "dit/dit_weights.safetensors",   repoID: repo, bytes: 4_787_822_588),
+                ManifestEntry(path: "dit/silence_latent.safetensors", repoID: repo, bytes: 1_920_096),
             ]
         case .base:
             let repo = "Team-AER/ace-step-v1.5-base-mlx"
             return [
-                ManifestEntry(path: "dit/dit_weights.safetensors",   repoID: repo, bytes: 4_790_000_000),
-                ManifestEntry(path: "dit/silence_latent.safetensors", repoID: repo, bytes:     1_920_000),
+                ManifestEntry(path: "dit/dit_weights.safetensors",   repoID: repo, bytes: 4_787_822_588),
+                ManifestEntry(path: "dit/silence_latent.safetensors", repoID: repo, bytes: 1_920_096),
             ]
         default:
             return []  // XL variants require tools/convert_weights.py
         }
+    }
+
+    static let sharedEntries = manifest(for: .turbo).filter { !$0.path.hasPrefix("dit/") }
+
+    /// A built-in install always resolves one DiT checkpoint plus the shared audio and text files.
+    /// Converted models can already have self-contained text/vae directories, which remain valid.
+    static func installationEntries(for variant: DiTVariant, in directory: URL, turboDirectory: URL)
+        -> [(entry: ManifestEntry, destination: URL)] {
+        let checkpoint = manifest(for: variant)
+        let files = checkpoint.map { (entry: $0, destination: directory.appending(path: $0.path)) }
+        guard !checkpoint.isEmpty, variant.requiresTurboBase else { return files }
+        let shared = sharedEntries.map { entry in
+            let localFile = directory.appending(path: entry.path)
+            let localFolder = localFile.deletingLastPathComponent()
+            let canonical = turboDirectory.appending(path: entry.path)
+            let canonicalFolder = canonical.deletingLastPathComponent().resolvingSymlinksInPath()
+            if FileManager.default.fileExists(atPath: localFolder.path),
+               localFolder.resolvingSymlinksInPath().standardizedFileURL.path != canonicalFolder.standardizedFileURL.path {
+                return (entry: entry, destination: localFile)
+            }
+            return (entry: entry, destination: canonical)
+        }
+        return files + shared
+    }
+
+    /// All supported checkpoints resolve the same files, directly or through shared links.
+    static let requiredWeightPaths = manifest(for: .turbo).map(\.path)
+
+    static func weightsPresent(in directory: URL) -> Bool {
+        requiredWeightPaths.allSatisfy { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
     }
 
     static func estimatedBytes(for variant: DiTVariant) -> Int64 {
@@ -64,28 +91,23 @@ actor ModelDownloader {
     // MARK: - Download
 
     /// Downloads a variant's weights. For non-turbo variants, also creates symlinks
-    /// to the turbo directory so lm/, vae/, and text/ are shared.
+    /// to the turbo directory so vae/ and text/ are shared.
     func download(
         variant: DiTVariant,
         to directory: URL,
         turboDirectory: URL,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
-        let entries = Self.manifest(for: variant)
-        guard !entries.isEmpty else {
-            throw ModelDownloadError.scriptRequired(variant)
+        let entries = Self.installationEntries(for: variant, in: directory, turboDirectory: turboDirectory)
+        guard !entries.isEmpty else { throw ModelDownloadError.scriptRequired(variant) }
+        if variant.requiresTurboBase {
+            try createCustomSymlinks(in: directory, linkedTo: turboDirectory)
         }
-        try await performDownload(
-            entries:        entries,
-            to:             directory,
-            needsTurboLinks: variant.requiresTurboBase,
-            turboDirectory: turboDirectory,
-            onProgress:     onProgress
-        )
+        try await performDownload(entries, onProgress: onProgress)
     }
 
     /// Downloads a custom ACE-Step-compatible model from an arbitrary HF repo.
-    /// File layout matches `baseVariant`'s manifest; lm/vae/text are symlinked
+    /// File layout matches `baseVariant`'s manifest; vae/text are symlinked
     /// from the turbo directory when `baseVariant != .turbo`.
     func downloadCustom(
         repoID: String,
@@ -98,54 +120,40 @@ actor ModelDownloader {
         guard !proto.isEmpty else {
             throw ModelDownloadError.scriptRequired(baseVariant)
         }
-        let entries = proto.map { ManifestEntry(path: $0.path, repoID: repoID, bytes: $0.bytes) }
-        try await performDownload(
-            entries:        entries,
-            to:             directory,
-            needsTurboLinks: baseVariant.requiresTurboBase,
-            turboDirectory: turboDirectory,
-            onProgress:     onProgress
-        )
+        let entries = proto.map { entry in
+            (entry: ManifestEntry(path: entry.path, repoID: repoID, bytes: entry.bytes),
+             destination: directory.appending(path: entry.path))
+        }
+        if baseVariant.requiresTurboBase {
+            try createCustomSymlinks(in: directory, linkedTo: turboDirectory)
+        }
+        try await performDownload(entries, onProgress: onProgress)
     }
 
     private func performDownload(
-        entries: [ManifestEntry],
-        to directory: URL,
-        needsTurboLinks: Bool,
-        turboDirectory: URL,
+        _ entries: [(entry: ManifestEntry, destination: URL)],
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
-        let totalBytes = entries.reduce(Int64(0)) { $0 + $1.bytes }
+        let remaining = entries.filter { !FileManager.default.fileExists(atPath: $0.destination.path) }
+        let totalBytes = remaining.reduce(Int64(0)) { $0 + $1.entry.bytes }
         var doneSoFar: Int64 = 0
 
-        for entry in entries {
-            let destination = directory.appendingPathComponent(entry.path)
-
-            if FileManager.default.fileExists(atPath: destination.path) {
-                doneSoFar += entry.bytes
-                onProgress(Double(doneSoFar) / Double(totalBytes))
-                continue
-            }
-
+        for (entry, destination) in remaining {
             try FileManager.default.createDirectory(
                 at: destination.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
 
             let urlString = "\(Self.hfBase)/\(entry.repoID)/resolve/main/\(entry.path)"
-            guard let remoteURL = URL(string: urlString) else { continue }
+            guard let remoteURL = URL(string: urlString) else { throw URLError(.badURL) }
             let baseBytes = doneSoFar
 
-            try await downloadFile(from: remoteURL, to: destination) { fileFraction in
+            try await fetch(remoteURL, destination) { fileFraction in
                 let total = baseBytes + Int64(Double(entry.bytes) * fileFraction)
                 onProgress(Double(total) / Double(totalBytes))
             }
 
             doneSoFar += entry.bytes
-        }
-
-        if needsTurboLinks {
-            try createCustomSymlinks(in: directory, linkedTo: turboDirectory)
         }
 
         onProgress(1.0)
@@ -156,33 +164,40 @@ actor ModelDownloader {
         manifest(for: variant).reduce(0) { $0 + $1.bytes }
     }
 
-    /// Shorthand for downloading the turbo variant (used by SetupView).
-    func downloadAll(
-        to directory: URL,
-        onProgress: @escaping @Sendable (Double) -> Void
-    ) async throws {
-        try await download(variant: .turbo, to: directory, turboDirectory: directory, onProgress: onProgress)
+    /// URLSession delivers HTTP error pages as successful download files. Only publish model data.
+    static func validateResponse(_ response: URLResponse?) throws {
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else {
+            throw ModelDownloadError.httpStatus(http.statusCode)
+        }
+        if http.mimeType == "text/html" { throw URLError(.cannotDecodeContentData) }
     }
 
     // MARK: - Private
 
-    /// Symlinks lm/, vae/, text/ from a custom-model directory to the turbo
+    /// Symlinks vae/ and text/ from a custom-model directory to the turbo
     /// directory. The two dirs may be siblings (same parent) or arbitrary —
     /// we use absolute paths so external folders work too.
-    func createCustomSymlinks(in customDir: URL, linkedTo turboDir: URL) throws {
+    nonisolated func createCustomSymlinks(in customDir: URL, linkedTo turboDir: URL) throws {
         let fm = FileManager.default
-        for sharedDir in ["lm", "vae", "text"] {
+        try fm.createDirectory(at: customDir, withIntermediateDirectories: true)
+        for sharedDir in ["vae", "text"] {
             let link = customDir.appendingPathComponent(sharedDir)
             if fm.fileExists(atPath: link.path) { continue }
-            let target = turboDir.appendingPathComponent(sharedDir).path
-            try fm.createSymbolicLink(atPath: link.path, withDestinationPath: target)
+            let target = turboDir.appendingPathComponent(sharedDir)
+            if let existing = try? fm.destinationOfSymbolicLink(atPath: link.path) {
+                let oldTarget = URL(fileURLWithPath: existing, relativeTo: customDir.appendingPathComponent("", isDirectory: true))
+                if oldTarget.standardizedFileURL.path == target.standardizedFileURL.path { continue }
+                try fm.removeItem(at: link)
+            }
+            try fm.createSymbolicLink(at: link, withDestinationURL: target)
         }
     }
 
-    private func downloadFile(
-        from url: URL,
-        to destination: URL,
-        onProgress: @escaping @Sendable (Double) -> Void
+    private static func downloadFile(
+        _ url: URL,
+        _ destination: URL,
+        _ onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
         try await withCheckedThrowingContinuation { continuation in
             let handler = DownloadHandler(
@@ -196,6 +211,7 @@ actor ModelDownloader {
                 delegateQueue: nil
             )
             session.downloadTask(with: url).resume()
+            session.finishTasksAndInvalidate()
         }
     }
 }
@@ -204,9 +220,12 @@ actor ModelDownloader {
 
 enum ModelDownloadError: LocalizedError {
     case scriptRequired(DiTVariant)
+    case httpStatus(Int)
 
     var errorDescription: String? {
         switch self {
+        case .httpStatus(let code):
+            return "The model server returned HTTP \(code). Check the model source and try again."
         case .scriptRequired(let v):
             return "\(v.displayName) requires script conversion. Run: python tools/convert_weights.py --variant \(v.rawValue)"
         }
@@ -249,6 +268,7 @@ private final class DownloadHandler: NSObject, URLSessionDownloadDelegate, @unch
         didFinishDownloadingTo location: URL
     ) {
         do {
+            try ModelDownloader.validateResponse(downloadTask.response)
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }

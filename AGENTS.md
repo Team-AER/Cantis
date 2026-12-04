@@ -4,28 +4,30 @@ This document is the orientation for AI coding agents working on Cantis. It cove
 
 ## Project Overview
 
-Cantis is a **fully native macOS application for AI music generation**. ACE-Step v1.5 runs in-process on Apple Silicon via [mlx-swift](https://github.com/ml-explore/mlx-swift). There is no Python backend, no HTTP server, no IPC layer at runtime. Users describe the music they want via prompts, tags, and lyrics, and the app generates it locally.
+Cantis is a **fully native macOS application for AI music generation**. ACE-Step v1.5 generates music in-process through Apple Core AI. Personal sound training uses [mlx-swift](https://github.com/ml-explore/mlx-swift). There is no Python backend, no HTTP server, no IPC layer at runtime. Users describe the music they want via prompts, tags, and lyrics, and the app generates it locally.
 
-- **Platform:** macOS 26+ (Tahoe), Apple Silicon only
-- **Language:** Swift 6.2 (entire app); Python is used **only** by the offline weight converter (`tools/convert_weights.py`)
+- **Platform:** Apple silicon, macOS 27+ for generation. Library, playback and training support macOS 26.
+- **Language:** Swift 6.2 (entire app); Python is used by offline weight conversion and Core AI pack tools
 - **Build system:** Swift Package Manager for development/CI; `Cantis.xcodeproj` for the bundled app
 - **UI framework:** SwiftUI with `@Observable`
 - **Persistence:** SwiftData (`GeneratedTrack`, `Preset`, `Tag`)
-- **Inference:** ACE-Step v1.5 ported to mlx-swift (DiT 2B + DC-HiFi-GAN VAE + Qwen3 text encoder + optional 5 Hz LM 0.6B)
+- **Inference:** ACE-Step v1.5 runs through four Core AI stages: Qwen3 text encoding, conditioning, DiT denoising and audio VAE.
 
 ## Repository Structure
 
 ```
 cantis/
 ├── Cantis/                              # SwiftUI macOS application (single binary)
-│   ├── CantisApp.swift                  # @main; configures MLX cache, ModelContainer, env injection
+│   ├── CantisApp.swift                  # @main; configures ModelContainer and environment injection
 │   ├── Info.plist
 │   ├── Entitlements.plist                # App Sandbox + network/files/audio
-│   ├── Components/                       # Reusable UI (TagChip, SliderControl, EngineStatusView, …)
+│   ├── Components/                       # Reusable UI (TagChip, SliderControl, StudioToolbarAction, …)
 │   ├── Inference/                        # Native Swift inference engine
 │   │   ├── NativeInferenceEngine.swift   # @MainActor coordinator
+│   │   ├── CoreAI/                       # Generation runtime and model package validation
+│   │   ├── Training/                     # Local Turbo LoRA training and checkpoints
 │   │   ├── DiT/                          # DiT, samplers, VAE, audio tokenizer, weight loaders
-│   │   ├── LM/                           # Optional 5 Hz audio-token LM + tokenizer
+│   │   ├── LM/                           # Research-only 5 Hz audio-token LM + tokenizer
 │   │   └── Text/                         # Qwen3 encoder + tokenizer
 │   ├── Models/                           # SwiftData @Model + GenerationParameters + DiTVariant + GenerationMode
 │   ├── Services/                         # AudioPlayer/Export, History, Preset, ModelDownloader, ModelManager, PlaybackDiagnostics
@@ -39,6 +41,7 @@ cantis/
 │   │   ├── History/
 │   │   ├── Onboarding/SetupView.swift
 │   │   ├── Player/
+│   │   ├── SoundLibrary/                 # Recordings, training and comparison
 │   │   ├── Settings/
 │   │   └── Sidebar/
 │   └── Resources/
@@ -46,7 +49,7 @@ cantis/
 ├── docs/                                 # ARCHITECTURE, DEVELOPMENT, PENDING_PLAN, RELEASE_CHECKLIST
 ├── tools/convert_weights.py              # PyTorch → MLX weight converter (XL / custom variants)
 ├── modeling_acestep_v15_turbo.py         # Reference PyTorch model (consumed by the converter)
-├── .github/workflows/ci.yml              # macos-26 swift build + CI-safe swift test + Python syntax
+├── .github/workflows/ci.yml              # macOS 26 and Xcode 27 tests, Core AI adapter probe and Python syntax
 ├── Package.swift                         # SPM manifest, Swift 6.2, mlx-swift dependency
 ├── README.md / CHANGELOG.md / CONTRIBUTING.md / CODE_OF_CONDUCT.md / SECURITY.md / SUPPORT.md
 └── LICENSE
@@ -56,9 +59,9 @@ cantis/
 
 ### Single-process model
 
-Cantis runs as one Swift binary. The SwiftUI app and the inference engine share an address space; weight loading, sampling, VAE decode, and audio writing all happen inside the same process via mlx-swift. No subprocess is spawned at runtime.
+Cantis runs as one Swift binary. The SwiftUI app and the inference engine share an address space, and Core AI model preparation, sampling, VAE decode and PCM writing all happen inside the app. The local trainer uses MLX on dedicated training weights. No subprocess is spawned at runtime.
 
-`tools/convert_weights.py` is the **only** place Python is involved, and it runs offline from the developer's shell — the running app never invokes it.
+Both `tools/convert_weights.py` and `tools/coreai/build_pack.py` run offline during model preparation. See `tools/coreai/README.md` for package geometry, hashes and validation.
 
 ### Layer diagram
 
@@ -77,7 +80,7 @@ Cantis runs as one Swift binary. The SwiftUI app and the inference engine share 
 │  GeneratedTrack · Preset · Tag                    │
 ├──────────────────────────────────────────────────┤
 │            NativeInferenceEngine                  │
-│   DiT + VAE + Qwen3 + (optional) LM (mlx-swift)   │
+│      Core AI renderer · local MLX training        │
 └──────────────────────────────────────────────────┘
 ```
 
@@ -85,7 +88,7 @@ Cantis runs as one Swift binary. The SwiftUI app and the inference engine share 
 
 `NativeInferenceEngine` is `@MainActor @Observable`. It owns:
 
-- The active `DiTVariant`'s weights (DiT, VAE, Qwen3 encoder, optional LM, BPE tokenizer, silence latent)
+- The active `DiTVariant`'s weights (DiT, VAE, Qwen3 encoder, BPE tokenizer, silence latent)
 - `modelState: ModelState` — `notDownloaded`, `downloading(progress)`, `downloaded`, `loading`, `ready`, `error(String)`
 - `isGenerating: Bool` plus the active generation `Task` and `AsyncThrowingStream` continuation
 
@@ -112,22 +115,22 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
        └──────────────── error(message) ◀───────────────────────────────┘
 ```
 
-`ContentView.task` calls `engine.checkStatus()` on first appearance. If the variant's required files are present on disk it transitions to `downloaded`, otherwise to `notDownloaded` and `engine.isOnboarding = true`, which causes `ContentView` to overlay `SetupView`.
+`ContentView.task` calls `engine.checkStatus()` to check the selected model. It presents `SetupView` on the first studio launch even when model files already exist, and records dismissal in `studio.pianoWelcomeSeen`. Opening an audio file takes the user directly into the editor.
 
 ### Generation flow
 
 1. User configures `GenerationParameters` in `GenerationView`.
 2. `GenerationViewModel` calls `NativeInferenceEngine.generate(request:)`.
-3. The engine picks the sampler for the variant (`TurboSampler` for CFG-distilled, `CFGSampler` for base/SFT) and runs Qwen3 text encoding → DiT sampling → VAE decode.
-4. Output is written to `~/Library/Application Support/Cantis/Generated/` and persisted to SwiftData via `HistoryService`.
+3. The Core AI renderer encodes text and conditioning, samples the DiT using Euler integration with optional APG, then decodes stereo PCM.
+4. Generation requires a matching installed or bundled Core AI pack. Missing packs open the model installer. Output is written to `~/Library/Application Support/Cantis/Generated/` and persisted to SwiftData via `HistoryService`.
 5. The track appears in history and plays back in `PlayerView`.
 
 ### Model storage
 
 - Root: `~/Library/Application Support/Cantis/Models/<DiTVariant.mlxDirectoryName>/`
-- Required files per variant: `dit/dit_weights.safetensors`, `dit/silence_latent.safetensors`, `lm/lm_weights.safetensors`, `vae/vae_weights.safetensors`, `text/text_weights.safetensors`, `text/text_vocab.json`, `text/text_merges.txt`
+- Required files per variant: `dit/dit_weights.safetensors`, `dit/silence_latent.safetensors`, `vae/vae_weights.safetensors`, `text/text_weights.safetensors`, `text/text_vocab.json`, `text/text_merges.txt`
 - `ModelDownloader.manifest(for:)` is the source of truth for files, repo IDs, and sizes
-- Non-turbo variants symlink `lm/`, `vae/`, `text/` into the turbo directory
+- Non-turbo variants symlink `vae/` and `text/` into the turbo directory
 
 ### Persistence
 
@@ -167,22 +170,22 @@ The `ModelContainer` is created once in `CantisApp.init()` and injected via `.mo
 - **Service injection** in `CantisApp.init()` via `.environment(...)`
 - **No singletons** for business logic (only `AppLogger.shared`)
 - **Graceful guard**: Generate is disabled until `modelState == .ready`. `SetupView` overlays `ContentView` whenever `engine.isOnboarding` is true.
-- **MLX memory hygiene**: `MLX.Memory.cacheLimit` is capped in `CantisApp.init()` (1 GB; 512 MB in low-memory mode) because MLX otherwise retains every buffer it has allocated.
+- **Training memory hygiene**: `MLX.Memory.cacheLimit` is capped by `MLXMemoryBudget` when local training starts (1 GB; 512 MB in low-memory mode) because MLX otherwise retains every buffer it has allocated.
 
 ### Git & branch conventions
 
 - Branches: `feature/<short-name>`, `fix/<short-name>`, `docs/<short-name>`
 - Commits: imperative summary (`Add CFG twin-pass sampler`, not `Added...`)
 - Keep commits logically grouped; prefer small, focused PRs
-- CI runs `swift build`, the CI-safe `swift test` slice, and `python -m py_compile` on the converter
+- CI builds and runs the Swift unit suite on macOS 26 and Xcode 27, runs a synthetic Core AI adapter probe on the latter, and checks the Python conversion tools
 
 ## Build & Run
 
 ```bash
 swift build                                # Build
-swift run Cantis                          # Run (first launch shows SetupView and downloads weights)
+swift run Cantis                          # Run (first launch shows the piano tour with an optional model download)
 swift test                                 # Run tests (use --skip pattern below in CI)
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests'
+swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
 python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
 python tools/convert_weights.py --variant xl-turbo   # Optional: convert XL or custom weights
 ```
@@ -197,7 +200,7 @@ Or open `Package.swift` in Xcode and run the `Cantis` target.
 |---------|---------|---------|
 | `apple/swift-collections` (1.1.0+) | `Collections` | Efficient data structures (OrderedDictionary, Deque) |
 | `markiv/SwiftUI-Shimmer` (1.5.1+) | `Shimmer` | Loading shimmer effects |
-| `ml-explore/mlx-swift` (0.21.0+) | `MLX`, `MLXNN`, `MLXRandom` | Inference (Metal / Apple Silicon) |
+| `ml-explore/mlx-swift` (0.21.0+) | `MLX`, `MLXNN`, `MLXRandom` | On-device training and numerical-reference tests |
 
 ### Python (tooling only)
 
@@ -217,7 +220,6 @@ Or open `Package.swift` in Xcode and run the `Cantis` target.
 
 - `settings.ditVariant` — active `DiTVariant`
 - `settings.defaultMode`, `settings.defaultNumSteps`, `settings.defaultScheduleShift`, `settings.defaultCfgScale`
-- `settings.useLM` — load the optional 5 Hz audio-token LM (~1.2 GB resident)
 - `settings.quantizationMode` — currently `fp16` only
 - `settings.lowMemoryMode` — halves `MLX.Memory.cacheLimit`
 
@@ -236,7 +238,7 @@ Tests live in `CantisTests/`:
 
 | File | Why it matters |
 |------|---------------|
-| `Cantis/CantisApp.swift` | Entry point; MLX cache config, ModelContainer, env injection |
+| `Cantis/CantisApp.swift` | Entry point, ModelContainer, environment injection |
 | `Cantis/Views/ContentView.swift` | Root view; bootstraps services and overlays `SetupView` when onboarding |
 | `Cantis/Inference/NativeInferenceEngine.swift` | Engine state machine, download/load/generate orchestration |
 | `Cantis/Inference/DiT/TurboSampler.swift` | 8-step CFG-distilled sampler (Turbo / XL Turbo) |
@@ -272,8 +274,8 @@ Tests live in `CantisTests/`:
 ### Touching the inference engine
 
 1. Edits go in `Cantis/Inference/`. Keep weight-loader code symmetrical with `tools/convert_weights.py` so that converted bundles round-trip.
-2. Run the MLX integration suites locally in Xcode against real weights.
-3. If you add a new required file to a variant bundle, update both `NativeInferenceEngine.isDownloaded(_:)` and `ModelDownloader.manifest(for:)`.
+2. Exercise the affected model with the Core AI generation tests. For personal sounds, also run the local training and same-seed listening tests on real Turbo weights.
+3. If you add a new required file to a variant bundle, update `ModelDownloader.manifest(for:)` and its size and content regression tests.
 
 ### Adding a generation knob
 
@@ -286,6 +288,6 @@ Tests live in `CantisTests/`:
 
 - **Two build entry points** — `Package.swift` is used by CI; `Cantis.xcodeproj` is included for app-bundle/signing work. Keep deployment targets and dependency configuration consistent.
 - **Models are not in the repo** — converted MLX weights are downloaded into `~/Library/Application Support/Cantis/Models/` at runtime (Turbo / SFT / Base) or produced by `tools/convert_weights.py` (XL / custom).
-- **The app runs as an SPM executable** — `AppDelegate` promotes the process to a regular GUI application (menu bar, Dock icon).
+- **The app can run as an SPM executable** — `AppDelegate` promotes the process to a regular GUI application (menu bar, Dock icon).
 - **No Combine** — the codebase uses Swift structured concurrency (`async/await`, `Task`, `AsyncThrowingStream`).
 - **No Python at runtime** — the only Python in the repo is offline conversion tooling.

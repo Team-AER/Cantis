@@ -23,6 +23,20 @@
     <key>GlitchTipDSN</key>
     <string>$(GLITCHTIP_DSN)</string>
 
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Audio recording</string>
+            <key>LSItemContentTypes</key>
+            <array><string>public.audio</string></array>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+        </dict>
+    </array>
+
     <!-- Versioning -->
     <key>CFBundleShortVersionString</key>
     <string>$(MARKETING_VERSION)</string>

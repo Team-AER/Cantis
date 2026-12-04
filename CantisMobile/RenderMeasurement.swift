@@ -1,0 +1,78 @@
+import Darwin
+import Foundation
+import os
+
+struct RenderMeasurement: Codable, Identifiable {
+    struct Sample: Codable {
+        let elapsed: Double
+        let phase: String
+        let footprint: UInt64
+        let processPeak: Int64
+        let headroom: UInt64
+        let thermalState: Int
+    }
+
+    enum Status: String, Codable { case running, complete, cancelled, failed, interrupted }
+    let id: UUID
+    let started: Date
+    let preset: MobilePreset
+    let prompt: String
+    let lyrics: String
+    let seed: Int
+    // Reports created before profile selection used SFT with 60 steps and guidance 15.
+    let profile: MobileRenderProfile?
+    let steps: Int?
+    let guidanceScale: Double?
+    let decoderCompute: MobileDecoderCompute?
+    let pairedGuidance: Bool?
+    var specializations: [DecoderSpecialization]?
+    var renderProfile: MobileRenderProfile { profile ?? .sft }
+    private(set) var systemVersion = ProcessInfo.processInfo.operatingSystemVersionString
+    private(set) var physicalMemory = ProcessInfo.processInfo.physicalMemory
+    var status: Status = .running
+    var phase = "Preparing"
+    var elapsed = 0.0
+    var sampledPeak: UInt64 = 0
+    var initialProcessPeak: Int64 = 0
+    var processPeak: Int64 = 0
+    var minimumHeadroom: UInt64?
+    var checkpoints: [Sample] = []
+    var error: String?
+    var errorCodes: [String]?
+    var peakIsExact: Bool { processPeak > initialProcessPeak }
+    var peakBytes: UInt64 { peakIsExact ? UInt64(processPeak) : sampledPeak }
+
+    var folder: URL { Self.renders.appending(path: id.uuidString, directoryHint: .isDirectory) }
+    var audio: URL { folder.appending(path: "track.wav") }
+    var json: URL { folder.appending(path: "metrics.json") }
+    static var renders: URL { URL.documentsDirectory.appending(path: "Renders", directoryHint: .isDirectory) }
+
+    mutating func sample(elapsed seconds: Double, checkpoint: Bool) {
+        elapsed = seconds
+        var info = task_vm_info_data_t()
+        let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+        var count = mach_msg_type_number_t(capacity)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return }
+        let available = UInt64(os_proc_available_memory())
+        if checkpoints.isEmpty { initialProcessPeak = info.ledger_phys_footprint_peak }
+        sampledPeak = max(sampledPeak, info.phys_footprint)
+        processPeak = max(processPeak, info.ledger_phys_footprint_peak)
+        minimumHeadroom = min(minimumHeadroom ?? available, available)
+        if checkpoint {
+            checkpoints.append(Sample(elapsed: seconds, phase: phase, footprint: info.phys_footprint,
+                                      processPeak: processPeak, headroom: available,
+                                      thermalState: ProcessInfo.processInfo.thermalState.rawValue))
+        }
+    }
+
+    func save() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(self).write(to: json, options: .atomic)
+    }
+}

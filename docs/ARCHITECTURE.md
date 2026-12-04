@@ -2,35 +2,35 @@
 
 ## Overview
 
-Cantis is a single-process, fully native macOS application. The SwiftUI app and the inference engine run in the same Swift binary; there is no Python backend, no IPC layer, and no HTTP server. Inference runs on Apple Silicon via [mlx-swift](https://github.com/ml-explore/mlx-swift).
+Cantis is a single-process SwiftUI app for Apple silicon. On macOS 27 or later, Apple Core AI runs the production text encoder, conditioner, diffusion decoder and Oobleck audio codec. MLX trains personal sounds from the Turbo checkpoint. Library and training functions target macOS 26. The Core AI implementation is enclosed in `#if canImport(CoreAI)` with macOS 27 availability checks at the entry points.
 
 ```mermaid
 flowchart TD
-    UI[SwiftUI views and ViewModels] --> Engine[NativeInferenceEngine]
-    UI --> Services[Playback, export, history, presets]
-    Services --> DB[SwiftData local persistence]
-    Download[ModelDownloader] --> Weights[Local MLX weights]
-    HF[Hugging Face] --> Download
-    Weights --> Engine
-    Engine --> Qwen[Qwen3 text conditioning]
-    Qwen --> DiT[ACE-Step DiT sampling]
-    DiT --> VAE[Audio VAE decode]
-    VAE --> Audio[Local WAV files]
-    Audio --> Services
+    UI[Studio] --> Engine[NativeInferenceEngine]
+    Download[ModelDownloader] --> Weights[Converted checkpoints and tokenizer]
+    Pack[CoreAIPackStore] --> Render[Core AI renderer]
+    Weights --> Render
+    Engine --> Render
+    Weights --> Train[MLX sound training]
+    Train --> Adapter[LoRA adapter]
+    Adapter --> Render
+    Render --> Audio[Local stereo WAV]
+    Audio --> Library[Player and history]
 ```
 
 ## High-Level Components
 
 - **`Cantis/`** (Swift) — UI, state management, audio playback/export, persistence, and the entire inference stack.
-- **`Cantis/Inference/`** — native Swift port of the ACE-Step v1.5 pipeline running on mlx-swift.
-- **`CantisTests/`** — unit tests plus MLX integration suites (Xcode-only).
+- **`Cantis/Inference/`** — Core AI generation, shared Swift audio and tokenization utilities, and MLX training.
+- **`CantisTests/`** — deterministic tests, synthetic MLX tests and opt-in real-checkpoint training and rendering suites.
+- **`tools/coreai/`** — offline exporter, pack builder and component parity checks.
 - **`tools/convert_weights.py`** — one-shot PyTorch → MLX weight converter. Used to produce the XL variants and any custom checkpoints that aren't already published as MLX safetensors.
 
 ## Swift App Structure
 
 ### Views
 
-- `Onboarding/SetupView` — first-run overlay that downloads + loads model weights
+- `Onboarding/SetupView` — first-run piano playback, editable phrase selection and model setup
 - `Generation/` — main generation UI (`GenerationView`, `LyricEditorView`, `ParameterControlsView`, `TagEditorView`)
 - `Player/` — playback with `WaveformView` and `SpectrumAnalyzerView`
 - `History/` — browse, search, favorite past tracks
@@ -47,7 +47,7 @@ flowchart TD
 - `PlayerViewModel` — playback state
 - `HistoryViewModel` — history browsing
 - `SidebarViewModel` — navigation
-- `SettingsViewModel` — UserDefaults-backed settings (DiT variant, default mode/steps/CFG, LM toggle, low-memory mode)
+- `SettingsViewModel` — UserDefaults-backed settings (DiT variant, default mode/steps/CFG, low-memory mode)
 
 ### Services
 
@@ -58,7 +58,8 @@ Injected via `@Environment` from `CantisApp.init()`:
 - **`HistoryService`** — SwiftData CRUD for `GeneratedTrack`, search, favorites, orphan reconciliation
 - **`PresetService`** — preset CRUD, bundle bootstrap
 - **`ModelDownloader`** (`actor`) — sequential, resumable HuggingFace downloads with weighted progress, post-download symlinking for variants that share components
-- **`ModelManagerService`** — registry of MLX artifacts (turbo / sft / base / xl-*)
+- **`CoreAIPackStore`** — stages, verifies and activates packs per model directory.
+- **`ModelManagerService`** — registry of converted checkpoint artifacts (turbo / sft / base / xl-*)
 - **`PlaybackDiagnosticsService`** — diagnostics capture for misbehaving outputs
 
 ### Models
@@ -74,7 +75,7 @@ SwiftData `@Model` types and request DTOs:
 
 ### Components
 
-- `EngineStatusView` — toolbar badge driven by `NativeInferenceEngine.modelState`
+- `StudioToolbarAction` — maps model and generation state to setup, progress, generate, retry, or cancel
 - `TagChip`, `SliderControl`, `ProgressOverlay`, `AudioDropZone`
 
 ### Utilities
@@ -88,39 +89,24 @@ SwiftData `@Model` types and request DTOs:
 
 `Cantis/Inference/NativeInferenceEngine.swift` is the central coordinator. It is `@MainActor @Observable`, owns weights for the active `DiTVariant`, and exposes a single `generate(request:)` API that returns an `AsyncThrowingStream<GenerationProgress, Error>`.
 
-### Sub-components
+### Generation components
 
-```
-Inference/
-├── NativeInferenceEngine.swift     # Coordinator (download/load/generate)
-├── DiT/
-│   ├── ACEStepDiT.swift              # ACE-Step DiT block (2B params, MLX)
-│   ├── DiTWeightLoader.swift         # safetensors → ACEStepDiT
-│   ├── TurboSampler.swift            # 8-step CFG-distilled sampler
-│   ├── CFGSampler.swift              # 60-step twin-pass CFG sampler (base/SFT)
-│   ├── AudioVAE.swift                # DC-HiFi-GAN VAE (latent → audio)
-│   ├── VAEWeightLoader.swift
-│   ├── AceStepAudioTokenizer.swift   # FSQ audio token codec
-│   ├── AudioFileLoader.swift         # cover / repaint / extract source loading
-│   └── SilenceLatentLoader.swift     # Initial silence latent for unconditional padding
-├── LM/                                # Optional 5 Hz audio-token LM (0.6B)
-│   ├── ACEStepLM.swift
-│   ├── ACEStepLMSampler.swift
-│   ├── BPETokenizer.swift
-│   └── LMWeightLoader.swift
-└── Text/                              # Qwen3 text conditioning encoder
-    ├── Qwen3Encoder.swift
-    ├── Qwen3EncoderWeightLoader.swift
-    ├── Qwen3Tokenizer.swift
-    └── PackSequences.swift
-```
+| Component | Responsibility |
+| --- | --- |
+| `CoreAIMusicRenderer` | Tokenization, source/reference audio preparation, flow schedule, guidance, repainting and WAV output |
+| `CoreAITextEncoder` | Full causal Qwen caption encoder and FP16 lyric embedding lookup |
+| `CoreAIConditioner` | Lyric and timbre encoders, caption projection, unconditional embedding, cover pooling, quantization and detokenization |
+| `CoreAIDecoder` | Graph execution against the active checkpoint’s FP16 decoder weights and optional trained LoRA factors |
+| `CoreAIAudioVAE` | Overlapping encode/decode windows for the Oobleck stereo 48 kHz codec |
+
+The Swift `MusicRenderer` boundary reports availability to the studio on either SDK. On a supported OS it resolves and loads a complete model pack. Generation requires all four components. The pack builder accepts a local Cantis checkpoint directory and emits the exact folder layout consumed by the importer. [Pack construction and checkpoint compatibility](../tools/coreai/README.md)
 
 ### Variants
 
 | Variant | Steps | CFG-distilled | App download | Notes |
 |---------|-------|---------------|--------------|-------|
-| `turbo` | 8 (≤20) | yes | yes | Default; ships full bundle (DiT + LM + VAE + text) |
-| `sft` | 60 (≤100) | no | yes | DiT-only; symlinks `lm/`, `vae/`, `text/` from turbo |
+| `turbo` | 8 (≤20) | yes | yes | Fast drafting and personal sounds. Includes DiT, VAE and text |
+| `sft` | 60 (≤100) | no | yes | Default for new installations. Symlinks `vae/` and `text/` from Turbo |
 | `base` | 60 (≤100) | no | yes | DiT-only; symlinks shared components |
 | `xl-turbo` / `xl-sft` / `xl-base` | — | — | no | Converter targets; not available in the standard model picker |
 
@@ -134,11 +120,23 @@ CFG-distilled variants (Turbo) ignore `cfgScale > 1`. Base / SFT use a twin-pass
 - `cover` — refer audio + source audio
 - `repaint` — source audio + masked time ranges with crossfade and injection ratio
 - `extract` — refer audio
-- `text2musicLM` — opt-in path requiring the 5 Hz audio-token LM (not yet wired end-to-end)
+- `text2musicLM` — reserved research path for 5 Hz audio-code hints
+
+## Personal sound training
+
+`SoundTrainingService` acquires the engine’s model-operation lease and launches `SoundTrainingRun` on a worker task. The MLX trainer uses the ACE-Step v1.5 Turbo checkpoint. The production Core AI decoder consumes the resulting adapter at generation time. Both paths use the SHA-256 digest of the decoder weights as the base identity.
+
+Each example pairs up to 12 seconds of a training recording with its caption. Editing a long recording can move that passage to another start time. A nonzero start participates in the cache key and checkpoint recipe. The MLX VAE samples an audio posterior, and the frozen text and conditioning encoders prepare the caption and silence context. The cache key covers the source audio, caption, decoder, VAE, silence latent, tokenizer assets, text encoder, and preprocessing version. Holdout and excluded recordings stay outside the training dataset.
+
+`TurboLoRATrainer` registers rank-8 factors on the Q, K, V and output projections in self-attention and cross-attention in all 24 decoder blocks. The base weights remain frozen. The rank-8 A and B matrices and AdamW moments use Float32. Training applies alpha 16, dropout 0.1, a learning rate of 0.0001 and global gradient norm clipping at 1. Each update takes one unpadded example, samples a point from the eight-step shifted Turbo schedule, interpolates its latent with Gaussian noise, and minimizes the mean squared error against the noise-minus-latent velocity. The objective follows the [upstream Turbo training implementation](https://github.com/ace-step/ACE-Step-1.5/blob/ca1e85fe9430179831e6bc6be790c332190a3866/acestep/training/trainer.py).
+
+Each `Sounds/<project UUID>/Adapter/Training/` workspace has a native file lock, prepared examples and one job marker. Checkpoints contain the factors, optimizer moments, completed update count and job seed. The update number and seed reproduce the noise, timestep and dropout after resuming. The worker writes a complete checkpoint before atomically advancing the marker, after the first update, every five updates, or on a clean pause. The last committed checkpoint survives a process exit. The combination of ordered example identities, recipe and target update count determines resume compatibility.
+
+On completion, the worker atomically replaces `Adapter/adapter.safetensors`. The published file records the completed job ID, base identity, rank, alpha and factors. The Core AI decoder validates every target and shape, then applies `(alpha / rank) * (x @ Aᵀ) @ Bᵀ` alongside the frozen projection. The shared-seed comparison renders one base and one personalized take through the same generation path.
 
 ## Engine State Machine
 
-`NativeInferenceEngine.modelState` drives onboarding and the generation guard.
+`NativeInferenceEngine.modelState` drives model setup and the generation guard. `ContentView` presents the piano tour on first launch and remembers dismissal separately from the model state.
 
 ```
 notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loading ──▶ ready
@@ -148,14 +146,14 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
 
 | State | Meaning | UI Effect |
 |-------|---------|-----------|
-| `notDownloaded` | No converted weights for current variant | `SetupView` overlay shown |
-| `downloading(progress)` | `ModelDownloader` is fetching the variant's manifest | Setup progress bar, engine badge yellow |
-| `downloaded` | Weights on disk, not yet loaded into memory | Generate disabled until `loadModels()` |
-| `loading` | Weights being read into MLX arrays on a detached task | Engine badge yellow |
-| `ready` | DiT (+ optional LM) + VAE + Qwen3 resident | Engine badge green, generate enabled |
-| `error(message)` | Download or load failure | Error UI with retry |
+| `notDownloaded` | The active converted checkpoint is missing | Review the model download |
+| `downloading(progress)` | `ModelDownloader` is fetching required files | View download progress |
+| `downloaded` | Converted weights are available | Install the matching Core AI pack or start generation with an installed pack |
+| `loading` | Opening the four Core AI components and verifying weights | View preparation progress |
+| `ready` | The selected generator is resident | Generate or compare audio |
+| `error(message)` | Download, validation or load failed | Read the cause and retry |
 
-`ContentView` calls `engine.checkStatus()` on first appearance. If the variant's required files are present on disk it transitions to `downloaded`, otherwise to `notDownloaded` and shows `SetupView`. `SetupView.downloadAndLoad()` drives the variant download + load.
+`ContentView` checks the active model at launch. The engine snapshots its model choice and load revision before awaiting Core AI initialization. It publishes a ready renderer only while that revision remains current. Changing the active model or adapter invalidates the previous renderer.
 
 `isGenerating` is a separate `@Observable` flag tracked by the engine while a generation task is running.
 
@@ -164,7 +162,7 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
 - **`@MainActor`** — ViewModels, `NativeInferenceEngine`
 - **`actor`** — `ModelDownloader` (sequential file downloads with weighted progress callbacks)
 - **`async/await`** — all async APIs use Swift structured concurrency
-- **`Task.detached(priority: .userInitiated)`** — heavy work (weight loading, generation) is dispatched off the main actor
+- **Core AI actors and worker tasks** — inference and streamed checkpoint hashing run off the UI actor
 - **`AsyncThrowingStream`** — generation progress is streamed back to the ViewModel
 - **No Combine**
 
@@ -172,11 +170,7 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
 
 1. User configures `GenerationParameters` in `GenerationView` (mode, prompt, tags, lyrics, duration, variance, seed, num steps, schedule shift, CFG scale, optional source/refer audio, repaint mask).
 2. `GenerationViewModel` calls `NativeInferenceEngine.generate(request:)`.
-3. The engine validates state, picks the sampler for the variant (`TurboSampler` for CFG-distilled, `CFGSampler` for base/SFT), and runs:
-   - **Qwen3 text encoder** → conditioning tokens
-   - **AceStepAudioTokenizer / AudioFileLoader** when the mode requires source/refer audio
-   - **DiT sampler** → latent of shape `[B, C, T_latent]`
-   - **DC-HiFi-GAN VAE** → 48 kHz audio
+3. The Swift orchestrator tokenizes the caption and lyrics, runs the text and condition graphs and prepares the source or reference latents for audio modes. It denoises `[1, frames, 64]` acoustic latents at 25 Hz with the Core AI DiT. Turbo uses distilled guidance. Base and SFT evaluate conditional and unconditional predictions. The Core AI VAE decodes the denoised latents to 48 kHz interleaved stereo samples.
 4. Progress is streamed via `AsyncThrowingStream<GenerationProgress, Error>` (`preparing` → `step(current, total)` → `saving` → `completed(audioURL)`).
 5. The output is written to `~/Library/Application Support/Cantis/Generated/` and persisted to SwiftData via `HistoryService`.
 6. The track appears in history and can be played back in `PlayerView`.
@@ -189,16 +183,16 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
   ```
   dit/dit_weights.safetensors
   dit/silence_latent.safetensors
-  lm/lm_weights.safetensors
   vae/vae_weights.safetensors
   text/text_weights.safetensors
   text/text_vocab.json
   text/text_merges.txt
   ```
-  Plus tokenizer JSON / merges files for the LM when `useLM` is on.
 - `ModelDownloader.manifest(for:)` is the source of truth for files and approximate sizes (used to weight overall download progress).
-- Non-turbo variants only ship `dit/` files in their HF repo. Their `lm/`, `vae/`, and `text/` directories are created as symlinks pointing at the turbo directory after download.
+- Non-turbo variants only ship `dit/` files in their HF repo. Their `vae/` and `text/` directories are created as symlinks pointing at the turbo directory after download.
 - Downloads are sequential, file-level resumable (already-present files are skipped), and emit a single weighted progress value in `[0, 1]`.
+
+Installed Core AI packs live under Application Support in `CoreAIPacks/` with a separate selection for each weights directory. The installer copies the four components, validates them against the model, and atomically updates its active selection. Failure before publication preserves the previous pack. The three graphs containing learned parameters bind to the original checkpoint SHA-256. The decoder validates the architecture and reads the active model’s learned tensors at runtime.
 
 ## Persistence
 
@@ -214,12 +208,11 @@ Audio files are stored in `~/Library/Application Support/Cantis/Generated/`. The
 
 `CantisApp.swift` is the composition root:
 
-1. Caps the MLX freed-buffer pool (`MLX.Memory.cacheLimit`) at 1 GB (512 MB in low-memory mode). MLX otherwise retains every buffer it has allocated, growing resident memory to the high-water mark of the union of all phases (weight load + DiT activations + VAE decode).
-2. Constructs `NativeInferenceEngine` and the ViewModels (`Generation`, `History`, `Player`, `Settings`, `Sidebar`).
-3. Initializes the SwiftData `ModelContainer` for `GeneratedTrack`, `Preset`, `Tag`.
-4. Injects everything into the SwiftUI environment.
-5. Defines the main `WindowGroup` and the `Window("Cantis Logs", id: "log-viewer")` log viewer.
-6. Includes an `AppDelegate` that promotes the SPM executable to a regular GUI application (menu bar, Dock icon) and forwards `applicationWillTerminate` to `engine.shutdown()` and the player service.
+1. Constructs `NativeInferenceEngine` and the ViewModels (`Generation`, `History`, `Player`, `Settings`, `Sidebar`).
+2. Initializes the SwiftData `ModelContainer` for `GeneratedTrack`, `Preset`, `Tag`.
+3. Injects everything into the SwiftUI environment.
+4. Defines the main `WindowGroup` and the `Window("Cantis Logs", id: "log-viewer")` log viewer.
+5. Includes an `AppDelegate` that promotes the SPM executable to a regular GUI application (menu bar, Dock icon) and forwards `applicationWillTerminate` to `engine.shutdown()` and the player service.
 
 ## Sandboxing and Distribution
 
