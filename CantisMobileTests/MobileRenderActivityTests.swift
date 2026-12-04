@@ -22,15 +22,15 @@ final class MobileRenderActivityTests: XCTestCase {
         XCTAssertNil(studio.latestResultID)
         let preparation = MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
         XCTAssertEqual(preparation.title, "Preparing")
-        XCTAssertNil(preparation.percentage)
-        XCTAssertNil(preparation.fraction)
+        XCTAssertEqual(preparation.fraction, 0)
 
         studio.record(.step(current: 24, total: 60))
         XCTAssertEqual(studio.active?.id, run.id)
         let activity = MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
         XCTAssertEqual(activity.title, "Composing")
-        XCTAssertEqual(activity.percentage, 0.4.formatted(.percent))
-        XCTAssertEqual(activity.fraction, 0.4)
+        // 24 of 60 steps fills 40 % of the composing share of the whole render.
+        XCTAssertEqual(try XCTUnwrap(activity.fraction), 0.4 * MobileRenderActivity.composingShare, accuracy: 1e-9)
+        XCTAssertEqual(activity.percentage, (0.4 * MobileRenderActivity.composingShare).formatted(.percent.precision(.fractionLength(0))))
         let checkpoint = try JSONDecoder().decode(RenderMeasurement.self, from: Data(contentsOf: run.json))
         XCTAssertEqual(checkpoint.phase, "Denoising 24/60")
 
@@ -50,21 +50,27 @@ final class MobileRenderActivityTests: XCTestCase {
         XCTAssertEqual(studio.history.first?.id, run.id)
     }
 
-    func testProgressClampsReportedCountsAndOmitsFractionsWhenIndeterminateOrCancelling() {
+    func testProgressClampsReportedCountsAndOmitsFractionsWhenIndeterminateOrCancelling() throws {
         let negative = MobileRenderActivity(.step(current: -3, total: 60), cancelling: false)
         XCTAssertEqual(negative.percentage, 0.0.formatted(.percent))
         XCTAssertEqual(negative.fraction, 0)
 
+        let composed = MobileRenderActivity(.step(current: 60, total: 60), cancelling: false)
+        XCTAssertEqual(composed.fraction, MobileRenderActivity.composingShare)
+
         let overrun = MobileRenderActivity(.renderingAudio(frames: 40, totalFrames: 25), cancelling: false)
         XCTAssertEqual(overrun.title, "Finishing audio")
-        XCTAssertEqual(overrun.percentage, 1.0.formatted(.percent))
-        XCTAssertEqual(overrun.fraction, 1)
+        let decoded = MobileRenderActivity.composingShare + MobileRenderActivity.decodingShare
+        XCTAssertEqual(try XCTUnwrap(overrun.fraction), decoded, accuracy: 1e-9)
 
         XCTAssertEqual(MobileRenderActivity(.preparing(message: "Loading denoiser"), cancelling: false).title, "Preparing")
         let decodingPreparation = MobileRenderActivity(.preparing(message: "Preparing audio decoder"), cancelling: false)
         XCTAssertEqual(decodingPreparation.title, "Finishing audio")
-        XCTAssertNil(decodingPreparation.percentage)
-        XCTAssertEqual(MobileRenderActivity(.saving, cancelling: false).title, "Saving take")
+        XCTAssertEqual(decodingPreparation.fraction, MobileRenderActivity.composingShare)
+        let saving = MobileRenderActivity(.saving, cancelling: false)
+        XCTAssertEqual(saving.title, "Saving take")
+        XCTAssertEqual(try XCTUnwrap(saving.fraction), decoded, accuracy: 1e-9)
+        XCTAssertLessThan(decoded, 1, "Only the saved take fills the bar.")
 
         let unknownTotal = MobileRenderActivity(.step(current: 24, total: 0), cancelling: false)
         XCTAssertNil(unknownTotal.percentage)
@@ -74,5 +80,19 @@ final class MobileRenderActivityTests: XCTestCase {
         XCTAssertEqual(cancelling.title, "Cancelling")
         XCTAssertNil(cancelling.percentage)
         XCTAssertNil(cancelling.fraction)
+    }
+
+    func testWholeRenderFractionNeverFallsBackBetweenPhases() {
+        let phases: [GenerationProgress] = [
+            .preparing(message: "Encoding prompt"), .preparing(message: "Loading denoiser"),
+            .step(current: 1, total: 60), .step(current: 30, total: 60), .step(current: 60, total: 60),
+            .preparing(message: "Preparing audio decoder"),
+            .renderingAudio(frames: 25, totalFrames: 750), .renderingAudio(frames: 750, totalFrames: 750),
+            .saving, .completed(audioURL: URL(fileURLWithPath: "/tmp/take.wav"))
+        ]
+        let fractions = phases.compactMap { MobileRenderActivity($0, cancelling: false).fraction }
+        XCTAssertEqual(fractions.count, phases.count)
+        XCTAssertEqual(fractions, fractions.sorted(), "The bar should only move forward: \(fractions)")
+        XCTAssertEqual(fractions.last, 1)
     }
 }
