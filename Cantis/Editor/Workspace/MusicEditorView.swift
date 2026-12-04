@@ -253,14 +253,13 @@ struct MusicEditorView: View {
                     .keyboardShortcut(.space, modifiers: [])
                 Text(time)
                     .font(.callout.monospacedDigit().weight(.semibold)).frame(minWidth: 31).accessibilityHidden(true)
-                Slider(value: Binding(get: { seekDraft ?? model.playback.position }, set: { value in
+                StudioSlider("Playback position", value: Binding(get: { seekDraft ?? model.playback.position }, set: { value in
                     if isSeeking { seekDraft = value } else { model.seek(value) }
-                }), in: 0...max(0.001, model.session.duration)) { editing in
+                }), in: 0...max(0.001, model.session.duration), style: .time,
+                    valueText: "\(time) of \(PlayerTime.string(model.session.duration))") { editing in
                     isSeeking = editing
                     if !editing, let target = seekDraft { model.seek(target); seekDraft = nil }
                 }
-                .accessibilityLabel("Playback position")
-                .accessibilityValue("\(time) of \(PlayerTime.string(model.session.duration))")
                 Text(PlayerTime.string(model.session.duration)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 EditorOutputMeter(left: model.playback.leftPeak, right: model.playback.rightPeak)
@@ -615,13 +614,13 @@ struct MusicEditorView: View {
                 Spacer()
                 Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Slider(value: Binding(get: {
+            StudioSlider("\(track.name) \(label)", value: Binding(get: {
                 let current = model.session.tracks.first { $0.id == track.id } ?? track
                 return pan ? current.pan : current.gainDB
             }, set: { value in
                 model.update(track.id) { edit in if pan { edit.pan = value } else { edit.gainDB = value } }
-            }), in: pan ? -1...1 : min(-60, track.gainDB)...max(12, track.gainDB), onEditingChanged: model.adjusting)
-            .accessibilityLabel("\(track.name) \(label)").accessibilityValue(detail)
+            }), in: pan ? -1...1 : min(-60, track.gainDB)...max(12, track.gainDB), detent: 0, fill: .fromDetent,
+                valueText: detail, onEditingChanged: model.adjusting)
         }
     }
 
