@@ -102,6 +102,9 @@ struct CantisApp: App {
         AppLogger.shared.info("Cantis launched", category: .app)
     }
 
+    /// The studio window's scene ID. AppKit names its windows with this prefix.
+    static let studioWindowID = "studio"
+
     static var isLayoutAudit: Bool {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("--ui-layout-audit")
@@ -111,7 +114,7 @@ struct CantisApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.studioWindowID) {
             if let modelContainer {
                 ContentView(soundLibrary: soundLibrary)
                     .frame(minWidth: AppConstants.minimumWindowWidth, minHeight: AppConstants.minimumWindowHeight)

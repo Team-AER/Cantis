@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The panes of the Settings window. Other windows choose one before opening it.
@@ -34,17 +35,17 @@ private struct GeneralSettingsPane: View {
     let showModels: () -> Void
     @Environment(SettingsViewModel.self) private var viewModel
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         SettingsForm {
             SettingsSection("Generation", systemImage: "waveform") {
                 SettingsRow("Music model") { MusicModelPicker(showsLabel: false) }
-                if needsModelStep {
+                if let modelStep {
                     SettingsRow(nil) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(MusicRenderer.isAvailable
-                                 ? "Needed to make new music. Playback, your library and Mix work without it."
-                                 : "Making new music needs macOS 27. Playback, your library and Mix work now.")
+                            Text(modelStep)
                                 .font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if MusicRenderer.isAvailable {
@@ -77,16 +78,54 @@ private struct GeneralSettingsPane: View {
             }
             SettingsSection("Welcome", systemImage: "pianokeys") {
                 SettingsRow("Welcome tour") {
-                    Button("Replay the tour") { engine.isOnboarding = true }
+                    Button("Replay the tour", action: replayTour)
                         .buttonStyle(.studioSecondary)
                 }
             }
         }
     }
 
-    private var needsModelStep: Bool {
-        !MusicRenderer.isAvailable
-            || (!engine.selectedCustomModelMissing && (!engine.weightsExist || engine.activeDownloadID != nil || !engine.hasCoreAIPack))
+    /// What the selected model still needs, if anything.
+    private var modelStep: String? {
+        guard MusicRenderer.isAvailable else {
+            return "Making new music needs macOS 27. Playback, your library and Mix work now."
+        }
+        guard !engine.selectedCustomModelMissing else { return nil }
+        let request = ModelDownloadRequest(variant: viewModel.ditVariant, customModel: engine.activeCustomModel, engine: engine)
+        if let name = request.downloadingName {
+            return "Downloading " + name + ". Playback, your library and Mix work meanwhile."
+        }
+        if engine.activeDownloadID != nil {
+            return "Another model is downloading. You can set up this one when it finishes."
+        }
+        if !engine.weightsExist {
+            return "Download this model to make new music. Playback, your library and Mix work without it."
+        }
+        if !engine.hasCoreAIPack {
+            return "Add this model’s Core AI pack to make new music. Playback, your library and Mix work without it."
+        }
+        return nil
+    }
+
+    /// The tour is a sheet on the studio window, so that window comes forward
+    /// (or opens) before the tour starts and Settings closes.
+    private func replayTour() {
+        let studio = NSApp.windows.first {
+            $0.identifier?.rawValue.hasPrefix(CantisApp.studioWindowID) == true && ($0.isVisible || $0.isMiniaturized)
+        }
+        if let studio {
+            if studio.isMiniaturized { studio.deminiaturize(nil) }
+            studio.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: CantisApp.studioWindowID)
+        }
+        engine.isOnboarding = true
+        // Close Settings only after the studio window exists, or the app would
+        // quit with its last window.
+        Task { @MainActor in
+            await Task.yield()
+            dismiss()
+        }
     }
 }
 
