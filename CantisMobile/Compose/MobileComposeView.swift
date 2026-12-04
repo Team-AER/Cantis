@@ -634,7 +634,7 @@ struct MobileComposeView: View {
             .dropDestination(for: MobileDroppedAudio.self) { items, _ in
                 dropAudio(items, into: slot)
             } isTargeted: { inside in
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                withAnimation(reduceMotion ? nil : MobileStudioMotion.press) {
                     if inside { dropTarget = slot } else if dropTarget == slot { dropTarget = nil }
                 }
             }
@@ -1006,7 +1006,7 @@ struct MobileComposeView: View {
                                                          origin: sleeve)
             handedOff = true
         }
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.3) : .smooth(duration: 0.4)) {
+        withAnimation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35)) {
             sleeveSession?.pressing = nil
             ending = nil
         }
@@ -1125,7 +1125,7 @@ struct MobileComposeView: View {
     private func loadBrief(_ load: () -> Void) {
         editing = nil
         briefLoads &+= 1
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.quick) {
             load()
             briefToken &+= 1
         }
@@ -1265,7 +1265,7 @@ struct MobileJacketButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : MobileStudioMotion.press, value: configuration.isPressed)
             .hoverEffect(.lift)
     }
 }

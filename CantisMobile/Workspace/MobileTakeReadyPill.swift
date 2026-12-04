@@ -55,7 +55,7 @@ struct MobileTakeReadyPill: View {
                 revealed = true
                 return
             }
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.3) : .easeOut(duration: 0.5)) { revealed = true }
+            withAnimation(reduceMotion ? MobileStudioMotion.fade : .easeOut(duration: 0.5)) { revealed = true }
             didPrint()
         }
     }

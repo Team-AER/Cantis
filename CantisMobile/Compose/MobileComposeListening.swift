@@ -24,7 +24,7 @@ struct MobileComposeListening: View {
                     Image(systemName: playing ? "pause.fill" : "play.fill")
                         .font(.title3)
                         .contentTransition(.symbolEffect(.replace))
-                        .animation(reduceMotion ? nil : .default, value: playing)
+                        .animation(reduceMotion ? nil : MobileStudioMotion.quick, value: playing)
                         .frame(width: 44, height: 44)
                         .background(.white.opacity(0.08), in: Circle())
                         .contentShape(Circle())
