@@ -251,7 +251,8 @@ struct MobileWorkspace: View {
                 .padding(.top, 10)
                 .padding(.bottom, 22)
                 .frame(minHeight: bounds.size.height, alignment: .top)
-                .animation(.easeInOut(duration: 0.2), value: collapsed)
+                .animation(MobileStudioMotion.fade, value: collapsed)
+                .animation(reduceMotion ? nil : MobileStudioMotion.panel, value: selection)
             }
         }
         .frame(width: collapsed ? Self.collapsedRailWidth
@@ -285,7 +286,7 @@ struct MobileWorkspace: View {
     /// transition, and on iPad it follows a resize across the threshold.
     private func settleSidebar() {
         guard sidebarPresented != isWide else { return }
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : Self.sidebarSpring) { sidebarPresented = isWide }
+        withAnimation(reduceMotion ? MobileStudioMotion.fade : Self.sidebarSpring) { sidebarPresented = isWide }
     }
 
     /// Models is a sidebar destination but a sheet on a phone. Unfolding drops the sheet without its slide, so
@@ -314,7 +315,7 @@ struct MobileWorkspace: View {
                         .font(.body.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? StudioPalette.ink : .secondary)
                         .frame(width: 48, height: 48)
-                        .background(selected ? StudioPalette.ink.opacity(0.14) : .clear, in: Circle())
+                        .background { selectionMark(selected, shape: Circle()) }
                         .help(section.rawValue)
                         .transition(.opacity)
                 } else {
@@ -332,7 +333,7 @@ struct MobileWorkspace: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .background(selected ? StudioPalette.ink.opacity(0.14) : .clear, in: Capsule())
+                    .background { selectionMark(selected, shape: Capsule()) }
                     .transition(.opacity)
                 }
             }
@@ -345,6 +346,15 @@ struct MobileWorkspace: View {
         .accessibilityShowsLargeContentViewer()
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("workspace-nav-\(section.rawValue)")
+    }
+
+    /// The selected destination's mark. It slides from one destination to the next on the panel spring;
+    /// Reduce Motion moves it at once.
+    @ViewBuilder private func selectionMark(_ selected: Bool, shape: some Shape) -> some View {
+        if selected {
+            shape.fill(StudioPalette.ink.opacity(0.14))
+                .matchedGeometryEffect(id: "selection", in: navigationMark)
+        }
     }
 
     /// On a phone Models opens over the current page. With a sidebar it is a destination of its own.

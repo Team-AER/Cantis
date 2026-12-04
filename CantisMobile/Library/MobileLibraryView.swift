@@ -15,6 +15,7 @@ struct MobileLibraryView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mobileFoldLine) private var foldLine
     @Environment(\.mobileHingeLine) private var hingeLine
@@ -317,7 +318,17 @@ struct MobileLibraryView: View {
                 .environment(\.horizontalSizeClass, wide ? .regular : .compact)
                 .padding(.bottom, 14)
                 .id("library-header")
-                collectionPicker.padding(.bottom, 14)
+                let searchable = !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) || !query.isEmpty
+                if sizeClass == .regular && !typeSize.isAccessibilitySize {
+                    // With room to spare, the switch hugs its segments and search runs on beside it.
+                    HStack(spacing: 12) {
+                        collectionPicker
+                        if searchable { searchField } else { Spacer(minLength: 0) }
+                    }
+                    .padding(.bottom, 14)
+                } else {
+                    collectionPicker.padding(.bottom, 14)
+                }
                 if scope == .recordings && !recordings.isEmpty {
                     Button { showingImporter = true } label: {
                         Label("Import recording", systemImage: "plus")
@@ -333,16 +344,24 @@ struct MobileLibraryView: View {
                         .padding(.bottom, 14)
                         .accessibilityIdentifier("library-notice")
                 }
-                if !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) || !query.isEmpty {
+                if searchable && (sizeClass != .regular || typeSize.isAccessibilitySize) {
                     searchField.padding(.bottom, 14)
                 }
-                if scope == .takes { takeRows(wide: wide) } else { recordingRows(wide: wide) }
+                // Switching collections, the outgoing one fades and the incoming one fades in with a small rise.
+                Group {
+                    if scope == .takes { takeRows(wide: wide) } else { recordingRows(wide: wide) }
+                }
+                .id(scope)
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 6)),
+                                                                  removal: .opacity))
                 if deleting { ProgressView("Deleting recording…").padding(.vertical, 12) }
                 if !issues.isEmpty {
                     ForEach(issues, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
             .scrollTargetLayout()
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: scope)
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: matchingRecordings.map(\.id))
             .padding(.horizontal, wide ? 28 : 20)
             .padding(.top, wide ? 26 : 16)
             .padding(.bottom, 24)
@@ -362,7 +381,7 @@ struct MobileLibraryView: View {
     }
 
     private var collectionPicker: some View {
-        MobileStudioSegments {
+        MobileStudioSegments(.view, width: .fitWhenRegular) {
             ForEach(Scope.allCases) { option in
                 Button {
                     guard scope != option else { return }
@@ -452,8 +471,11 @@ struct MobileLibraryView: View {
                         .matchedTransitionSource(id: take.id, in: compactTransition)
                         .accessibilityFocused($focusedTake, equals: take.id)
                         .id(take.id.uuidString)
+                        .transition(cellTransition)
                 }
             }
+            // A take arriving, leaving, or filtered by favourites or search scales in or out while the rest reflow.
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: entries.map(\.id))
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: MobileGridRow.self) { MobileGridRow($0.frame(in: .global)) } action: { gridRow = $0 }
         }
@@ -474,8 +496,14 @@ struct MobileLibraryView: View {
                 recordingRow(recording, wide: wide, showsTime: recordingsShowingTime.contains(recording.id))
                     .overlay(alignment: .bottom) { Divider().overlay(StudioPalette.rule).allowsHitTesting(false) }
                     .id("recording-" + recording.id.uuidString)
+                    .transition(cellTransition)
             }
         }
+    }
+
+    /// How a grid cell or row comes and goes as the collection changes.
+    private var cellTransition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity)
     }
 
     /// Sleeves fill the row: larger in the wide layout, where the row is long. Across an unfolded iPhone Duo the
@@ -708,7 +736,7 @@ struct MobileLibraryView: View {
         let selected = wide ? (selectedTake ?? matchingTakes.first)?.id == run.id : hasCompactDetail
         if wide, !selected, !reduceMotion, !typeSize.isAccessibilitySize, scenePhase == .active,
            !source.isEmpty, !source.isInfinite, !source.isNull {
-            sleeveFlight = MobileSleeveFlight(take: run, origin: source, arrival: .easeInOut(duration: 0.28), fromGrid: true)
+            sleeveFlight = MobileSleeveFlight(take: run, origin: source, arrival: MobileStudioMotion.layout, fromGrid: true)
         } else {
             sleeveFlight = nil
         }
@@ -784,7 +812,7 @@ struct MobileLibraryView: View {
             takeID = requestedTake.uuidString
             compactDetail = Scope.takes.rawValue
         }
-        withAnimation(.easeOut(duration: 0.2)) { studio.acknowledgeResult(requestedTake) }
+        withAnimation(MobileStudioMotion.quick) { studio.acknowledgeResult(requestedTake) }
         self.requestedTake = nil
     }
 
@@ -933,6 +961,7 @@ private struct MobileLibraryTakeRow: View {
             RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? StudioPalette.ink.opacity(0.75) : .clear)
                 .allowsHitTesting(false)
         }
+        .animation(MobileStudioMotion.press, value: selected)
         .padding(.vertical, 3)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("take-row-\(run.id.uuidString)")
