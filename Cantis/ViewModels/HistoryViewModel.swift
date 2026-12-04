@@ -18,8 +18,9 @@ final class HistoryViewModel {
             } else {
                 tracks = try service.search(query: query)
             }
-            if let selectedTrack {
-                self.selectedTrack = tracks.first(where: { $0.id == selectedTrack.id })
+            // The player can keep a track open while the library shows other search results.
+            if let selectedTrack, selectedTrack.modelContext == nil || selectedTrack.isDeleted {
+                self.selectedTrack = nil
             }
         } catch {
             errorMessage = error.localizedDescription

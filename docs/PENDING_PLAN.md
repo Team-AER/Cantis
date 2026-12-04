@@ -24,7 +24,7 @@ The App Sandbox is enabled. Because all inference is now in-process via mlx-swif
 - ACEStepDiT (2B params) with `TurboSampler` (8-step CFG-distilled) and `CFGSampler` (60-step twin-pass)
 - DC-HiFi-GAN VAE for latent → 48 kHz audio
 - Qwen3 text encoder for conditioning
-- Optional 5 Hz audio-token LM (0.6B), gated behind a Settings toggle
+- Research-only 5 Hz audio-token LM (0.6B), available through `tools/convert_weights.py --include-lm`
 - AceStep audio tokenizer + repaint / cover / extract source loaders
 
 State machine: `notDownloaded → downloading → downloaded → loading → ready` (with `error(message)` recoverable from any state).
@@ -42,7 +42,7 @@ State machine: `notDownloaded → downloading → downloaded → loading → rea
 
 - `CantisApp` configures `MLX.Memory.cacheLimit`, builds the SwiftData `ModelContainer`, injects services via `@Environment`
 - `AppDelegate` promotes the SPM executable to a regular GUI app and forwards termination
-- `EngineStatusView` toolbar badge reflects `modelState`
+- Studio toolbar follows model setup and generation state
 - Generation, playback, audio export (WAV / AAC / ALAC), history, presets, log viewer
 
 ### Build and tests

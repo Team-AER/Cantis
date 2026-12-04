@@ -2,27 +2,41 @@ import SwiftData
 import SwiftUI
 
 struct RecentListView: View {
-    @Environment(HistoryViewModel.self) private var historyViewModel
+    var didChoose: () -> Void = {}
+    @Environment(HistoryViewModel.self) private var history
+    @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \GeneratedTrack.createdAt, order: .reverse) private var tracks: [GeneratedTrack]
 
     var body: some View {
-        if tracks.isEmpty {
-            Text("No history")
-                .foregroundStyle(.secondary)
-        } else {
-            ForEach(tracks.prefix(6)) { track in
-                Button {
-                    historyViewModel.selectedTrack = track
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title)
-                            .lineLimit(1)
-                        Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        Section("Recent tracks") {
+            if tracks.isEmpty {
+                Text("Your generated tracks appear here.").font(.callout).foregroundStyle(.secondary)
+            } else {
+                ForEach(tracks.prefix(6)) { track in
+                    let selected = history.selectedTrack?.id == track.id && sidebar.showPlayer && (sidebar.selectedSection?.offersPlayer ?? true)
+                    Button {
+                        if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
+                        didChoose()
+                        history.selectedTrack = track
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = true }
+                    } label: {
+                        HStack(spacing: 9) {
+                            RecordSleeve(name: track.title, tags: track.tags, lifted: selected)
+                                .frame(width: 22, height: 22)
+                            Text(track.title).lineLimit(1)
+                                .font(.callout)
+                                .foregroundStyle(selected ? .primary : .secondary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .help(track.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .accessibilityHint("Open in player.")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
             }
         }
     }

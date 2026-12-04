@@ -18,10 +18,12 @@ concurrency:
 
 jobs:
   swift-tests:
-    name: Swift tests (macOS)
-    # Package.swift requires Swift 6.2 and macOS 26 SDKs.
-    # Xcode 26 on the macOS 26 runner provides both.
-    runs-on: macos-26
+    name: Swift tests (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -36,12 +38,31 @@ jobs:
         run: swift build
 
       - name: Run CI-safe tests
-        # The MLX/Metal inference suites require local GPU/runtime support and
-        # are documented in-test as Xcode-run only. Keep CI on deterministic
-        # model/service/view-model coverage for now.
+        # Hosted runners do not supply the local MLX Metal shader runtime.
+        # Full-checkpoint suites opt in via environment and otherwise self-skip.
         run: >-
           swift test
-          --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests'
+          --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
+
+      - name: Build iPhone and iPad device and simulator paths
+        if: matrix.runner == 'xcode-27'
+        run: |
+          for platform in 'iOS' 'iOS Simulator'; do
+            xcodebuild -project Cantis.xcodeproj -scheme 'Cantis Mobile' -configuration Release \
+              -destination "generic/platform=$platform" CODE_SIGNING_ALLOWED=NO build
+          done
+
+      - name: Set up Python for the Core AI probe
+        if: matrix.runner == 'xcode-27'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Verify the Core AI adapter graph with synthetic inputs
+        if: matrix.runner == 'xcode-27'
+        run: |
+          python -m pip install coreai-core==1.0.0 numpy==2.5.5
+          python tools/coreai/adapter_probe/probe.py
 
   python-syntax:
     name: Python syntax check
@@ -56,4 +77,6 @@ jobs:
           python-version: '3.11'
 
       - name: Compile Python scripts
-        run: python -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
+        run: |
+          python -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
+          python -m compileall -q tools/coreai

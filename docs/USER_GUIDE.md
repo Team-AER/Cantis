@@ -4,17 +4,20 @@ Cantis is Team AER's native macOS music studio. The [product page](https://aer.a
 
 ## First launch
 
-Use an Apple Silicon Mac with macOS 26 or later. Download the app through the [Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12), or follow the [source-build instructions](DEVELOPMENT.md). Onboarding downloads the Turbo model from Hugging Face and loads it locally. Leave roughly 6.6 GB for the model files, with extra space for temporary downloads and your tracks.
+Use an Apple Silicon Mac with macOS 26 or later for playback and editing. Music generation requires macOS 27 or later with Core AI. Get [Cantis on the Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) or follow the [source-build instructions](DEVELOPMENT.md).
 
-After setup, existing models can generate offline. Adding or redownloading a model needs internet access. Cantis has no cloud generation account or generation server.
+On first launch, the welcome tour plays a two-minute piano sonata. Drag on the full-width waveform to hear a passage. When playback is paused, each move sounds a short preview. Space toggles continuous playback. Choose **Try a piano edit** to start a loop at the playhead. Drag the highlighted eight- or sixteen-second region, nudge it with the arrow keys, or use **Listen within loop** to scrub inside it. Choose **Full** to use the entire piece. **Open in editor** saves your choice in a piano mix. You can return to that mix or replay the tour from **Help → Welcome to Cantis…**.
+
+When you want to generate music, choose **Download** on either tour page. The download continues while you edit or after you close the tour. SFT is the starting model. A first installation needs about 6.32 GB of weights, including the shared audio and text files. If another built-in model is already installed, SFT adds about 4.79 GB. If prompted, choose **Install Core AI pack…** and select the matching pack folder. Allow space for the pack, temporary downloads and your tracks. Once setup finishes you can generate offline.
+
+The left rail opens Generate (⌘1), Audio to Audio (⌘2), Sound library (⌘3), History (⌘4), and Music editor (⌘5). Hover an icon for its name and shortcut. Quick access opens recent tracks and saved presets. Player (⌥⌘P) and Settings (⌘,) sit at the foot of the rail. Generate sits with the brief and source inputs. During generation that action changes to Cancel.
 
 ## Create a track
 
-1. Select **Text → Music**.
-2. Describe the arrangement and sound in the prompt, for example: “instrumental ambient piano, slow tempo, soft pads, intimate room.” Add genre, instrument, or mood tags.
-3. For vocals, enter lyrics and a language hint. Section labels such as verse and chorus help organize the text; they do not guarantee a particular output.
-4. Adjust duration and seed. Use Turbo's defaults to start; change sampling steps and schedule shift when exploring variations. CFG scale applies to SFT/Base, not CFG-distilled Turbo.
-5. Generate, listen, and inspect the waveform and spectrum. Save useful configurations as presets and favorite successful tracks in history.
+1. Open **Generate**. Easy opens with **Start with words** and an empty brief. Describe what you want to hear, or choose **Apply** under **Start with a preset** to fill the draft with a starting sound. You can edit the prompt, style, lyrics and length afterward.
+2. Pick a length. Add style tags or open **Add lyrics** for vocals.
+3. Choose **Generate** below the brief or press **⌘G**. The player opens when your track is ready.
+4. Choose **Advanced** to adjust variation, sampling steps, shift and seed. SFT and Base also expose CFG scale. Switching between Easy and Advanced keeps your draft and remembers your preferred interface for next time.
 
 Model results vary; compare settings with a fixed seed when exploring a control.
 
@@ -23,31 +26,60 @@ Model results vary; compare settings with a fixed seed when exploring a control.
 | Mode | Input | Purpose |
 | --- | --- | --- |
 | Text → Music | Prompt, optional lyrics/tags | Generate from text |
-| Cover | Source and reference audio | Condition a new track on existing audio |
+| Cover | Source audio, optional reference clip | Condition a new track on existing audio |
 | Repaint | Source audio and a selected time range | Regenerate a region using the repaint mask |
 | Extract | Reference audio | Generate using the extract conditioning path |
 
-Import or drag an audio file into the audio controls and supply the inputs required by the selected mode. Imported files are read on-device. These modes do not provide a documented multi-file stem-export workflow. **Text → Music (LM hints)** is reserved and currently unimplemented.
+Import or drag an audio file into the audio controls and supply the inputs required by the selected mode. Imported files are read on-device. **Text → Music (LM hints)** is reserved and currently unimplemented.
+
+## Edit and mix music
+
+Open **Music editor** (⌘5). Choose **Add audio…**, drop recordings onto the editor, or choose **Open With → Cantis** in Finder. Mono and stereo files each start as one track. Files with more than two channels open as one track per channel in file order. To work on a previous Cantis generation, choose **Add to mix** in its player or History context menu.
+
+- Choose **Generate a track…** to add a new recording to the mix. Choose **Reimagine…** on a selected track to use its trimmed audio as the source. The new take starts at the same timeline position as the original. Solo a take to compare them.
+- Drag a waveform to move it, or select it and choose **Trim & position…** to set the source boundaries and its start in the mix. To cut inside a recording, move the playhead to the cut and choose **Split at playhead** in the track actions menu. Edits can be undone. **Your mixes** reopens saved sessions.
+- Choose **Separate…** to split a stereo track into its original left and right channels, divide a recording into tonal and transient sounds, or estimate vocals, drums, bass and other instruments. Instrument separation uses a local HTDemucs Core AI model on macOS 27+. If the model is missing, the editor offers a one-time 168 MB download. Dense mixes can leave audible spill between estimated instruments.
+- Press **Play** and open **Mixer** to hear changes to track level, pan, mute, and solo. **Export stereo mix…** writes a 48 kHz, 24-bit WAV with the current mix settings. **Export individual tracks…** writes one 48 kHz floating-point WAV per lane with its original channel count. Every file starts at timeline zero, includes its trim and timeline position, and uses its level before the mixer controls.
 
 ## Models and memory
 
-Open Settings → Models to download, load, redownload, or delete models. Turbo is the default; SFT and Base add their own DiT weights and share Turbo's text, VAE, and LM files. Keep the Turbo bundle while using those variants.
+Choose a music model in Settings. Cantis remembers your choice.
+
+| Model | When to choose it | Default sampling |
+| --- | --- | --- |
+| **SFT** | Start here for a finished track. It spends more time on musical detail and following your description. | 60 steps with adjustable prompt guidance |
+| **Turbo** | Hear an idea quickly, try several arrangements, or generate with a trained personal sound. | 8 steps with guidance built in |
+| **Base** | Explore different interpretations of an open-ended prompt. Try it with the same brief and seed to compare its character with SFT. | 60 steps with adjustable prompt guidance |
+
+Advanced model settings let you manage local files. Each built-in model has its own weights. All three reuse one copy of the text encoder and audio codec on your Mac.
 
 The model settings also accept compatible custom Hugging Face repositories. Arbitrary PyTorch checkpoints are not directly loadable: the app expects the native MLX artifact layout described in [architecture](ARCHITECTURE.md). XL conversion exists as developer tooling but XL is not currently selectable in the standard model list.
 
-On Macs with 16 GB or less, low-memory mode is enabled by default. The optional 5 Hz LM adds memory use and does not make the unimplemented LM-hint mode available.
+On Macs with 16 GB or less, low-memory mode is enabled by default.
+
+## Train a personal sound
+
+1. Open **Sound library**, choose **Create a sound**, and give it a name. Choose **Add clips…** or drop audio files from Finder. Cantis keeps private copies on this Mac.
+2. Select a recording to describe what you hear. Choose **Train** and listen to the passage Cantis will learn. On longer recordings, move the slider to choose a different 12-second passage. **Compare** saves a recording and its description for a listening check. **Skip** keeps it for another session. One training recording is enough to start.
+3. Install the Turbo weights, then choose **Train sound**. The default is 40 updates. Advanced mode lets you set 1–1,000 updates. Cantis trains one sound at a time and shows the current update.
+4. To leave a run, choose **Pause training** and wait for the paused update count. **Resume training** continues from the saved update, including after reopening the app. If the training recordings, captions, or model changed, use **Start fresh run**. A previously trained sound remains available until its replacement finishes.
+5. Choose **Compare takes…** to render a ten-second passage twice with the same prompt and seed. In Easy, switch between **A · Original** and **B**, your sound, to hear both at the same position. Choose **Use in draft** after listening. An existing draft keeps its prompt, and an empty draft starts with the comparison description. Comparison and generation require a compatible Turbo Core AI pack and macOS 27 or later.
+
+The library keeps the imported recordings, prepared training examples, and trained adapter in Cantis Application Support on your Mac. **Show adapter in Finder** reveals the saved adapter file. To erase a sound and its private training files, open its actions menu and choose **Delete sound…**. Your original recordings and generated tracks stay available.
 
 ## History, playback, and export
 
 Browse or search history, favorite tracks, and reuse saved presets. The player displays a waveform and live FFT spectrum. Export to WAV, AAC, or ALAC; AAC and ALAC use `.m4a`. WAV export copies the generated WAV and preserves its source sample rate. MP3 and FLAC are not offered as supported export formats.
+
+You can switch screens while listening to a track or mix. Use the compact player at the top to pause or resume, or click its title to return to the full player at the same position. Audio exports and stem separation also continue while you browse. Click their progress indicator to return to the job.
 
 Prompts, presets, generated audio, and model files stay on your Mac. Terminal builds store model files and audio under `~/Library/Application Support/Cantis/`; sandboxed app builds use Application Support inside their macOS container. Settings → Models shows the actual model directory. Exported files go to the location you choose.
 
 ## Troubleshooting
 
 - **Download fails:** check the built-in Cantis log window, internet access, and free space, then retry. Completed files are skipped on subsequent attempts; a partially downloaded file may restart.
-- **Model files cannot be found:** check the directory shown in model settings. SFT/Base rely on shared files in the Turbo bundle.
-- **Generation runs out of memory:** enable low-memory mode, close other memory-heavy apps, disable the optional LM, and reduce track duration.
+- **Model files cannot be found:** check the directory shown in model settings. Use the model’s download action to restore missing shared files.
+- **Generation runs out of memory:** enable low-memory mode, close other memory-heavy apps, and reduce track duration.
 - **Need help:** use [support](../SUPPORT.md) and include macOS version, chip, memory, model, settings, and reproduction steps. Review logs and screenshots before sharing personal prompts or file paths.
 
 See [development](DEVELOPMENT.md) for build/toolchain errors and [privacy](../PRIVACY.md) for data-handling details.

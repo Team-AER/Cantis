@@ -16,6 +16,8 @@ final class GeneratedTrack {
     @Attribute(.unique) var generationID: String
     var audioFilePath: String?
     var format: String
+    var soundID: UUID?
+    var soundName: String?
     var isFavorite: Bool
     var createdAt: Date
 

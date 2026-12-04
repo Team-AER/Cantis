@@ -26,7 +26,9 @@ Cantis does not display advertising, does not use any third-party analytics SDK,
 Cantis stores the following on your computer only. This data never leaves your device.
 
 - **Generation history** (in SwiftData): the prompts, lyrics, tags, generation parameters (duration, variance, seed), and file paths for tracks you have generated.
+- **Music editor sessions** contain local copies of imported or generated audio, channel selections, timeline edits, mixer settings, and any separated parts. These are stored in the Cantis Application Support folder. Instrument separation runs on your Mac. When you choose to install its model, Cantis downloads model files from Hugging Face.
 - **Saved presets**: prompts, lyric templates, tags, and parameters you have saved for reuse.
+- **Personal sounds** include copies of the recordings you import into Sound library, their captions, prepared training examples, checkpoints and the trained sound. Training and comparison audio stay on your Mac.
 - **Exported audio**: WAV, AAC, or ALAC files written to locations you choose.
 - **App settings** (in `UserDefaults`): preferences such as low-memory mode and the active model.
 - **Model weights**: AI model files downloaded into `~/Library/Application Support/Cantis/Models/`.
@@ -39,7 +41,8 @@ Cantis uses the network for model downloads and the limited diagnostics describe
 
 The network destinations are:
 
-- `https://huggingface.co` — for model weights published at `Team-AER/ace-step-v1.5-mlx`, and (if you opt into them) `Team-AER/ace-step-v1.5-sft-mlx` and `Team-AER/ace-step-v1.5-base-mlx`.
+- `https://huggingface.co` — for model weights. Installing SFT downloads shared components from `Team-AER/ace-step-v1.5-mlx` and SFT weights from `Team-AER/ace-step-v1.5-sft-mlx`. Choosing Base uses `Team-AER/ace-step-v1.5-base-mlx` with the same shared components.
+- The optional instrument separator downloads its HTDemucs model from `arraypress/stems-demucs` on Hugging Face.
 - Any HuggingFace repository you choose to add via the "custom model" feature. If you add a custom model, Cantis fetches its weights from that HuggingFace repository.
 
 When the app downloads model files, HuggingFace receives the standard request metadata that any web request includes — your IP address, a User-Agent string, and the requested file path — under HuggingFace's own privacy policy: <https://huggingface.co/privacy>. We (the developer of Cantis) do not operate that endpoint, do not control or receive that metadata, and do not send any Cantis-specific information along with the request. Specifically, **no prompts, lyrics, generated audio, imported audio, generation history, settings, or device identifiers are transmitted as part of the model download.**

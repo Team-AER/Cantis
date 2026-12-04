@@ -1,177 +1,241 @@
-import AVFoundation
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum PlayerTime {
+    static func string(_ seconds: Double) -> String {
+        guard seconds.isFinite else { return "—" }
+        // Subtracting two trim positions can put a whole-second loop just below its boundary.
+        let nearest = seconds.rounded()
+        let elapsed = abs(seconds - nearest) < 1e-9 ? nearest : seconds.rounded(.down)
+        guard let time = Int(exactly: max(0, elapsed)) else { return "—" }
+        return String(format: "%lld:%02lld", time / 60, time % 60)
+    }
+}
+
 struct PlayerView: View {
     let track: GeneratedTrack
+    let addToMix: (GeneratedTrack) -> Void
 
     @Environment(PlayerViewModel.self) private var viewModel
     @Environment(SettingsViewModel.self) private var settings
-    @Environment(GenerationViewModel.self) private var generationViewModel
-
+    @Environment(GenerationViewModel.self) private var generation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var wideControls = false
-    @State private var scoreReveal: CGFloat = 1
-    @State private var motionEpoch = 0
-    @State private var exportError: String? = nil
+    @State private var display: SignalDisplay = .waveform
+
+    private enum SignalDisplay: String, CaseIterable {
+        case waveform = "Waveform"
+        case spectrum = "Spectrum"
+    }
+
+    private var isLoaded: Bool {
+        track.audioFilePath != nil && track.audioFilePath == viewModel.loadedPath && viewModel.duration > 0
+    }
+
+    private var isPlaying: Bool { isLoaded && viewModel.isPlaying }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Label("THE TAKE", systemImage: "record.circle")
-                    .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(.mint)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(track.title)
-                        .font(.title2.weight(.semibold))
-                        .accessibilityIdentifier("track-title")
-                    Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("Playback", systemImage: "waveform")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(StudioPalette.ink)
+                        Spacer()
+                        Text(track.format.uppercased())
+                            .font(.caption.monospaced().weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(alignment: .center, spacing: 16) {
+                        RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying)
+                            .frame(width: 55, height: 55)
+                            .padding(.trailing, 3)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(track.title)
+                                .font(.system(size: 27, weight: .medium, design: .serif).italic())
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("track-title")
+                            Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.top, 6)
                 }
 
-                if let error = viewModel.errorMessage ?? exportError {
+                if let error = viewModel.errorMessage {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
                         .font(.callout)
+                } else if track.audioFilePath == nil {
+                    Label("Audio file unavailable", systemImage: "waveform.slash")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
-
-                if generationViewModel.state.isBusy {
-                    ProgressView(value: generationViewModel.progress)
-                        .progressViewStyle(.linear)
+                if generation.state.isBusy {
+                    ProgressView(value: generation.progress) { Text(generation.progressMessage) }
+                        .progressViewStyle(.linear).font(.caption)
                         .accessibilityIdentifier("generation-progress")
                 }
 
-                HStack(spacing: 16) {
-                    Label("\(Int(track.duration)) sec", systemImage: "clock")
-                    Text(track.format.uppercased())
-                    if let seed = track.seed { Text("Seed \(seed)") }
-                }
-                .font(.caption.monospaced()).foregroundStyle(.white.opacity(0.65))
+                instrument
+                Button("Add to mix", systemImage: "slider.horizontal.3") { addToMix(track) }
+                    .buttonStyle(.bordered)
+                    .disabled(track.audioFilePath == nil)
+                    .accessibilityIdentifier("player-add-to-mix")
+                    .help("Open the music editor and add this recording to the current mix")
+                secondaryControls
 
-                WaveformView(
-                    progress: viewModel.progress,
-                    samples: viewModel.waveformSamples,
-                    onSeek: { fraction in viewModel.seek(to: fraction) }
-                )
-                .frame(height: 120)
-                .mask(alignment: .leading) {
-                    Rectangle().scaleEffect(x: scoreReveal, anchor: .leading).id(motionEpoch)
-                }
-                .onChange(of: viewModel.waveformSamples.isEmpty) { _, empty in
-                    guard !empty else { return }
-                    Task { @MainActor in
-                        scoreReveal = reduceMotion ? 1 : 0
-                        await Task.yield()
-                        withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.55)) {
-                            scoreReveal = 1
-                        }
-                    }
-                }
-                .onChange(of: reduceMotion) { _, reduced in
-                    if reduced {
-                        motionEpoch += 1
-                        scoreReveal = 1
-                    }
-                }
-
-                SpectrumAnalyzerView(
-                    magnitudes: reduceMotion ? [] : viewModel.spectrumBins,
-                    isPlaying: viewModel.isPlaying && !reduceMotion
-                )
-                .frame(height: 90)
-
-                playbackControls(horizontal: wideControls)
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: wideControls)
+                Divider()
 
                 if !track.prompt.isEmpty {
-                    Divider().overlay(.white.opacity(0.15))
-                    Text(track.prompt).font(.callout).foregroundStyle(.white.opacity(0.7))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Original brief").font(.callout.weight(.semibold))
+                        Text(track.prompt)
+                            .font(.callout).lineSpacing(3).foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+                if let seed = track.seed {
+                    Text("Seed \(String(seed))")
+                        .font(.caption.monospaced()).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(24)
-        }
-        .onGeometryChange(for: Bool.self) { geometry in
-            geometry.size.width >= 560
-        } action: { wide in
-            wideControls = wide
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(.white)
-        .background(ArrangementStageView.background)
-        .preferredColorScheme(.dark)
-        .tint(.mint)
+        .background(StudioPalette.panel)
+        .environment(\.colorScheme, .dark)
+        .tint(StudioPalette.cobalt)
         .task(id: track.id) {
-            try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled else { return }
-            viewModel.load(path: track.audioFilePath)
+            viewModel.load(track: track)
         }
     }
 
-    @ViewBuilder
-    private func playbackControls(horizontal: Bool) -> some View {
-        let layout =
-            horizontal
-            ? AnyLayout(HStackLayout(spacing: 12))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-        layout {
-            Button {
-                viewModel.playPause()
-            } label: {
-                Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-                    .frame(width: 16, height: 16)
+    private var instrument: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Picker("Signal display", selection: $display) {
+                ForEach(SignalDisplay.allCases, id: \.self) { display in
+                    Text(display.rawValue).tag(display)
+                }
             }
-            .keyboardShortcut(.space, modifiers: [])
-            .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
-            .accessibilityIdentifier("play-pause-button")
-            .help(viewModel.isPlaying ? "Pause" : "Play")
-            .disabled(viewModel.errorMessage != nil)
+            .labelsHidden().pickerStyle(.segmented)
+            .controlSize(.small)
 
-            Button {
-                exportAudio()
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .frame(width: 16, height: 16)
+            ZStack {
+                if display == .waveform {
+                    WaveformView(duration: isLoaded ? viewModel.duration : 0,
+                                 progress: isLoaded ? viewModel.progress : 0,
+                                 samples: isLoaded ? viewModel.waveformSamples : [],
+                                 onSeek: viewModel.seek(to:))
+                        .id(track.id)
+                        .transition(.opacity)
+                } else {
+                    PlaybackSpectrum(isLoaded: isLoaded)
+                        .transition(.opacity)
+                }
             }
-            .disabled(track.audioFilePath == nil)
-            .accessibilityLabel("Export")
-            .help(
-                "Export as \(settings.defaultExportFormat.rawValue.uppercased()) (set the format in Settings)"
-            )
+            .frame(height: 106)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: display)
 
-            @Bindable var vm = viewModel
-            Toggle("Loop", isOn: $vm.isLooping)
-                .toggleStyle(.switch)
-                .frame(width: 110)
+            if display == .spectrum {
+                Slider(value: Binding(get: { isLoaded ? viewModel.progress : 0 },
+                                      set: { viewModel.seek(to: $0) }), in: 0...1)
+                    .controlSize(.small).disabled(!isLoaded)
+                    .accessibilityLabel("Playback position")
+                    .accessibilityValue("\(PlayerTime.string(isLoaded ? viewModel.currentTime : 0)) of \(PlayerTime.string(track.duration))")
+            }
 
-            HStack(spacing: 6) {
-                Image(systemName: volumeIconName)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Slider(value: $vm.volume, in: 0...1)
-                    .frame(width: 100)
+            HStack(spacing: 10) {
+                Button(action: viewModel.playPause) {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .font(.system(size: 17, weight: .bold))
+                        .frame(width: 43, height: 43)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(TransportButtonStyle())
+                .keyboardShortcut(.space, modifiers: [])
+                .accessibilityLabel(isPlaying ? "Pause" : "Play")
+                .accessibilityIdentifier("play-pause-button")
+                .help(isPlaying ? "Pause" : "Play")
+                .disabled(!isLoaded)
+
+                Text(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                    .font(.system(size: 23, weight: .medium)).monospacedDigit()
+                    .accessibilityLabel("Elapsed time")
+                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                Spacer(minLength: 0)
+                Text("/ " + PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityLabel("Total time")
+                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+            }
+        }
+        .padding(14)
+        .background(StudioPalette.backdrop, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.rule) }
+    }
+
+    private var secondaryControls: some View {
+        @Bindable var player = viewModel
+        return VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Toggle(isOn: $player.isLooping) {
+                    Label("Loop", systemImage: "repeat")
+                }
+                .toggleStyle(.button)
+                .help("Repeat this track")
+                Spacer()
+                Button(action: exportAudio) {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                }
+                .disabled(track.audioFilePath == nil || viewModel.exportingTrack != nil)
+                .help("Export as \(settings.defaultExportFormat.rawValue.uppercased()) (set the format in Settings)")
+            }
+            if let exporting = viewModel.exportingTrack {
+                let label = "Exporting " + (exporting.id == track.id ? "audio…" : "“" + exporting.title + "”…")
+                if let progress = viewModel.exportProgress {
+                    ProgressView(value: progress) { Text(label).lineLimit(1) }.progressViewStyle(.linear)
+                } else {
+                    ProgressView(label).controlSize(.small)
+                }
+            } else if let export = viewModel.lastExport {
+                switch export.result {
+                case .success(let url):
+                    HStack {
+                        Label("Exported " + url.lastPathComponent, systemImage: "checkmark.circle")
+                            .lineLimit(1)
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                            .buttonStyle(.link)
+                    }.font(.caption)
+                case .failure(let error):
+                    Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.red)
+                }
+            }
+            HStack(spacing: 12) {
+                Image(systemName: volumeIconName).frame(width: 19)
+                    .accessibilityHidden(true)
+                Slider(value: $player.volume, in: 0...1)
                     .accessibilityLabel("Volume")
                     .accessibilityIdentifier("volume-slider")
+                Text("\(Int((player.volume * 100).rounded()))%")
+                    .monospacedDigit().frame(minWidth: 34, alignment: .trailing)
+                    .accessibilityHidden(true)
             }
-
-            Spacer()
-
-            Text(timecode)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private func exportAudio() {
-        guard let path = track.audioFilePath,
-            let sourceURL = FileUtilities.resolveAudioPath(path)
-        else { return }
-
         let format = settings.defaultExportFormat
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(track.title).\(format.fileExtension)"
+        panel.nameFieldStringValue = MixSessionStore.exportName(track.title) + "." + format.fileExtension
         panel.canCreateDirectories = true
         if let utType = UTType(filenameExtension: format.fileExtension) {
             panel.allowedContentTypes = [utType]
@@ -181,19 +245,7 @@ struct PlayerView: View {
 
         guard panel.runModal() == .OK, let destinationURL = panel.url else { return }
 
-        let service = AudioExportService()
-        Task.detached(priority: .userInitiated) {
-            do {
-                _ = try await service.export(
-                    sourceURL: sourceURL,
-                    destinationURL: destinationURL,
-                    format: format
-                )
-                await MainActor.run { self.exportError = nil }
-            } catch {
-                await MainActor.run { self.exportError = "Export failed: \(error.localizedDescription)" }
-            }
-        }
+        viewModel.export(track, to: destinationURL, format: format)
     }
 
     private var volumeIconName: String {
@@ -205,13 +257,35 @@ struct PlayerView: View {
         }
     }
 
-    private var timecode: String {
-        let current = Int(viewModel.currentTime)
-        let total = Int(viewModel.duration)
-        return "\(format(seconds: current)) / \(format(seconds: total))"
-    }
+}
 
-    private func format(seconds: Int) -> String {
-        String(format: "%02d:%02d", max(0, seconds / 60), max(0, seconds % 60))
+private struct TransportButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .background(StudioPalette.cobalt, in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(0.24)) }
+            .opacity(enabled ? 1 : 0.45)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.93 : 1)
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.24), value: configuration.isPressed)
+    }
+}
+
+private struct PlaybackSpectrum: View {
+    let isLoaded: Bool
+
+    @Environment(PlayerViewModel.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sampledBands: [Float] = []
+
+    var body: some View {
+        SpectrumAnalyzerView(magnitudes: isLoaded && player.isPlaying ? (reduceMotion ? sampledBands : player.spectrumBins) : [])
+            .onChange(of: reduceMotion ? Int(player.currentTime) : 0, initial: true) { _, _ in
+                if reduceMotion { sampledBands = player.spectrumBins }
+            }
     }
 }

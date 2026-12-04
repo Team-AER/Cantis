@@ -1,5 +1,4 @@
 import AppKit
-import MLX
 import SwiftData
 import SwiftUI
 
@@ -16,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.regular)
         applyApplicationIcon()
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        if !CantisApp.isLayoutAudit { NSApplication.shared.activate(ignoringOtherApps: true) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -46,11 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct CantisApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
-    @State private var sidebarViewModel = SidebarViewModel()
+    @State private var sidebarViewModel: SidebarViewModel
     @State private var generationViewModel: GenerationViewModel
     @State private var historyViewModel = HistoryViewModel()
-    @State private var playerViewModel = PlayerViewModel()
-    @State private var settingsViewModel = SettingsViewModel()
+    @State private var playerViewModel: PlayerViewModel
+    @State private var editor: MusicEditorViewModel
+    @State private var settingsViewModel: SettingsViewModel
+    @State private var soundTraining: SoundTrainingService
+    private let soundLibrary: SoundLibraryStore
     @State private var engine: NativeInferenceEngine
 
     private let modelContainer: ModelContainer?
@@ -58,22 +60,30 @@ struct CantisApp: App {
 
     init() {
         ErrorMonitoring.start()
-        // Cap the MLX freed-buffer pool. By default MLX retains every buffer it has
-        // allocated for reuse, which makes resident memory grow to the high-water mark
-        // of the union of every phase (weight load + DiT activations + VAE decode) and
-        // never shrink. Halve it under low-memory mode.
-        // First launch on a ≤ 16 GiB Mac falls back to the machine class so we
-        // don't have to depend on `SettingsViewModel`'s init order to have
-        // already persisted its first-launch default.
-        let storedLowMemory = UserDefaults.standard.object(forKey: "settings.lowMemoryMode") as? Bool
-        let lowMemory = storedLowMemory ?? AppConstants.isLowMemoryMachine
-        if !Self.isLayoutAudit {
-            MLX.Memory.cacheLimit = (lowMemory ? 512 : 1024) * 1024 * 1024
+        let settings = SettingsViewModel()
+        let engine = NativeInferenceEngine(settings: settings)
+        let mixRoot = Self.isLayoutAudit
+            ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Mix-Audit-\(UUID())")
+            : nil
+        let editor = MusicEditorViewModel(store: MixSessionStore(root: mixRoot))
+        let player = PlayerViewModel()
+        let sidebar = SidebarViewModel()
+        editor.willPlay = { [weak player] in player?.yieldPlayback() }
+        player.willPlay = { [weak editor] in editor?.yieldPlayback() }
+        sidebar.hasLibraryActivity = { [weak player] in
+            player?.hasActivePlayback == true || player?.exportingTrack != nil
         }
-
-        let engine = NativeInferenceEngine()
+        _editor = State(initialValue: editor)
+        _playerViewModel = State(initialValue: player)
+        _sidebarViewModel = State(initialValue: sidebar)
+        _soundTraining = State(initialValue: SoundTrainingService(engine: engine))
+        soundLibrary = Self.isLayoutAudit
+            ? SoundLibraryStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Audit-\(UUID())"))
+            : SoundLibraryStore()
         _engine = State(initialValue: engine)
-        _generationViewModel = State(initialValue: GenerationViewModel(engine: engine))
+        let draft = GenerationViewModel(engine: engine)
+        _settingsViewModel = State(initialValue: settings)
+        _generationViewModel = State(initialValue: draft)
 
         do {
             modelContainer = try ModelContainer(
@@ -103,17 +113,21 @@ struct CantisApp: App {
     var body: some Scene {
         WindowGroup {
             if let modelContainer {
-                ContentView()
+                ContentView(soundLibrary: soundLibrary)
                     .frame(minWidth: AppConstants.minimumWindowWidth, minHeight: AppConstants.minimumWindowHeight)
                     .environment(sidebarViewModel)
                     .environment(generationViewModel)
                     .environment(historyViewModel)
                     .environment(playerViewModel)
+                    .environment(editor)
                     .environment(settingsViewModel)
                     .environment(engine)
+                    .environment(soundTraining)
                     .modelContainer(modelContainer)
                     .onAppear {
                         appDelegate.onTerminate = {
+                            soundTraining.cancel()
+                            editor.stopPlayback()
                             playerViewModel.playerService.shutdown()
                             engine.shutdown()
                         }
@@ -123,6 +137,8 @@ struct CantisApp: App {
                     .frame(minWidth: AppConstants.minimumWindowWidth, minHeight: AppConstants.minimumWindowHeight)
             }
         }
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .windowBackgroundDragBehavior(.enabled)
         .defaultSize(width: 1280, height: 840)
         .commands {
             CommandGroup(replacing: .appInfo) {
@@ -134,6 +150,10 @@ struct CantisApp: App {
                 }
             }
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .help) {
+                Button("Welcome to Cantis…") { engine.isOnboarding = true }
+                    .disabled(engine.isOnboarding)
+            }
         }
     }
 }

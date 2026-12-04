@@ -49,12 +49,14 @@ enum AudioExportFormat: String, CaseIterable, Identifiable, Codable {
 
 enum AudioExportError: Error, LocalizedError {
     case invalidSource
+    case wouldReplaceSource
     case unsupported
     case transcodingFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidSource: return "Source audio file not found."
+        case .wouldReplaceSource: return "Choose a destination different from the source recording."
         case .unsupported: return "Export format is not supported on this system."
         case .transcodingFailed(let reason): return "Transcoding failed: \(reason)"
         }
@@ -82,40 +84,34 @@ final class AudioExportService: Sendable {
     }
 
     /// Exports to a caller-chosen URL. Pass `sampleRate <= 0` to keep the source rate.
-    func export(sourceURL: URL, destinationURL: URL, format: AudioExportFormat, sampleRate: Double = 0) async throws -> URL {
-        guard FileManager.default.fileExists(atPath: sourceURL.path) else {
-            throw AudioExportError.invalidSource
+    @concurrent func export(sourceURL: URL, destinationURL: URL, format: AudioExportFormat, sampleRate: Double = 0,
+                            progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: sourceURL.path) else { throw AudioExportError.invalidSource }
+        guard format.isAvailable else { throw AudioExportError.unsupported }
+        let scoped = destinationURL.startAccessingSecurityScopedResource()
+        defer { if scoped { destinationURL.stopAccessingSecurityScopedResource() } }
+        guard sourceURL.resolvingSymlinksInPath().standardizedFileURL != destinationURL.resolvingSymlinksInPath().standardizedFileURL else {
+            if format == .wav { return sourceURL }
+            throw AudioExportError.wouldReplaceSource
         }
 
-        switch format {
-        case .wav:
-            try copyFile(from: sourceURL, to: destinationURL)
-            return destinationURL
-        case .flac, .alac:
-            return try await transcode(
-                source: sourceURL,
-                destination: destinationURL,
-                format: format,
-                sampleRate: sampleRate,
-                bitDepth: 16
-            )
-        case .aac:
-            return try await transcode(
-                source: sourceURL,
-                destination: destinationURL,
-                format: format,
-                sampleRate: sampleRate,
-                bitRate: 256_000
-            )
-        case .mp3:
-            return try await transcode(
-                source: sourceURL,
-                destination: destinationURL,
-                format: format,
-                sampleRate: sampleRate,
-                bitRate: 320_000
-            )
+        let staging = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                      appropriateFor: destinationURL, create: true)
+        defer { try? manager.removeItem(at: staging) }
+        let output = staging.appending(path: "Export." + format.fileExtension)
+        if format == .wav {
+            try manager.copyItem(at: sourceURL, to: output)
+        } else {
+            try await transcode(source: sourceURL, destination: output, format: format,
+                                sampleRate: sampleRate, progress: progress)
         }
+        if manager.fileExists(atPath: destinationURL.path) {
+            _ = try manager.replaceItemAt(destinationURL, withItemAt: output)
+        } else {
+            try manager.moveItem(at: output, to: destinationURL)
+        }
+        return destinationURL
     }
 
     private func transcode(
@@ -123,12 +119,12 @@ final class AudioExportService: Sendable {
         destination: URL,
         format: AudioExportFormat,
         sampleRate: Double,
-        bitDepth: UInt32 = 16,
-        bitRate: Int? = nil
-    ) async throws -> URL {
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws {
         let sourceFile = try AVAudioFile(forReading: source)
         let sourceFormat = sourceFile.processingFormat
 
+        let duration = Double(sourceFile.length) / sourceFormat.sampleRate
         let channelCount = sourceFormat.channelCount
         let outputSampleRate = sampleRate > 0 ? sampleRate : sourceFormat.sampleRate
 
@@ -139,28 +135,14 @@ final class AudioExportService: Sendable {
         ]
 
         switch format {
-        case .wav:
-            outputSettings[AVLinearPCMBitDepthKey] = bitDepth
-            outputSettings[AVLinearPCMIsFloatKey] = false
-            outputSettings[AVLinearPCMIsBigEndianKey] = false
-            outputSettings[AVLinearPCMIsNonInterleaved] = false
-        case .flac:
-            break
         case .alac:
-            outputSettings[AVEncoderBitDepthHintKey] = bitDepth
+            outputSettings[AVEncoderBitDepthHintKey] = 16
         case .aac:
-            if let bitRate {
-                outputSettings[AVEncoderBitRateKey] = bitRate
-            }
+            outputSettings[AVEncoderBitRateKey] = 256_000
             outputSettings[AVEncoderAudioQualityKey] = AVAudioQuality.max.rawValue
-        case .mp3:
-            if let bitRate {
-                outputSettings[AVEncoderBitRateKey] = bitRate
-            }
-            outputSettings[AVEncoderAudioQualityKey] = AVAudioQuality.max.rawValue
+        default:
+            throw AudioExportError.unsupported
         }
-
-        removeExistingFile(at: destination)
 
         let asset = AVURLAsset(url: source)
         guard let assetReader = try? AVAssetReader(asset: asset) else {
@@ -194,7 +176,9 @@ final class AudioExportService: Sendable {
         let writerInput = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings)
         assetWriter.add(writerInput)
 
-        assetReader.startReading()
+        guard assetReader.startReading() else {
+            throw AudioExportError.transcodingFailed(assetReader.error?.localizedDescription ?? "Cannot read the source")
+        }
         guard assetWriter.startWriting() else {
             throw AudioExportError.transcodingFailed(
                 assetWriter.error?.localizedDescription ?? "Cannot start writing")
@@ -207,19 +191,47 @@ final class AudioExportService: Sendable {
         nonisolated(unsafe) let ro = readerOutput
         nonisolated(unsafe) let aw = assetWriter
 
-        return try await withCheckedThrowingContinuation { continuation in
+        nonisolated(unsafe) let ar = assetReader
+        nonisolated(unsafe) var lastPercent = -1
+        nonisolated(unsafe) var finishedFeeding = false
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             wi.requestMediaDataWhenReady(on: DispatchQueue(label: "app.aer.cantis.export")) {
+                guard !finishedFeeding else { return }
                 while wi.isReadyForMoreMediaData {
                     if let sampleBuffer = ro.copyNextSampleBuffer() {
-                        wi.append(sampleBuffer)
+                        guard wi.append(sampleBuffer) else {
+                            finishedFeeding = true
+                            ar.cancelReading()
+                            aw.cancelWriting()
+                            continuation.resume(throwing: AudioExportError.transcodingFailed(
+                                aw.error?.localizedDescription ?? "Could not encode audio"))
+                            return
+                        }
+                        if let progress, duration > 0 {
+                            let fraction = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds / duration
+                            if fraction.isFinite {
+                                let percent = Int(min(0.99, max(0, fraction)) * 100)
+                                if percent > lastPercent {
+                                    lastPercent = percent
+                                    progress(Double(percent) / 100)
+                                }
+                            }
+                        }
                     } else {
+                        finishedFeeding = true
+                        guard ar.status == .completed else {
+                            aw.cancelWriting()
+                            continuation.resume(throwing: AudioExportError.transcodingFailed(
+                                ar.error?.localizedDescription ?? "Could not finish reading audio"))
+                            return
+                        }
                         wi.markAsFinished()
                         aw.finishWriting {
                             if aw.status == .completed {
-                                continuation.resume(returning: destination)
+                                continuation.resume()
                             } else {
-                                let msg = aw.error?.localizedDescription ?? "Unknown writer error"
-                                continuation.resume(throwing: AudioExportError.transcodingFailed(msg))
+                                continuation.resume(throwing: AudioExportError.transcodingFailed(
+                                    aw.error?.localizedDescription ?? "Could not finish writing audio"))
                             }
                         }
                         return
@@ -242,17 +254,6 @@ final class AudioExportService: Sendable {
             throw AudioExportError.unsupported
         case .aac: return .m4a
         case .alac: return .m4a
-        }
-    }
-
-    private func copyFile(from source: URL, to destination: URL) throws {
-        removeExistingFile(at: destination)
-        try FileManager.default.copyItem(at: source, to: destination)
-    }
-
-    private func removeExistingFile(at url: URL) {
-        if FileManager.default.fileExists(atPath: url.path) {
-            try? FileManager.default.removeItem(at: url)
         }
     }
 

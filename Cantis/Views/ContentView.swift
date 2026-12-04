@@ -3,55 +3,92 @@ import SwiftData
 import SwiftUI
 
 struct ContentView: View {
+    let soundLibrary: SoundLibraryStore
     @Environment(SidebarViewModel.self) private var sidebarViewModel
+    @Environment(MusicEditorViewModel.self) private var editor
+    @Environment(PlayerViewModel.self) private var player
+    @Environment(SettingsViewModel.self) private var settings
     @Environment(HistoryViewModel.self) private var historyViewModel
     @Environment(GenerationViewModel.self) private var generationViewModel
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("studio.pianoWelcomeSeen") private var pianoWelcomeSeen = false
     @State private var didBootstrap = false
     @State private var showLowRAMWarning = false
 
     @State private var playerPanelWidth: CGFloat? = nil
     @State private var dragStartWidth: CGFloat = 0
-    @State private var completionDismissTask: Task<Void, Never>?
+    @State private var showModelSetup = false
     private let minPanelWidth: CGFloat = 280
+    private let playerDividerWidth: CGFloat = 12
 
     private static let lowRAMWarningDismissedKey = "warning.lowRAMDismissed"
 
-    private var isGenerateSection: Bool {
-        (sidebarViewModel.selectedSection ?? .generate) == .generate
-    }
-
-    private var primaryActionDisabled: Bool {
-        if generationViewModel.state.isBusy { return false }
-        return !engine.modelState.isReady || engine.isGenerating
-    }
-
-    private var primaryActionIcon: String {
-        generationViewModel.state.isBusy ? "stop.fill" : "sparkles"
-    }
-
-    private var primaryActionLabel: String {
-        generationViewModel.state.isBusy ? "Cancel" : "Generate"
-    }
-
-    private var primaryActionTint: Color {
-        generationViewModel.state.isBusy ? .red : .accentColor
-    }
+    @State private var mixDraft: MixGenerationDraft?
+    @State private var editorImportError: String?
 
     var body: some View {
-        ZStack {
-            mainContent
-
-            if engine.isOnboarding {
-                Color.black.opacity(0.3)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-
-                SetupView()
-                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        @Bindable var engine = engine
+        mainContent
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            engine.isOnboarding = false
+            sidebarViewModel.selectedSection = .musicEditor
+            editor.addAudio(url)
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $engine.isOnboarding, onDismiss: {
+            pianoWelcomeSeen = true
+            presentLowMemoryWarningIfNeeded()
+        }) {
+            SetupView()
+        }
+        .sheet(item: $mixDraft) { request in
+            MixGenerationSheet(request: request, editor: editor) { track, instrument in
+                historyViewModel.refresh(context: modelContext)
+                if request.isRedraw, let source = request.source,
+                   let path = track.audioFilePath, let url = FileUtilities.resolveAudioPath(path) {
+                    editor.addRedraw(url, sourceID: source.id, in: request.mixID, instrument: instrument)
+                } else {
+                    addToMix(track, at: request.source?.offset ?? 0)
+                }
+                mixDraft = nil
             }
+        }
+        .alert("Couldn’t add this track", isPresented: Binding(
+            get: { editorImportError != nil },
+            set: { if !$0 { editorImportError = nil } }
+        )) {
+            Button("OK") { editorImportError = nil }
+        } message: { Text(editorImportError ?? "") }
+        .sheet(isPresented: $showModelSetup) {
+            ModelDownloadSheet(variant: settings.ditVariant, customModel: engine.activeCustomModel)
+        }
+        .task(id: generationViewModel.state) {
+            guard generationViewModel.state == .completed else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { generationViewModel.state = .idle }
+        }
+        .onChange(of: settings.ditVariant) { _, _ in
+            generationViewModel.applySamplingDefaults(from: settings)
+        }
+        .onChange(of: generationViewModel.lastTrack?.id) { _, id in
+            guard id != nil else { return }
+            historyViewModel.refresh(context: modelContext)
+            let section = sidebarViewModel.selectedSection
+            if (section == .generate || section == .audioToAudio),
+               !player.hasActivePlayback, !editor.hasPlaybackSession, player.exportingTrack == nil {
+                historyViewModel.selectedTrack = generationViewModel.lastTrack
+            }
+        }
+        .onChange(of: historyViewModel.selectedTrack?.id) { _, id in
+            guard id != nil else {
+                if let loaded = player.loadedTrack, loaded.isDeleted || loaded.modelContext == nil { player.stop() }
+                return
+            }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebarViewModel.showPlayer = true }
         }
         .task {
             guard !didBootstrap else { return }
@@ -65,11 +102,10 @@ struct ContentView: View {
             historyViewModel.refresh(context: modelContext)
 
             await engine.checkStatus()
-
-            if AppConstants.isUnderspecMachine,
-                !UserDefaults.standard.bool(forKey: Self.lowRAMWarningDismissedKey)
-            {
-                showLowRAMWarning = true
+            if !pianoWelcomeSeen, sidebarViewModel.selectedSection != .musicEditor {
+                engine.isOnboarding = true
+            } else if !engine.isOnboarding {
+                presentLowMemoryWarningIfNeeded()
             }
         }
         .alert("Low memory device", isPresented: $showLowRAMWarning) {
@@ -83,19 +119,37 @@ struct ContentView: View {
         }
     }
 
+    private func presentLowMemoryWarningIfNeeded() {
+        guard !CantisApp.isLayoutAudit, AppConstants.isUnderspecMachine,
+              !UserDefaults.standard.bool(forKey: Self.lowRAMWarningDismissedKey) else { return }
+        showLowRAMWarning = true
+    }
+
     @ViewBuilder
     private var playerPanel: some View {
-        if let selectedTrack = historyViewModel.selectedTrack ?? generationViewModel.lastTrack {
-            PlayerView(track: selectedTrack)
+        if let selectedTrack = historyViewModel.selectedTrack {
+            PlayerView(track: selectedTrack) { addToMix($0) }
         } else {
             ArrangementStageView()
         }
     }
 
+    private func addToMix(_ track: GeneratedTrack, at offset: Double = 0) {
+        guard let path = track.audioFilePath, let url = FileUtilities.resolveAudioPath(path) else {
+            editorImportError = "The audio file for this history item is missing."
+            return
+        }
+        sidebarViewModel.selectedSection = .musicEditor
+        editor.addAudio(url, name: track.title, offset: offset)
+    }
+
     private func resolvedPlayerWidth(totalWidth: CGFloat) -> CGFloat {
         let target = playerPanelWidth ?? (totalWidth * 0.42)
-        let maxWidth = max(minPanelWidth, totalWidth - minPanelWidth)
-        return max(minPanelWidth, min(maxWidth, target))
+        return min(maximumPlayerWidth(totalWidth), max(minPanelWidth, target))
+    }
+
+    private func maximumPlayerWidth(_ totalWidth: CGFloat) -> CGFloat {
+        max(minPanelWidth, totalWidth - 420 - playerDividerWidth)
     }
 
     private func resizeDivider(totalWidth: CGFloat) -> some View {
@@ -104,7 +158,7 @@ struct ContentView: View {
                 .fill(Color(nsColor: .separatorColor))
                 .frame(width: 1)
             Color.clear
-                .frame(width: 8)
+                .frame(width: playerDividerWidth)
                 .contentShape(Rectangle())
                 .onHover { inside in
                     if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
@@ -112,149 +166,92 @@ struct ContentView: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
+                            if playerPanelWidth == nil || value.translation.width == 0 {
+                                dragStartWidth = resolvedPlayerWidth(totalWidth: totalWidth)
+                            }
                             let proposed = dragStartWidth - value.translation.width
-                            let maxWidth = max(minPanelWidth, totalWidth - minPanelWidth)
+                            let maxWidth = maximumPlayerWidth(totalWidth)
                             playerPanelWidth = max(minPanelWidth, min(maxWidth, proposed))
                         }
                         .onEnded { _ in dragStartWidth = playerPanelWidth ?? 0 }
                 )
         }
-        .frame(width: 8)
+        .frame(width: playerDividerWidth)
+        .focusable()
+        .onKeyPress(.leftArrow) { resizePlayer(by: 20, totalWidth: totalWidth) }
+        .onKeyPress(.rightArrow) { resizePlayer(by: -20, totalWidth: totalWidth) }
+        .accessibilityRepresentation {
+            Slider(value: Binding(get: { resolvedPlayerWidth(totalWidth: totalWidth) }, set: { playerPanelWidth = $0 }),
+                   in: minPanelWidth...max(minPanelWidth + 1, maximumPlayerWidth(totalWidth)), step: 20)
+                .accessibilityLabel("Player width")
+                .accessibilityValue("\(Int(resolvedPlayerWidth(totalWidth: totalWidth))) points")
+        }
+        .help("Resize player · Use the left and right arrow keys")
+    }
+
+    private func resizePlayer(by amount: CGFloat, totalWidth: CGFloat) -> KeyPress.Result {
+        let width = resolvedPlayerWidth(totalWidth: totalWidth) + amount
+        playerPanelWidth = min(maximumPlayerWidth(totalWidth), max(minPanelWidth, width))
+        return .handled
     }
 
     private var mainContent: some View {
-        NavigationSplitView {
-            SidebarView()
-        } detail: {
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    Group {
-                        switch sidebarViewModel.selectedSection ?? .generate {
-                        case .generate:
-                            GenerationView()
-                        case .history:
-                            HistoryBrowserView()
-                        case .audioToAudio:
-                            AudioImportView()
-                        case .settings:
-                            SettingsView()
-                        }
-                    }
-                    .navigationTitle(sidebarViewModel.selectedSection?.title ?? "Cantis")
-                    .frame(maxWidth: .infinity)
-
-                    if sidebarViewModel.selectedSection != .settings {
-                        resizeDivider(totalWidth: proxy.size.width)
-                        playerPanel
-                            .frame(width: resolvedPlayerWidth(totalWidth: proxy.size.width))
-                    }
-                }
-                .onAppear {
-                    if playerPanelWidth == nil {
-                        let half = proxy.size.width * 0.42
-                        playerPanelWidth = half
-                        dragStartWidth = half
-                    }
-                }
-            }
+        WorkspaceActivityHost(openModelSetup: { showModelSetup = true }) {
+            workspace
         }
-        .toolbar {
-            if isGenerateSection {
-                ToolbarItem(placement: .automatic) {
-                    Button {
-                        if generationViewModel.state.isBusy {
-                            generationViewModel.cancel()
-                        } else {
-                            generationViewModel.generate(in: modelContext)
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: primaryActionIcon)
-                                .contentTransition(.symbolEffect(.replace.downUp))
-                                .symbolEffect(
-                                    .pulse,
-                                    options: .repeat(.continuous),
-                                    isActive: generationViewModel.state.isBusy && !reduceMotion
-                                )
-                            Text(primaryActionLabel)
-                        }
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(primaryActionTint)
-                    .keyboardShortcut("g", modifiers: [.command])
-                    .disabled(primaryActionDisabled)
-                    .animation(
-                        reduceMotion ? nil : .smooth(duration: 0.3), value: generationViewModel.state.isBusy
-                    )
-                    .accessibilityIdentifier("generate-cancel-button")
+        .background(StudioPalette.backdrop)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .overlay(alignment: .top) {
+            Rectangle().fill(.ultraThinMaterial)
+                .mask {
+                    LinearGradient(stops: [
+                        .init(color: .black.opacity(0.76), location: 0),
+                        .init(color: .black.opacity(0.36), location: 0.44),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
                 }
-
-                ToolbarSpacer(.fixed)
-
-                ToolbarItem(placement: .automatic) {
-                    generationStatusView
-                }
-            }
-
-            ToolbarSpacer(.fixed)
-
-            ToolbarItem(placement: .automatic) {
-                EngineStatusView()
+                .frame(height: 72)
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .navigationTitle(sidebarViewModel.selectedSection?.title ?? "Cantis")
+        .onChange(of: generationViewModel.mode, initial: true) { _, mode in
+            if sidebarViewModel.selectedSection == .audioToAudio || sidebarViewModel.selectedSection == .generate {
+                sidebarViewModel.selectedSection = mode.requiresSourceAudio || mode.requiresReferAudio ? .audioToAudio : .generate
             }
         }
     }
 
-    @ViewBuilder
-    private var generationStatusView: some View {
-        switch generationViewModel.state {
-        case .preparing, .generating:
-            if !generationViewModel.progressMessage.isEmpty {
-                Text(generationViewModel.progressMessage)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 14)
-                    .accessibilityIdentifier("generation-progress-counter")
-            }
-        case .completed:
-            Label("Done", systemImage: "checkmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.green)
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal, 14)
-                .accessibilityIdentifier("generation-status")
-                .onAppear {
-                    completionDismissTask?.cancel()
-                    completionDismissTask = Task {
-                        try? await Task.sleep(for: .seconds(3))
-                        if !Task.isCancelled {
-                            generationViewModel.state = .idle
+    private var workspace: some View {
+        GeometryReader { proxy in
+            HStack(spacing: 0) {
+                Group {
+                    switch sidebarViewModel.selectedSection ?? .generate {
+                    case .generate, .audioToAudio:
+                        GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
+                    case .history:
+                        HistoryBrowserView { addToMix($0) }
+                    case .musicEditor:
+                        MusicEditorView(model: editor) { source, redraw in
+                            mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
+                                                          engine: engine, settings: settings)
                         }
+                    case .soundLibrary:
+                        SoundLibraryView(store: soundLibrary)
+                    case .settings:
+                        SettingsView()
                     }
                 }
-                .onDisappear { completionDismissTask?.cancel() }
-        case .failed(let message):
-            HStack(spacing: 4) {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(message)
-                    .accessibilityIdentifier("generation-status")
-                Button {
-                    generationViewModel.state = .idle
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+
+                if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {
+                    resizeDivider(totalWidth: proxy.size.width)
+                    playerPanel
+                        .frame(width: resolvedPlayerWidth(totalWidth: proxy.size.width))
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss error")
             }
-            .padding(.horizontal, 14)
-        case .idle:
-            EmptyView()
         }
     }
 }

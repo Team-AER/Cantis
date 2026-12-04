@@ -1,168 +1,98 @@
 import SwiftUI
 
 struct GenerationView: View {
+    let action: StudioAction
+    let showSetup: () -> Void
+
     @Environment(GenerationViewModel.self) private var viewModel
     @Environment(SettingsViewModel.self) private var settings
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tagText = ""
-    @State private var didSeedDefaults = false
-    @State private var downloadSheetVariant: DiTVariant? = nil
-
-    private var engineReady: Bool {
-        engine.modelState.isReady
-    }
+    @State private var lyricsExpanded = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                arrangementHeading
-                if !engineReady && !engine.isOnboarding && !engine.isGenerating {
-                    modelBanner
-                }
+            fields
+        }
+        .background(StudioPalette.backdrop)
+        .onAppear { lyricsExpanded = !viewModel.lyrics.isEmpty }
+        .onChange(of: viewModel.lyrics.isEmpty) { _, empty in
+            if !empty { lyricsExpanded = true }
+        }
+    }
 
-                GroupBox("Musical brief") {
-                    TextEditor(text: Bindable(viewModel).prompt)
-                        .font(.body)
-                        .frame(minHeight: 120)
-                        .accessibilityLabel("Music prompt")
-                        .accessibilityIdentifier("prompt-editor")
+    private var fields: some View {
+        @Bindable var draft = viewModel
+        return VStack(alignment: .leading, spacing: 24) {
+            StudioIntroduction()
+            Divider()
+            if let sound = engine.draftSound {
+                HStack(spacing: 12) {
+                    RecordSleeve(name: sound.name, tags: []).frame(width: 42, height: 42)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Personal sound").font(.caption).foregroundStyle(.secondary)
+                        Text(sound.name).font(.headline).lineLimit(2)
+                    }
+                    Spacer()
+                    Button("Remove from draft") { try? engine.selectSound(nil) }
+                        .buttonStyle(.borderless).font(.callout)
+                        .disabled(!engine.canBeginModelOperation)
                 }
-
-                TagEditorView(tags: viewModel.tags, draftTag: $tagText) { tag in
-                    viewModel.addTag(tag)
-                } onRemoveTag: { tag in
-                    viewModel.removeTag(tag)
-                }
-
-                LyricEditorView(lyrics: Bindable(viewModel).lyrics)
+                .padding(12)
+                .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
+                .accessibilityElement(children: .contain)
+            }
+            CompositionBrief(action: action, showSetup: showSetup)
+            generationFeedback
+            TagEditorView(tags: viewModel.tags, draftTag: $tagText, onAddTag: viewModel.addTag, onRemoveTag: viewModel.removeTag)
+            DisclosureGroup(isExpanded: $lyricsExpanded) {
+                LyricEditorView(lyrics: $draft.lyrics).padding(.top, 6)
+            } label: {
+                Label(viewModel.lyrics.isEmpty ? "Add lyrics" : "Your lyrics", systemImage: "text.alignleft")
+            }
+            if settings.advancedStudio {
                 ParameterControlsView()
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            } else {
+                PresetListView(presentation: .shelf)
+                    .transition(.opacity)
             }
-            .padding(20)
         }
-        .onAppear {
-            // Seed mode/numSteps/shift/cfg from saved settings the first time
-            // the panel appears in this session. Per-request edits stay local
-            // to the GenerationViewModel and don't write back to settings.
-            guard !didSeedDefaults else { return }
-            viewModel.applyDefaults(from: settings)
-            didSeedDefaults = true
-        }
-        .sheet(item: $downloadSheetVariant) { variant in
-            ModelDownloadSheet(variant: variant)
-                .environment(engine)
-        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: settings.advancedStudio)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: viewModel.mode)
+        .padding(.vertical, 24)
+        .studioPageWidth()
     }
-
-    private var arrangementHeading: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("ARRANGEMENT CONSOLE")
-                .font(.caption2.weight(.semibold)).tracking(2)
-                .foregroundStyle(.secondary)
-            Text("Shape a sound.")
-                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-            HStack(spacing: 12) {
-                Label(viewModel.mode.displayName, systemImage: "pianokeys")
-                Text("\(Int(viewModel.duration)) sec").monospacedDigit()
-                Spacer(minLength: 0)
-            }
-            .font(.caption).foregroundStyle(.secondary)
-        }
-        .padding(.bottom, 4)
-    }
-
-    // MARK: - Model status banner
 
     @ViewBuilder
-    private var modelBanner: some View {
-        switch engine.modelState {
-        case .notDownloaded:
-            notDownloadedBanner
-
-        case .downloaded:
-            EmptyView()
-
-        case .downloading(let progress):
-            HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Downloading model weights…")
-                        .font(.callout.bold())
-                    ProgressView(value: progress)
-                        .progressViewStyle(.linear)
-                        .frame(maxWidth: 240)
+    private var generationFeedback: some View {
+        if case .error(let message) = engine.modelState {
+            Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.secondary).textSelection(.enabled)
+        } else {
+            switch viewModel.state {
+            case .preparing, .generating:
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(viewModel.progressMessage).font(.callout.monospacedDigit())
+                    if viewModel.state == .generating { ProgressView(value: viewModel.progress) }
+                    else { ProgressView() }
                 }
-                Spacer()
-                Text("\(Int(progress * 100))%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-
-        case .loading:
-            HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
-                Text("Loading model into memory…")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(14)
-            .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-
-        case .error(let message):
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Model failed to load")
-                        .font(.callout.bold())
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                .progressViewStyle(.linear)
+                .accessibilityIdentifier("generation-progress-counter")
+            case .completed:
+                Label("Track saved", systemImage: "checkmark.circle").font(.callout)
+            case .failed(let message):
+                HStack {
+                    Label(message, systemImage: "exclamationmark.circle")
+                    Spacer()
+                    Button("Dismiss") { viewModel.state = .idle }.buttonStyle(.borderless)
+                }.font(.callout)
+            case .idle:
+                if engine.modelState.isReady, let hint = viewModel.missingInput {
+                    Label(hint, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button("Retry") {
-                    Task { await engine.loadModels() }
-                }
-                .controlSize(.small)
             }
-            .padding(14)
-            .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-
-        case .ready:
-            EmptyView()
         }
-    }
-
-    private var notDownloadedBanner: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "arrow.down.circle.fill")
-                .font(.title2)
-                .foregroundStyle(.tint)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("No model downloaded")
-                    .font(.callout.bold())
-                Text("Download \(settings.ditVariant.displayName) to start generating.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Button("Download") {
-                downloadSheetVariant = settings.ditVariant
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-        }
-        .padding(14)
-        .background(.tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(.tint.opacity(0.2), lineWidth: 1)
-        )
     }
 }

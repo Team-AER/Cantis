@@ -30,6 +30,22 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(defaults.seed)
     }
 
+    func testNewRequestsUseTheirCheckpointQualityAndLegacyRequestsKeepTheirSampling() throws {
+        XCTAssertEqual(GenerationParameters.default.numSteps, 60)
+        XCTAssertEqual(GenerationParameters.default.cfgScale, 15)
+        let turbo = GenerationParameters(prompt: "Piano", lyrics: "", tags: [], duration: 10, variance: 0.5,
+                                         seed: 9, variant: .turbo)
+        XCTAssertEqual(turbo.numSteps, 8)
+        XCTAssertEqual(turbo.cfgScale, 1)
+        let explicit = GenerationParameters(prompt: "Piano", lyrics: "", tags: [], duration: 10, variance: 0.5,
+                                             seed: 9, variant: .sft, numSteps: 32, cfgScale: 7)
+        XCTAssertEqual(try JSONDecoder().decode(GenerationParameters.self, from: JSONEncoder().encode(explicit)), explicit)
+        let legacy = Data(#"{"prompt":"Piano","lyrics":"","tags":[],"duration":10,"variance":0.5}"#.utf8)
+        let decoded = try JSONDecoder().decode(GenerationParameters.self, from: legacy)
+        XCTAssertEqual(decoded.numSteps, 8)
+        XCTAssertEqual(decoded.cfgScale, 1)
+    }
+
     func testGenerationParametersNilSeedEncoding() throws {
         let params = GenerationParameters(prompt: "test", lyrics: "", tags: [], duration: 10, variance: 0.5, seed: nil)
         let data = try JSONEncoder().encode(params)

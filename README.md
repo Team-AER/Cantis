@@ -1,26 +1,29 @@
 <p align="center">
-  <img src="Cantis/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" width="112" alt="Cantis app icon: a glowing musical C" />
+  <img src="Cantis/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" width="112" alt="Cantis app icon, a blue sleeve with a cream sound wave and a vinyl record" />
 </p>
 
 # Cantis
 
-**An on-device music studio for Apple Silicon Macs, maintained by Team AER.** Cantis turns text prompts, lyrics, tags, and reference audio into music using ACE-Step v1.5. Its SwiftUI interface and native Swift inference engine run in one process, accelerated by MLX and Metal.
+**An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags, and reference audio into music using ACE-Step v1.5. Apple Core AI renders tracks on macOS 27 or later. MLX trains personal sounds locally on the built-in Turbo model.
+
+The iPhone and iPad app renders 15- and 30-second clips on iOS and iPadOS 27. SFT uses the full 60-step schedule and guidance 15. Each render shows peak memory and elapsed time. An optional Turbo checkpoint is also supported. Open the **Cantis Mobile** scheme in Xcode for device testing. [Mobile setup](tools/coreai/README.md#iphone-and-ipad)
 
 [Product overview](https://aer.app/cantis/) · [Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) · [User guide](docs/USER_GUIDE.md) · [Development](docs/DEVELOPMENT.md) · [Issues](https://github.com/Team-AER/Cantis/issues)
 
-Model weights download from Hugging Face during setup or when you add models. Once those files are present, generation runs locally: prompts, lyrics, and source audio do not need a cloud generation service. See the [privacy policy](PRIVACY.md) for network and local-data details.
+Model weights download from Hugging Face during setup or when you add models. Install the matching Core AI pack for your model to render prompts, lyrics and audio on your Mac. See the [privacy policy](PRIVACY.md) for network and local-data details.
 
 ## Studio features
 
 - **Prompt, tags, and lyrics:** describe a style, choose genre/instrument/mood tags, and write structured lyrics with a language hint.
-- **Four generation modes:** text-to-music, cover, repaint, and extract. Cover uses source and reference audio; repaint uses source audio and a time-range mask; extract uses reference audio.
-- **Creative controls:** duration, seed, sampling steps, schedule shift, and CFG scale on SFT/Base models. Turbo defaults to eight steps; SFT and Base default to 60.
+- **Four generation modes:** text-to-music, cover, repaint, and extract. Cover uses source audio and an optional reference clip; repaint uses source audio and a time-range mask; extract uses reference audio.
+- **Creative controls:** duration, seed, sampling steps, schedule shift, and CFG scale on SFT/Base models. Cantis starts with SFT at 60 steps for detailed tracks. Choose Turbo for quick eight-step sketches or Base for more variation.
+- **Music editor.** Layer generated tracks and imported recordings on a timeline. Trim, cut, split channels, separate sounds, and mix with live volume, pan, mute, and solo. Export a stereo mix or time-aligned tracks.
 - **Listen and inspect:** playback, waveform visualization, and a live FFT spectrum analyzer.
 - **Keep your work:** searchable history, favorites, saved presets, and a reusable tag library.
 - **Export audio:** WAV, AAC, and ALAC (`.m4a` for the latter two). MP3 and FLAC are excluded from the supported-format picker.
 - **Manage models:** in-app downloads for Turbo, SFT, and Base; compatible custom Hugging Face model repositories; low-memory settings and a built-in log viewer.
 
-The landing page introduces this same studio workflow. This repository is the reference for implemented modes, supported formats, and current build requirements. LM-hint generation (`text2musicLM`) is not implemented; XL variants are conversion tooling targets and are not offered in the standard model picker. Extract mode is not a promise of a separate multi-stem export workflow. Generation speed depends on hardware, model, duration, and settings.
+The landing page introduces this same studio workflow. This repository is the reference for implemented modes, supported formats, and current build requirements. LM-hint generation (`text2musicLM`) is not implemented; XL variants are conversion tooling targets and are not offered in the standard model picker. Generation speed depends on hardware, model, duration, and settings.
 
 ## How it works
 
@@ -32,7 +35,8 @@ flowchart LR
     HF[Hugging Face model weights] --> Download[ModelDownloader]
     Download --> Files[Local model files]
     Files --> Engine
-    Engine --> Text[Qwen3 conditioning]
+    Pack[Installed Core AI pack] --> Engine
+    Engine --> Text[Core AI text and audio conditioning]
     Text --> DiT[ACE-Step DiT sampler]
     DiT --> VAE[Audio VAE]
     VAE --> Track[Local generated audio]
@@ -42,17 +46,17 @@ flowchart LR
     Track --> History
 ```
 
-The engine, player, and persistence live in the same macOS app. Python is optional developer tooling for weight conversion, never a runtime backend. See [architecture](docs/ARCHITECTURE.md) for model storage, state transitions, and concurrency.
+The engine, player, and persistence live in the same macOS app. Developers use Python offline to convert checkpoints and build Core AI packs. See [architecture](docs/ARCHITECTURE.md) for model storage, state transitions, and concurrency.
 
 ## Requirements
 
 | Requirement | Current source build |
 | --- | --- |
-| Operating system | macOS 26 or later |
+| Operating system | macOS 26+ for the library and MLX training. Music generation and comparison require macOS 27+ and a matching Core AI pack. |
 | Hardware | Apple Silicon (M1 or later) |
 | Memory | 16 GB unified memory recommended; smaller Macs may swap or run out of memory |
-| Storage | About 6.6 GB for Turbo model files, plus download headroom and generated audio; SFT/Base add about 4.8 GB each |
-| Toolchain | Xcode 26 with Swift 6.2 and the macOS 26 SDK |
+| Storage | The default SFT installation uses about 6.32 GB of weights, including the shared text and audio components. Each additional built-in model adds about 4.79 GB. Allow additional space for the Core AI pack, temporary downloads and audio. |
+| Toolchain | Xcode 27 with the macOS 27 SDK for a generation-capable build. The library and training also build with Xcode 26 and Swift 6.2. |
 | Network | Initial model download and any later model additions/redownloads |
 
 Storage figures are approximate manifest estimates, not guaranteed download sizes. Sandboxed app storage lives in its macOS container; terminal builds use the user Application Support directory.
@@ -67,9 +71,10 @@ swift run Cantis
 
 Alternatively, open `Package.swift` in Xcode and run the `Cantis` executable target. `Cantis.xcodeproj` is also included for app-bundle, signing, and distribution work.
 
-1. Complete onboarding and download the Turbo model.
-2. Choose Text → Music, enter a prompt and tags, and optionally add lyrics.
-3. Generate, listen in the player, and export or favorite the result.
+1. In the welcome tour, choose **Try a piano edit** to loop part of the sonata, then **Open in editor** to keep working on it. Choose **Download** on either tour page to install the music model in the background. You can also start the download later from the studio brief.
+2. If the build needs a Core AI pack, choose **Install Core AI pack…** and select the matching folder. To produce one from local checkpoints, follow the [pack guide](tools/coreai/README.md).
+3. In Easy, choose Start with words, enter a prompt and optionally add tags or lyrics. Advanced reveals sampling controls.
+4. Generate, listen in the player, and export or favorite the result.
 
 For audio modes, model switching, local storage, and troubleshooting, see the [user guide](docs/USER_GUIDE.md). Offline conversion instructions are in the [development guide](docs/DEVELOPMENT.md).
 
@@ -77,11 +82,12 @@ For audio modes, model switching, local storage, and troubleshooting, see the [u
 
 ```bash
 swift build
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests'
+swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
 python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
+python3 -m compileall -q tools/coreai
 ```
 
-The commands match CI. Full `swift test` includes MLX integration suites requiring a local Metal runtime and, for real-weight tests, model files; run those from Xcode when changing inference.
+CI builds and runs weight-free Swift tests on macOS 26 and 27. The 27 lane also evaluates a synthetic Core AI adapter graph. Run the MLX integration suites on Apple silicon with Metal, and opt into real-weight render and training tests as described in the [development guide](docs/DEVELOPMENT.md).
 
 ## Repository and documentation
 
@@ -90,8 +96,9 @@ The commands match CI. Full `swift test` includes MLX integration suites requiri
 | `Cantis/Views/`, `ViewModels/`, `Components/` | SwiftUI studio and state |
 | `Cantis/Inference/` | Native ACE-Step, text encoder, audio VAE, and LM components |
 | `Cantis/Services/`, `Models/`, `Utilities/` | Audio, downloads, persistence, configuration |
-| `CantisTests/` | Unit and MLX integration tests |
+| `CantisTests/` | Unit, Core AI generation and MLX training tests |
 | `tools/convert_weights.py` | Offline weight converter |
+| `tools/coreai/` | Offline pack builder, component exporters and parity checks |
 | `Package.swift`, `Cantis.xcodeproj/` | Package build and bundled-app project |
 
 - [User guide](docs/USER_GUIDE.md)

@@ -2,7 +2,7 @@ import Foundation
 
 /// A user-added ACE-Step-compatible model. Inherits architecture/config from a
 /// built-in `baseVariant` (turbo / sft / base) — the source repo or folder must
-/// follow the ACE-Step MLX file layout (dit/, lm/, vae/, text/).
+/// follow the ACE-Step MLX file layout (dit/, vae/, text/).
 struct CustomModel: Identifiable, Codable, Hashable, Sendable {
     enum Source: Codable, Hashable, Sendable {
         case huggingFace(repoID: String)

@@ -9,7 +9,20 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     case xlSft   = "xl-sft"
     case xlBase  = "xl-base"
 
+    static let defaultGenerationVariant: Self = .sft
+
     var id: String { rawValue }
+
+    var shortName: String {
+        switch self {
+        case .turbo: "Turbo"
+        case .sft: "SFT"
+        case .base: "Base"
+        case .xlTurbo: "XL Turbo"
+        case .xlSft: "XL SFT"
+        case .xlBase: "XL Base"
+        }
+    }
 
     var displayName: String {
         switch self {
@@ -45,18 +58,6 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Whether CFG scale is meaningful for this variant.
     var respectsCFG: Bool { !usesCFGDistillation }
 
-    /// AceStepConfig preset for this variant.
-    var modelConfig: AceStepConfig {
-        switch self {
-        case .turbo:   return .turbo
-        case .sft:     return .sft
-        case .base:    return .base
-        case .xlTurbo: return .xlTurbo
-        case .xlSft:   return .xlSft
-        case .xlBase:  return .xlBase
-        }
-    }
-
     /// Hard upper bound enforced by the sampler for this variant.
     var maxNumSteps: Int {
         usesCFGDistillation ? 20 : 100
@@ -88,6 +89,6 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Non-turbo variants symlink lm/, vae/, text/ from the turbo directory.
+    /// Non-turbo variants symlink vae/ and text/ from the turbo directory.
     var requiresTurboBase: Bool { self != .turbo }
 }

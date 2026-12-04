@@ -13,8 +13,13 @@ final class PresetService {
         let existing = try context.fetchCount(FetchDescriptor<Preset>())
         guard existing == 0 else { return }
 
-        let url = Bundle.main.url(forResource: "starter_presets", withExtension: "json", subdirectory: "Presets")
-            ?? Bundle.main.url(forResource: "starter_presets", withExtension: "json")
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle.main
+        #endif
+        let url = bundle.url(forResource: "starter_presets", withExtension: "json", subdirectory: "Presets")
+            ?? bundle.url(forResource: "starter_presets", withExtension: "json")
         guard let url else { return }
 
         let data = try Data(contentsOf: url)

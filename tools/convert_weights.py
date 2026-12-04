@@ -852,7 +852,7 @@ def inspect_file(path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def validate_output(output_dir: Path) -> bool:
+def validate_output(output_dir: Path, *, include_lm: bool = False) -> bool:
     dit_path = output_dir / "dit" / "dit_weights.safetensors"
     silence_path = output_dir / "dit" / "silence_latent.safetensors"
     lm_path = output_dir / "lm" / "lm_weights.safetensors"
@@ -863,7 +863,7 @@ def validate_output(output_dir: Path) -> bool:
     for label, path, expected_min in [
         ("DiT", dit_path, 100),
         ("Silence latent", silence_path, 1),
-        ("LM", lm_path, 50),
+        *([("LM", lm_path, 50)] if include_lm else []),
         ("VAE", vae_path, 50),
         ("Text encoder", text_path, 100),
     ]:
@@ -923,7 +923,7 @@ def validate_output(output_dir: Path) -> bool:
             ok = False
 
     # Check for critical LM keys
-    if lm_path.exists():
+    if include_lm and lm_path.exists():
         keys = set(_load_safetensors_numpy(lm_path).keys())
         critical_lm = [
             "embedTokens.weight",
@@ -1024,22 +1024,22 @@ def default_output_dir(variant: str) -> Path:
 
 
 def _symlink_shared_components(out_dir: Path, turbo_dir: Path) -> None:
-    """Symlink VAE, LM, and text directories from the turbo output dir.
+    """Symlink VAE and text directories from the turbo output dir.
 
-    All variants share the same VAE, 5 Hz LM, and Qwen3 text encoder.
+    All variants share the same VAE and Qwen3 text encoder.
     Relative symlinks keep the directory relocatable.
     silence_latent is NOT symlinked here — each variant converts its own from
     the upstream repo's silence_latent.pt.
     """
-    for subdir in ("vae", "lm", "text"):
+    for subdir in ("vae", "text"):
         src = turbo_dir / subdir
         dst = out_dir / subdir
-        if dst.is_symlink() or dst.exists():
-            if dst.is_symlink():
-                dst.unlink()
-            else:
-                shutil.rmtree(dst)
+        if dst.exists():
+            print(f"  Using existing {subdir}/ at {dst}")
+            continue
         if src.exists():
+            if dst.is_symlink():
+                dst.unlink()  # Repair a dangling shared-component link.
             rel = os.path.relpath(src, out_dir)
             os.symlink(rel, dst)
             print(f"  Symlinked {subdir}/ → {rel}")
@@ -1058,7 +1058,7 @@ def main() -> int:
         choices=list(_VARIANT_CONFIG.keys()),
         default="turbo",
         help="Which DiT checkpoint to convert (default: turbo). All non-turbo variants "
-        "symlink shared components (VAE/LM/text/silence_latent) from the turbo "
+        "symlink shared components (VAE/text) from the turbo "
         "output directory, so convert turbo first.",
     )
     parser.add_argument(
@@ -1090,11 +1090,13 @@ def main() -> int:
     parser.add_argument(
         "--skip-dit", action="store_true", help="Skip DiT download + conversion"
     )
-    parser.add_argument(
-        "--skip-lm",
-        action="store_true",
-        help="Skip LM download + conversion (ignored for non-turbo variants — shared via symlink)",
+    lm_options = parser.add_mutually_exclusive_group()
+    lm_options.add_argument(
+        "--include-lm", action="store_true",
+        help="Also convert the research-only 5 Hz language model for Turbo",
     )
+    lm_options.add_argument("--skip-lm", dest="include_lm", action="store_false", help=argparse.SUPPRESS)
+    parser.set_defaults(include_lm=False)
     parser.add_argument(
         "--skip-vae",
         action="store_true",
@@ -1125,7 +1127,7 @@ def main() -> int:
     # ── Validate-only mode ────────────────────────────────────────────────────
     if args.validate_only:
         print(f"\nValidating {out_dir} …")
-        ok = validate_output(out_dir)
+        ok = validate_output(out_dir, include_lm=args.include_lm and args.variant == "turbo")
         return 0 if ok else 1
 
     # ── Inspect-only mode ─────────────────────────────────────────────────────
@@ -1217,7 +1219,7 @@ def main() -> int:
 
     if is_turbo:
         # ── LM conversion ─────────────────────────────────────────────────────
-        if not args.skip_lm:
+        if args.include_lm:
             lm_cache = cache_dir / "lm"
             lm_src = lm_cache / "model.safetensors"
 
@@ -1289,20 +1291,20 @@ def main() -> int:
                 ok = False
 
     else:
-        # Non-turbo: symlink VAE / LM / text from the turbo output dir.
-        print(f"\n[Shared] Symlinking VAE / LM / text from turbo dir …")
+        # Non-turbo: symlink VAE / text from the turbo output dir.
+        print(f"\n[Shared] Symlinking VAE / text from turbo dir …")
         _symlink_shared_components(out_dir, turbo_dir)
 
     # ── Validate output ───────────────────────────────────────────────────────
     if ok:
         print(f"\n[Validate] Checking converted output …")
-        ok = validate_output(out_dir)
+        ok = validate_output(out_dir, include_lm=args.include_lm and args.variant == "turbo")
 
     if ok:
         print(f"\n✓ All done → {out_dir}")
         if not is_turbo:
             print(f"  Shared components are symlinked from {turbo_dir}")
-        print(f"  Launch Cantis and select the '{variant}' DiT variant in Settings.")
+        print(f"  In Cantis Settings, select {variant} and install its matching Core AI pack to generate music.")
         return 0
     else:
         print(f"\n✗ Conversion had errors. See above.", file=sys.stderr)
