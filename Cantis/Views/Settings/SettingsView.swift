@@ -87,10 +87,9 @@ struct SettingsView: View {
                 row("Default guidance") {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 10) {
-                            Slider(value: Bindable(viewModel).defaultCfgScale, in: 1.0...20.0)
+                            StudioSlider("Default guidance", value: Bindable(viewModel).defaultCfgScale, in: 1.0...20.0,
+                                         valueText: String(format: "%.1f", viewModel.defaultCfgScale))
                                 .frame(width: 160)
-                                .accessibilityLabel("Default guidance")
-                                .accessibilityValue(String(format: "%.1f", viewModel.defaultCfgScale))
                             Text(String(format: "%.1f", viewModel.defaultCfgScale))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)

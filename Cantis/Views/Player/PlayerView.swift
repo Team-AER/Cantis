@@ -143,11 +143,11 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: display)
 
             if display == .spectrum {
-                Slider(value: Binding(get: { isLoaded ? viewModel.progress : 0 },
-                                      set: { viewModel.seek(to: $0) }), in: 0...1)
-                    .controlSize(.small).disabled(!isLoaded)
-                    .accessibilityLabel("Playback position")
-                    .accessibilityValue("\(PlayerTime.string(isLoaded ? viewModel.currentTime : 0)) of \(PlayerTime.string(track.duration))")
+                StudioSlider("Playback position",
+                             value: Binding(get: { isLoaded ? viewModel.progress : 0 }, set: { viewModel.seek(to: $0) }),
+                             in: 0...1, style: .time,
+                             valueText: "\(PlayerTime.string(isLoaded ? viewModel.currentTime : 0)) of \(PlayerTime.string(track.duration))")
+                    .disabled(!isLoaded)
             }
 
             HStack(spacing: 10) {
@@ -221,9 +221,9 @@ struct PlayerView: View {
             HStack(spacing: 12) {
                 Image(systemName: volumeIconName).frame(width: 19)
                     .accessibilityHidden(true)
-                Slider(value: $player.volume, in: 0...1)
-                    .accessibilityLabel("Volume")
-                    .accessibilityIdentifier("volume-slider")
+                StudioSlider("Volume", value: Binding(get: { Double(player.volume) }, set: { player.volume = Float($0) }),
+                             in: 0...1, valueText: "\(Int((player.volume * 100).rounded())) percent",
+                             identifier: "volume-slider")
                 Text("\(Int((player.volume * 100).rounded()))%")
                     .monospacedDigit().frame(minWidth: 34, alignment: .trailing)
                     .accessibilityHidden(true)

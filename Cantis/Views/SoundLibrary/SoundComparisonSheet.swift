@@ -69,10 +69,12 @@ struct SoundComparisonSheet: View {
                         if !transport.playing { willAudition() }
                         transport.togglePlayback()
                     }.keyboardShortcut(.space, modifiers: [])
-                    Slider(value: Binding(get: { transport.position }, set: { transport.seek(to: $0) }), in: 0...max(0.01, transport.duration))
-                        .accessibilityLabel("Comparison position")
-                    Text("\(Duration.seconds(transport.position).formatted(.time(pattern: .minuteSecond))) / \(Duration.seconds(transport.duration).formatted(.time(pattern: .minuteSecond)))")
+                    StudioSlider("Comparison position", value: Binding(get: { transport.position }, set: { transport.seek(to: $0) }),
+                                 in: 0...max(0.01, transport.duration), style: .time,
+                                 valueText: PlayerTime.string(transport.position) + " of " + PlayerTime.string(transport.duration))
+                    Text(PlayerTime.string(transport.position) + " / " + PlayerTime.string(transport.duration))
                         .font(.caption.monospacedDigit())
+                        .accessibilityHidden(true)
                 }
                 Divider()
                 HStack {

@@ -74,9 +74,9 @@ struct SoundEditSheet: View {
                             Text(clip.passageLabel(start: excerptStart)).font(.callout.monospacedDigit())
                         }
                         if clip.latestExcerptStart > 0 {
-                            Slider(value: $excerptStart, in: 0...clip.latestExcerptStart, step: min(1, clip.latestExcerptStart))
-                                .accessibilityLabel("Training passage start")
-                                .accessibilityValue(clip.passageLabel(start: excerptStart))
+                            StudioSlider("Training passage start", value: $excerptStart, in: 0...clip.latestExcerptStart,
+                                         step: min(1, clip.latestExcerptStart), style: .time,
+                                         valueText: clip.passageLabel(start: excerptStart))
                                 .onChange(of: excerptStart) { stopPreview() }
                         }
                         Button(player == nil ? "Listen to passage" : "Stop listening", systemImage: player == nil ? "play.fill" : "stop.fill") {

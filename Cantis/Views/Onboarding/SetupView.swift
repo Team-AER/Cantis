@@ -113,13 +113,13 @@ struct SetupView: View {
             Spacer()
             if let range = piano.loopRange, editing {
                 Text("Listen within loop").font(.caption).foregroundStyle(.secondary)
-                Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, piano.currentTime)) },
-                                      set: { claimAudio(); piano.audition(at: $0) }),
-                       in: range) { Text("Position within loop") }
-                    .labelsHidden().controlSize(.small).frame(width: 108).tint(StudioPalette.ink)
+                StudioSlider("Position within loop",
+                             value: Binding(get: { min(range.upperBound, max(range.lowerBound, piano.currentTime)) },
+                                            set: { claimAudio(); piano.audition(at: $0) }),
+                             in: range, style: .time, valueText: PlayerTime.string(piano.currentTime),
+                             identifier: "welcome-loop-position")
+                    .frame(width: 108)
                     .help("Scrub within the selected loop")
-                    .accessibilityValue(PlayerTime.string(piano.currentTime))
-                    .accessibilityIdentifier("welcome-loop-position")
             }
             Text(PlayerTime.string(piano.currentTime) + " / " + PlayerTime.string(piano.duration))
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
