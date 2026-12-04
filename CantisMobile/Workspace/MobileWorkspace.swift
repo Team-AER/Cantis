@@ -25,19 +25,21 @@ enum MobileSidebarChoice: String {
     /// Below this width Mix needs the room, so the automatic sidebar folds to icons there.
     static let mixCollapseWidth: CGFloat = 1100
 
-    func isCollapsed(in section: MobileSection, width: CGFloat) -> Bool {
+    /// `folded` is true while a half-open hinge creases the window. The automatic sidebar then folds to icons
+    /// on every page, so each half of the screen holds one column of the page.
+    func isCollapsed(in section: MobileSection, width: CGFloat, folded: Bool = false) -> Bool {
         switch self {
         case .collapsed: true
         case .expanded: false
-        case .automatic: section == .mix && width < Self.mixCollapseWidth
+        case .automatic: folded || (section == .mix && width < Self.mixCollapseWidth)
         }
     }
 
     /// The choice after the musician toggles the sidebar. A wish that matches the automatic rule returns to it,
     /// so expanding over a narrow Mix sticks while collapsing it again restores the automatic behaviour.
-    func toggled(in section: MobileSection, width: CGFloat) -> Self {
-        let collapse = !isCollapsed(in: section, width: width)
-        if collapse == Self.automatic.isCollapsed(in: section, width: width) { return .automatic }
+    func toggled(in section: MobileSection, width: CGFloat, folded: Bool = false) -> Self {
+        let collapse = !isCollapsed(in: section, width: width, folded: folded)
+        if collapse == Self.automatic.isCollapsed(in: section, width: width, folded: folded) { return .automatic }
         return collapse ? .collapsed : .expanded
     }
 }
@@ -77,6 +79,14 @@ struct MobileWorkspace: View {
     @State private var libraryPresenting = false
     @State private var textEntry = MobileTextEntry()
     @State private var width: CGFloat = 0
+    /// The whole window, safe areas included, so the hinge's crease can be placed in it.
+    @State private var windowSize = CGSize.zero
+    @State private var halfOpen = false
+    /// Whether the sidebar is laid out. It follows `isWide` a beat behind, so the sidebar can arrive as a
+    /// designed move once the window has its new size, rather than appear with the resize.
+    @State private var sidebarPresented = false
+    /// The edge a vertical tab bar runs down, as on iPhone Duo's outer screen.
+    @State private var tabBarEdge: HorizontalEdge?
     /// The Library destination in the sidebar, in global coordinates, where a finished take's sleeve lands.
     @State private var libraryNavigationFrame = CGRect.zero
     @State private var printedResult: UUID?
@@ -84,6 +94,8 @@ struct MobileWorkspace: View {
     @State private var hostWindow = MobileHostWindow.Reference()
 
     private static let collapsedRailWidth: CGFloat = 72
+    /// The workspace's one spring: the sidebar arriving, leaving and folding to icons.
+    private static let sidebarSpring = Animation.spring(duration: 0.35, bounce: 0.12)
 
     /// A finished take's sleeve on its way from the status pill to Library.
     private struct TakeFlight {
@@ -99,21 +111,35 @@ struct MobileWorkspace: View {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
     }
 
-    private var sidebarCollapsed: Bool { sidebarChoice.isCollapsed(in: selection, width: width) }
+    /// Where a half-open hinge creases the window, in global coordinates. Only the sidebar layout follows it;
+    /// a phone layout is already one column.
+    private var foldLine: CGFloat? { isWide ? MobileFold.foldLine(halfOpen: halfOpen, windowSize: windowSize) : nil }
+
+    private var sidebarCollapsed: Bool {
+        sidebarChoice.isCollapsed(in: selection, width: width, folded: foldLine != nil)
+    }
+
+    /// The sidebar pushes in from the leading edge as the pages narrow to make room for it. Reduce Motion fades
+    /// it in place instead.
+    private var sidebarTransition: AnyTransition { reduceMotion ? .opacity : .move(edge: .leading) }
 
     var body: some View {
         GeometryReader { geometry in
             let wide = sizeClass == .regular && geometry.size.width >= (type.isAccessibilitySize ? 950 : 760)
+            let showsSidebar = sidebarPresented
             HStack(spacing: 0) {
-                if wide { sidebar(collapsed: sidebarCollapsed) }
+                if showsSidebar {
+                    sidebar(collapsed: sidebarCollapsed)
+                        .transition(sidebarTransition)
+                }
                 TabView(selection: $selection) {
                     ForEach(MobileSection.tabs(wide: wide)) { section in
                         Tab(section.rawValue, systemImage: section.symbol, value: section) {
                             Group {
                                 if section == .library {
-                                    pane(section, wide: wide)
+                                    pane(section, wide: wide, tabBarHidden: showsSidebar)
                                 } else {
-                                    NavigationStack { pane(section, wide: wide) }
+                                    NavigationStack { pane(section, wide: wide, tabBarHidden: showsSidebar) }
                                 }
                             }
                             .environment(\.horizontalSizeClass, wide ? .regular : .compact)
@@ -121,22 +147,26 @@ struct MobileWorkspace: View {
                     }
                 }
                 .tabViewStyle(.tabBarOnly)
+                // With Reduce Motion the pages take their new width at once while the sidebar fades.
+                .transaction(value: showsSidebar) { if reduceMotion { $0.animation = nil } }
             }
+            .environment(\.mobileFoldLine, foldLine)
             // Reduce Motion swaps the rail's width at once and only cross-fades its contents.
-            .animation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.12), value: sidebarCollapsed)
+            .animation(reduceMotion ? nil : Self.sidebarSpring, value: sidebarCollapsed)
             .overlay(alignment: .topLeading) { flightLayer(in: geometry.frame(in: .global)) }
             .onChange(of: geometry.size.width, initial: true) { _, next in width = next }
-            .onChange(of: wide, initial: true) { _, wide in
+            .onChange(of: MobileWindowSize(geometry), initial: true) { _, next in windowSize = next.size }
+            .onChange(of: wide, initial: true) { was, wide in
                 isWide = wide
-                if wide, showingModels {
-                    showingModels = false
-                    selection = .models
-                } else if !wide, selection == .models {
-                    selection = .compose
-                    showingModels = true
+                guard was != wide else {
+                    sidebarPresented = wide
+                    return
                 }
+                handOffModels(wide: wide)
+                hostWindow.afterResize { settleSidebar() }
             }
         }
+        .onHalfOpenChange(animation: reduceMotion ? nil : Self.sidebarSpring) { halfOpen = $0 }
         .background { MobileHostWindow(reference: hostWindow) }
         .focusedSceneValue(\.mobileWorkspace, keyboardActions)
         .sheet(isPresented: $showingModels) { modelsSheet }
@@ -231,7 +261,32 @@ struct MobileWorkspace: View {
     }
 
     private func toggleSidebar() {
-        sidebarChoice = sidebarChoice.toggled(in: selection, width: width)
+        sidebarChoice = sidebarChoice.toggled(in: selection, width: width, folded: foldLine != nil)
+    }
+
+    /// Brings the sidebar in or out to match the window. Called once the system has finished resizing the
+    /// window, so on iPhone Duo the move plays on the unfolded screen rather than under the system's own
+    /// transition, and on iPad it follows a resize across the threshold.
+    private func settleSidebar() {
+        guard sidebarPresented != isWide else { return }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : Self.sidebarSpring) { sidebarPresented = isWide }
+    }
+
+    /// Models is a sidebar destination but a sheet on a phone. Unfolding drops the sheet without its slide, so
+    /// the page underneath simply is Models; folding lifts Models into its sheet over Compose once the outer
+    /// screen shows, so its slide reads as the page moving aside rather than a new screen.
+    private func handOffModels(wide: Bool) {
+        if wide, showingModels {
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { showingModels = false }
+            selection = .models
+        } else if !wide, selection == .models {
+            selection = .compose
+            hostWindow.afterResize {
+                if !isWide, selection == .compose { showingModels = true }
+            }
+        }
     }
 
     private func navigationButton(_ section: MobileSection, collapsed: Bool) -> some View {
@@ -359,13 +414,18 @@ struct MobileWorkspace: View {
         mix.add(url)
     }
 
-    private func pane(_ section: MobileSection, wide: Bool) -> some View {
+    /// `tabBarHidden` follows the sidebar rather than the width, so the tab bar and the sidebar trade places
+    /// in one move: one fades as the other slides in.
+    private func pane(_ section: MobileSection, wide: Bool, tabBarHidden: Bool) -> some View {
         workspace(section)
             .background(StudioPalette.backdrop.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { status(for: section) }
             // Apply this inside the destination so a dismissed keyboard cannot shorten the iPad editor after rotation.
             .ignoresSafeArea(.keyboard, edges: section == .mix || section == .models ? .bottom : [])
-            .toolbarVisibility(wide ? .hidden : .visible, for: .tabBar)
+            .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
+            .onVerticalTabBarEdgeChange { edge in
+                if !wide { tabBarEdge = edge }
+            }
     }
 
     @ViewBuilder private func workspace(_ section: MobileSection) -> some View {
@@ -477,7 +537,7 @@ struct MobileWorkspace: View {
             let tabs = MobileSection.tabs(wide: false)
             guard let index = tabs.firstIndex(of: .library),
                   let point = hostWindow.tabCenter(named: MobileSection.library.rawValue, index: index, count: tabs.count,
-                                                   topBar: sizeClass == .regular) else { return nil }
+                                                   verticalEdge: tabBarEdge, topBar: sizeClass == .regular) else { return nil }
             center = point
         }
         return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
@@ -526,17 +586,61 @@ final class MobileTextEntry {
     }
 }
 
+/// A tab button's frame, hashable so a button drawn in two layers is counted once.
+private struct MobileTabButtonFrame: Hashable {
+    let rect: CGRect
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(rect.minX)
+        hasher.combine(rect.minY)
+        hasher.combine(rect.width)
+        hasher.combine(rect.height)
+    }
+}
+
+/// The workspace's whole window, safe areas included, measured from its root geometry.
+private struct MobileWindowSize: Equatable {
+    let size: CGSize
+
+    init(_ geometry: GeometryProxy) {
+        let insets = geometry.safeAreaInsets
+        size = CGSize(width: geometry.size.width + insets.leading + insets.trailing,
+                      height: geometry.size.height + insets.top + insets.bottom)
+    }
+}
+
 /// Finds the window that hosts the workspace, so presentation checks and tab measurements use this scene
-/// rather than whichever window happens to be key.
-private struct MobileHostWindow: UIViewRepresentable {
-    final class Reference {
+/// rather than whichever window happens to be key. It also follows UIKit's size transitions, such as folding or
+/// unfolding iPhone Duo or resizing an iPad window, so work can wait until the window has its new size on screen.
+private struct MobileHostWindow: UIViewControllerRepresentable {
+    @MainActor final class Reference {
         weak var window: UIWindow?
+        private var transitions = 0
+        private var afterTransition: [@MainActor () -> Void] = []
+
+        /// Runs `work` once any size transition in flight has finished, or at once when none is.
+        func afterResize(_ work: @escaping @MainActor () -> Void) {
+            if transitions > 0 { afterTransition.append(work) } else { work() }
+        }
+
+        fileprivate func transitionBegan() { transitions += 1 }
+
+        fileprivate func transitionEnded() {
+            transitions = max(0, transitions - 1)
+            guard transitions == 0 else { return }
+            let work = afterTransition
+            afterTransition = []
+            work.forEach { $0() }
+        }
 
         /// The centre of the tab at `index` of `count`, in window coordinates. A visible tab bar is measured,
-        /// using an item labelled `title` when UIKit happens to expose one and the item's share of the bar when
-        /// it does not. Without a visible bar, as with iPad's floating tab bar, the spot is estimated from the
-        /// window: centred at the top for `topBar`, otherwise above the bottom edge.
-        func tabCenter(named title: String, index: Int, count: Int, topBar: Bool) -> CGPoint? {
+        /// using an item labelled `title` when UIKit happens to expose one, then the bar's buttons, and the item's
+        /// share of the bar's long axis when neither is found, since the bar can run down the side of the window
+        /// as on iPhone Duo's outer screen. Without a visible bar, as with iPad's floating tab bar, the spot is
+        /// estimated from the window: down the `verticalEdge` side when the system reports a vertical bar,
+        /// otherwise across the top for `topBar` or the bottom.
+        func tabCenter(named title: String, index: Int, count: Int, verticalEdge: HorizontalEdge?,
+                       topBar: Bool) -> CGPoint? {
             guard let window else { return nil }
             let share = (CGFloat(index) + 0.5) / CGFloat(max(count, 1))
             if let bar = Self.first(UITabBar.self, in: window), !bar.isHidden, bar.window != nil, !bar.bounds.isEmpty {
@@ -545,13 +649,41 @@ private struct MobileHostWindow: UIViewRepresentable {
                     return CGPoint(x: frame.midX, y: frame.midY)
                 }
                 let frame = bar.convert(bar.bounds, to: window)
-                return CGPoint(x: frame.minX + frame.width * share, y: frame.midY)
+                let vertical = frame.height > frame.width
+                // The bar reserves its whole edge, but its buttons float in a smaller platter over it, anchored
+                // to one end. Read them where they sit, in order along the bar.
+                let buttons = Self.buttons(in: window, within: frame)
+                    .sorted { vertical ? $0.midY < $1.midY : $0.midX < $1.midX }
+                if buttons.count == count, buttons.indices.contains(index) {
+                    return CGPoint(x: buttons[index].midX, y: buttons[index].midY)
+                }
+                return vertical
+                    ? CGPoint(x: frame.midX, y: frame.minY + frame.height * share)
+                    : CGPoint(x: frame.minX + frame.width * share, y: frame.midY)
             }
             let bounds = window.bounds
             let insets = window.safeAreaInsets
+            if let verticalEdge {
+                // A vertical bar sits in the side inset, its items stacked about 50 pt apart above the bottom edge.
+                let side = verticalEdge == .leading ? insets.left : insets.right
+                let x = verticalEdge == .leading ? bounds.minX + side / 2 : bounds.maxX - side / 2
+                let last = bounds.maxY - max(insets.bottom, 20) - 26
+                return CGPoint(x: x, y: last - CGFloat(count - 1 - index) * 50)
+            }
             // Tab items are roughly 90 pt wide and centred as a group.
             let x = bounds.midX + (share - 0.5) * min(bounds.width, CGFloat(count) * 90)
             return CGPoint(x: x, y: topBar ? insets.top + 28 : bounds.maxY - max(insets.bottom, 20) - 22)
+        }
+
+        /// The distinct frames of small controls centred inside `area`, in window coordinates.
+        private static func buttons(in window: UIWindow, within area: CGRect) -> [CGRect] {
+            var frames = Set<MobileTabButtonFrame>()
+            for view in views(in: window) where view is UIControl && !view.isHidden && view.alpha > 0.01 {
+                let rect = view.convert(view.bounds, to: window).integral
+                guard rect.width <= 120, rect.height <= 120, area.contains(CGPoint(x: rect.midX, y: rect.midY)) else { continue }
+                frames.insert(MobileTabButtonFrame(rect: rect))
+            }
+            return frames.map(\.rect)
         }
 
         private static func first<View: UIView>(_ type: View.Type, in root: UIView) -> View? {
@@ -565,11 +697,33 @@ private struct MobileHostWindow: UIViewRepresentable {
 
     let reference: Reference
 
-    func makeUIView(context: Context) -> HostView {
-        HostView(reference: reference)
+    func makeUIViewController(context: Context) -> Observer {
+        Observer(reference: reference)
     }
 
-    func updateUIView(_ view: HostView, context: Context) {}
+    func updateUIViewController(_ controller: Observer, context: Context) {}
+
+    final class Observer: UIViewController {
+        private let reference: Reference
+
+        init(reference: Reference) {
+            self.reference = reference
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func loadView() {
+            view = HostView(reference: reference)
+        }
+
+        override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+            super.viewWillTransition(to: size, with: coordinator)
+            reference.transitionBegan()
+            coordinator.animate(alongsideTransition: nil) { [reference] _ in reference.transitionEnded() }
+        }
+    }
 
     final class HostView: UIView {
         private let reference: Reference

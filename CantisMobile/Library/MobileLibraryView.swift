@@ -17,6 +17,7 @@ struct MobileLibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mobileFoldLine) private var foldLine
     @Namespace private var compactTransition
     @FocusState private var searchFocused: Bool
     @AccessibilityFocusState private var focusedTake: UUID?
@@ -113,8 +114,12 @@ struct MobileLibraryView: View {
             ZStack {
                 if wide && !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) {
                     HStack(spacing: 0) {
+                        // A half-open hinge takes the rule between the collection and the player.
+                        let frame = proxy.frame(in: .global)
                         collection(wide: true)
-                            .frame(width: proxy.size.width * 0.54)
+                            .frame(width: MobileFold.leadingWidth(foldLine: foldLine, rowMinX: frame.minX,
+                                                                  rowWidth: frame.width, gutter: 1, minimumLeading: 340,
+                                                                  minimumTrailing: 340) ?? proxy.size.width * 0.54)
                         Rectangle()
                             .fill(StudioPalette.rule)
                             .frame(width: 1)

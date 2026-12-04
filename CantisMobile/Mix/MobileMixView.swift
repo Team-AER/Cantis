@@ -31,6 +31,7 @@ struct MobileMixView: View {
     @Binding var presenting: Bool
     let onReimagine: @MainActor (URL) async throws -> Void
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.mobileFoldLine) private var foldLine
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pickerPurpose = PickerPurpose.audio
@@ -84,7 +85,7 @@ struct MobileMixView: View {
                         .frame(height: panelFull ? bounds.size.height : shortPanelHeight)
                         .transition(.move(edge: .bottom))
                 } else if inline && hasTracks {
-                    regularDesk(width: max(0, bounds.size.width - 2 * gutter))
+                    regularDesk(width: max(0, bounds.size.width - 2 * gutter), minX: bounds.frame(in: .global).minX + gutter)
                         .padding(.horizontal, gutter)
                         .padding(.top, 8)
                         .frame(maxHeight: .infinity, alignment: .top)
@@ -221,12 +222,22 @@ struct MobileMixView: View {
     }
 
     /// Wide windows: the toolbar (one row when it fits, otherwise two), then lanes and the selected track's controls, each scrolling in place.
-    private func regularDesk(width: CGFloat) -> some View {
-        let sideInspector = width >= 830 && !showingMixer
+    /// `minX` is where the desk starts in global coordinates. A half-open hinge puts the inspector beside the
+    /// lanes even below 830 pt, with the divider on the crease: lanes on one half, the track's controls on the other.
+    private func regularDesk(width: CGFloat, minX: CGFloat) -> some View {
+        let gutter: CGFloat = 41
+        let foldedLanes = showingMixer ? nil
+            : MobileFold.leadingWidth(foldLine: foldLine, rowMinX: minX, rowWidth: width, gutter: gutter,
+                                      minimumLeading: 330, minimumTrailing: 300)
+        let sideInspector = (width >= 830 || foldedLanes != nil) && !showingMixer
         let hasLaneButtons = !sideInspector && width >= 740
         let rail: CGFloat = hasLaneButtons ? 230 : 118
         return VStack(alignment: .leading, spacing: 14) {
-            regularToolbar
+            if let foldedLanes {
+                foldedToolbar(leading: foldedLanes, gutter: gutter)
+            } else {
+                regularToolbar
+            }
             if let operation = mix.operation { operationStatus(operation) }
             exportNotes
             Divider().overlay(StudioPalette.rule)
@@ -249,7 +260,7 @@ struct MobileMixView: View {
                                 .padding(.bottom, 28)
                         }
                         .scrollBounceBehavior(.basedOnSize)
-                        .frame(width: min(300, width * 0.29))
+                        .frame(width: foldedLanes.map { width - gutter - $0 } ?? min(300, width * 0.29))
                     }
                 } else {
                     ScrollView {
@@ -369,6 +380,43 @@ struct MobileMixView: View {
                         regularTransport(includesScrubber: false)
                         if showingMixer { positionSlider }
                     }
+                }
+            }
+        }
+        .disabled(mix.busy)
+    }
+
+    /// The toolbar of a desk split by a half-open hinge: the title and transport on the lanes' half, the
+    /// actions, view switch and history on the inspector's, so no control is bent across the crease.
+    private func foldedToolbar(leading: CGFloat, gutter: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: gutter) {
+                mixTitle(font: .title2.weight(.semibold))
+                    .frame(width: leading, alignment: .leading)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        actionButtons(labelled: true)
+                        mixOptions(showsMixCheck: false)
+                    }
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        actionButtons(labelled: false)
+                        mixOptions(showsMixCheck: false)
+                    }
+                }
+            }
+            HStack(spacing: gutter) {
+                HStack(spacing: 12) {
+                    transportButtons
+                    timeReadout
+                    Spacer(minLength: 0)
+                }
+                .frame(width: leading)
+                HStack(spacing: 12) {
+                    editorModes
+                    Spacer(minLength: 12)
+                    historyButtons
                 }
             }
         }
