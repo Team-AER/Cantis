@@ -28,7 +28,9 @@ struct WelcomePhraseView: View {
                 }
                 Spacer()
                 if editing {
-                    Picker("Loop length", selection: Binding(get: { length }, set: changeLength)) {
+                    Picker("Loop length", selection: Binding(get: { length }, set: { newLength, _ in
+                        changeLength(newLength)
+                    })) {
                         Text("8 s").tag(8.0)
                         Text("16 s").tag(16.0)
                         Text("Full").tag(0.0)
