@@ -23,6 +23,7 @@ struct MobileTakeDetail: View {
     @State private var favoriteError: String?
     @State private var showingDetails = false
     @State private var showingExport = false
+    @State private var favoriteSaves = 0
 
     private var isFavorite: Bool { favorites.contains(run.id) }
     private var playbackEnabled: Bool { studio.active == nil }
@@ -65,6 +66,7 @@ struct MobileTakeDetail: View {
         } message: {
             Text(favoriteError ?? "")
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: favoriteSaves)
         .sheet(isPresented: $showingExport) {
             NavigationStack { MobileAudioExportView(url: run.audio, title: run.libraryTitle) }
         }
@@ -179,6 +181,7 @@ struct MobileTakeDetail: View {
             do {
                 try await store.setFavorite(run.id, isFavorite: favorite)
                 if favorite { favorites.insert(run.id) } else { favorites.remove(run.id) }
+                favoriteSaves += 1
             } catch {
                 favoriteError = error.localizedDescription
             }

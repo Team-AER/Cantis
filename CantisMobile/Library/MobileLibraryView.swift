@@ -32,11 +32,23 @@ struct MobileLibraryView: View {
     @State private var issues: [String] = []
     @State private var libraryError: String?
     @State private var sleeveFlight: SleeveFlight?
+    @State private var waveforms = MobileSleeveWaveforms()
+    @State private var notice: String?
+    @State private var importResult: ImportFeedback?
+    @State private var favoriteToggles = 0
+    @State private var exportTake: RenderMeasurement?
+    @State private var pendingDeletion: MobilePersonalRecording?
+    @State private var deleting = false
 
     private enum Scope: String, CaseIterable, Identifiable {
         case takes = "Takes"
         case recordings = "Recordings"
         var id: Self { self }
+    }
+
+    private struct ImportFeedback: Equatable {
+        let token = UUID()
+        let succeeded: Bool
     }
 
     private struct SleeveFlight {
@@ -96,7 +108,7 @@ struct MobileLibraryView: View {
                     }
                 } else if wide {
                     collection(wide: true)
-                        .frame(maxWidth: 680)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     compactNavigation
                 }
@@ -138,6 +150,30 @@ struct MobileLibraryView: View {
         }
         .onChange(of: reduceMotion) { _, reduced in
             if reduced { sleeveFlight = nil }
+        }
+        .sensoryFeedback(trigger: importResult) { _, result in
+            result.map { $0.succeeded ? .success : .error }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: favoriteToggles)
+        .sheet(item: $exportTake) { take in
+            NavigationStack { MobileAudioExportView(url: take.audio, title: take.libraryTitle) }
+        }
+        .confirmationDialog("Delete this recording?", isPresented: Binding(
+            get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
+        ), titleVisibility: .visible, presenting: pendingDeletion) { recording in
+            Button("Delete recording", role: .destructive) { delete(recording) }
+            Button("Cancel", role: .cancel) {}
+        } message: { recording in
+            if MobileRecordingDetail.isReferenced(store.recordingURL(recording), in: studio) {
+                Text("This removes the Cantis copy. Any draft, preset, or take brief that uses it will need a replacement recording.")
+            } else {
+                Text("This removes the Cantis copy of \(recording.originalName).")
+            }
+        }
+        .task(id: notice) {
+            guard notice != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { notice = nil }
         }
         .alert("Library", isPresented: Binding(
             get: { libraryError != nil }, set: { if !$0 { libraryError = nil } }
@@ -229,7 +265,7 @@ struct MobileLibraryView: View {
     private func collection(wide: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                MobileStudioHeader(lead: scope == .takes ? "Track" : "Sound", accent: "library.") {
+                MobileStudioHeader(lead: "Track", accent: "library.") {
                     EmptyView()
                 } artwork: {
                     StudioInstrument(page: .library)
@@ -246,10 +282,18 @@ struct MobileLibraryView: View {
                     .disabled(!canImport)
                     .padding(.bottom, 14)
                 }
+                if scope == .recordings, let notice {
+                    Label(notice, systemImage: "checkmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 14)
+                        .accessibilityIdentifier("library-notice")
+                }
                 if !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) || !query.isEmpty {
                     searchField.padding(.bottom, 14)
                 }
                 if scope == .takes { takeRows(wide: wide) } else { recordingRows(wide: wide) }
+                if deleting { ProgressView("Deleting recording…").padding(.vertical, 12) }
                 if !issues.isEmpty {
                     ForEach(issues, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -339,11 +383,17 @@ struct MobileLibraryView: View {
         if entries.isEmpty {
             if !search.isEmpty {
                 emptySearch
-            } else if favoritesOnly {
+            } else if favoritesOnly && !studio.history.isEmpty {
                 ContentUnavailableView("No favorites", systemImage: "star",
                                        description: Text("Open a take to add it to favorites."))
             } else {
-                emptyCollection(recording: false)
+                MobileLibraryEmptyTakes(starters: Array(studio.starterPresets.reversed()),
+                                        columns: typeSize.isAccessibilitySize ? 1 : (wide ? 4 : 2),
+                                        startersEnabled: studio.active == nil,
+                                        choose: { preset in
+                                            studio.loadPreset(preset)
+                                            compose()
+                                        }, compose: compose)
             }
         } else {
             LazyVGrid(columns: sleeveColumns, alignment: .leading, spacing: 20) {
@@ -351,6 +401,10 @@ struct MobileLibraryView: View {
                     MobileLibraryTakeRow(run: take, favored: favorites.contains(take.id), selected: highlighted == take.id,
                                          sleeveHidden: sleeveFlight?.take.id == take.id,
                                          open: { open(take, source: $0, wide: wide) })
+                        .contextMenu { takeMenu(take) }
+                        .mobileLibraryDraggable(take.status == .complete && MobileLibraryStore.hasFile(at: take.audio) ? take.audio : nil) {
+                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags).frame(width: 96, height: 96)
+                        }
                         .matchedTransitionSource(id: take.id, in: compactTransition)
                         .accessibilityFocused($focusedTake, equals: take.id)
                         .id(take.id.uuidString)
@@ -366,12 +420,13 @@ struct MobileLibraryView: View {
             if !search.isEmpty {
                 emptySearch
             } else {
-                emptyCollection(recording: true)
+                MobileLibraryEmptyRecordings(canImport: canImport) { showingImporter = true }
             }
         } else {
+            let collisions = Self.sharedNameAndDay(recordings)
             Divider().overlay(StudioPalette.rule)
             ForEach(entries) { recording in
-                recordingRow(recording, wide: wide)
+                recordingRow(recording, wide: wide, showsTime: collisions.contains(Self.nameAndDay(recording)))
                     .overlay(alignment: .bottom) { Divider().overlay(StudioPalette.rule).allowsHitTesting(false) }
                     .id("recording-" + recording.id.uuidString)
             }
@@ -380,23 +435,6 @@ struct MobileLibraryView: View {
 
     private var sleeveColumns: [GridItem] {
         typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 135, maximum: 205), spacing: 16, alignment: .top)]
-    }
-
-    private func emptyCollection(recording: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(recording ? "No recordings yet" : "No takes yet")
-                .font(.system(.title, design: .serif).italic())
-                .accessibilityAddTraits(.isHeader)
-            Text(recording ? "Bring in an audio file to listen or use as a reference." : "Generate a take in Compose to start your collection.")
-                .foregroundStyle(.secondary)
-            Button(action: recording ? { showingImporter = true } : compose) {
-                Label(recording ? "Import recording" : "Open Compose", systemImage: recording ? "plus" : "music.note")
-            }
-            .buttonStyle(MobileStudioButtonStyle(.primary))
-            .disabled(recording && !canImport)
-        }
-        .padding(.vertical, 30)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var emptySearch: some View {
@@ -408,34 +446,45 @@ struct MobileLibraryView: View {
         }
     }
 
-    private func recordingRow(_ recording: MobilePersonalRecording, wide: Bool) -> some View {
+    private func recordingRow(_ recording: MobilePersonalRecording, wide: Bool, showsTime: Bool) -> some View {
         let selected = wide ? recording.id == (selectedRecording ?? matchingRecordings.first)?.id : recording.id.uuidString == recordingID
-        let available = MobileLibraryStore.hasFile(at: store.recordingURL(recording))
+        let url = store.recordingURL(recording)
+        let available = MobileLibraryStore.hasFile(at: url)
         return VStack(alignment: .leading, spacing: 8) {
-            Button {
-                searchFocused = false
-                recordingID = selected && !wide ? nil : recording.id.uuidString
-                compactDetail = wide ? Scope.recordings.rawValue : nil
-            } label: {
-                HStack(spacing: 12) {
-                    RecordSleeve(name: recording.title, tags: [])
-                        .frame(width: 66, height: 66)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(recording.title).font(.headline).lineLimit(2)
-                        Text(recording.createdAt, format: .dateTime.month(.abbreviated).day())
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 6)
-                    Text(MobilePreviewControls.timeLabel(recording.duration))
-                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                MobileSleevePlayButton(recording: recording, audio: url, cache: store.waveformCacheURL(recording),
+                                       waveforms: waveforms, player: player,
+                                       enabled: available && studio.active == nil) { error in
+                    libraryError = "Playback unavailable. \(error.localizedDescription)"
                 }
-                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                .contentShape(Rectangle())
+                Button {
+                    searchFocused = false
+                    recordingID = selected && !wide ? nil : recording.id.uuidString
+                    compactDetail = wide ? Scope.recordings.rawValue : nil
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(recording.title).font(.headline).lineLimit(2)
+                            Group {
+                                if showsTime {
+                                    Text(recording.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
+                                } else {
+                                    Text(recording.createdAt, format: .dateTime.month(.abbreviated).day())
+                                }
+                            }
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 6)
+                        Text(MobilePreviewControls.timeLabel(recording.duration))
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("recording-row-\(recording.id.uuidString)")
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityIdentifier("recording-row-\(recording.id.uuidString)")
             if selected && !wide {
                 if studio.active == nil && available {
                     ViewThatFits(in: .horizontal) {
@@ -453,11 +502,102 @@ struct MobileLibraryView: View {
                 .foregroundStyle(StudioPalette.ink)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, selected && !wide ? 4 : 0)
+        // The same inset on every side keeps the sleeve clear of the selection outline.
+        .padding(10)
         .background(selected ? StudioPalette.cobalt.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 11))
         .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? StudioPalette.ink : .clear).allowsHitTesting(false) }
-        .padding(.vertical, 5)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 11))
+        .contextMenu { recordingMenu(recording, url: url, available: available) }
+        .mobileLibraryDraggable(available ? url : nil) {
+            RecordSleeve(name: recording.title, tags: []).frame(width: 80, height: 80)
+        }
+        .padding(.vertical, 3)
+    }
+
+    @ViewBuilder private func recordingMenu(_ recording: MobilePersonalRecording, url: URL, available: Bool) -> some View {
+        if available {
+            if studio.active == nil {
+                let playing = player.url == url && player.isPlaying
+                Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") {
+                    do { try player.toggle(url) } catch { libraryError = "Playback unavailable. \(error.localizedDescription)" }
+                }
+                Button("Use as reference", systemImage: "waveform") { useReference(recording) }
+                    .disabled(studio.importingAudio)
+                Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(url) }
+            }
+            ShareLink(item: url) {
+                Label("Share recording", systemImage: "square.and.arrow.up")
+            }
+        }
+        if studio.active == nil && !studio.importingAudio && !deleting {
+            Divider()
+            Button("Delete recording", systemImage: "trash", role: .destructive) { pendingDeletion = recording }
+        }
+    }
+
+    /// The same actions the take player offers, without opening it.
+    @ViewBuilder private func takeMenu(_ run: RenderMeasurement) -> some View {
+        let audio = MobileLibraryStore.hasFile(at: run.audio)
+        let idle = studio.active == nil
+        if idle && run.status != .running {
+            if audio && run.status == .complete {
+                Button("Reuse brief", systemImage: "arrow.triangle.2.circlepath") { reuse(run) }
+            } else {
+                Button("Open brief in Compose", systemImage: "pencil") { reuse(run) }
+            }
+        }
+        if idle && audio {
+            Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(run.audio) }
+        }
+        if audio {
+            Button("Export audio", systemImage: "square.and.arrow.up") { exportTake = run }
+        }
+        let favored = favorites.contains(run.id)
+        Button(favored ? "Remove from favorites" : "Add to favorites", systemImage: favored ? "star.slash" : "star") {
+            toggleFavorite(run)
+        }
+    }
+
+    private func toggleFavorite(_ run: RenderMeasurement) {
+        let favorite = !favorites.contains(run.id)
+        Task {
+            do {
+                try await store.setFavorite(run.id, isFavorite: favorite)
+                if favorite { favorites.insert(run.id) } else { favorites.remove(run.id) }
+                favoriteToggles += 1
+            } catch {
+                libraryError = "Couldn’t save favorite. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func delete(_ recording: MobilePersonalRecording) {
+        guard !deleting, studio.active == nil, !studio.importingAudio else { return }
+        deleting = true
+        Task {
+            defer { deleting = false }
+            do {
+                try await MobileRecordingDetail.delete(recording, from: studio, player: player)
+                if recordingID == recording.id.uuidString {
+                    recordingID = nil
+                    closeDetail()
+                }
+            } catch {
+                libraryError = "Couldn’t delete recording. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private static func nameAndDay(_ recording: MobilePersonalRecording) -> String {
+        let day = Calendar.current.startOfDay(for: recording.createdAt).timeIntervalSinceReferenceDate
+        return "\(recording.title.lowercased())|\(day)"
+    }
+
+    /// Name-and-day keys held by more than one recording. Those rows add the time of day.
+    private static func sharedNameAndDay(_ recordings: [MobilePersonalRecording]) -> Set<String> {
+        var counts: [String: Int] = [:]
+        for recording in recordings { counts[nameAndDay(recording), default: 0] += 1 }
+        return Set(counts.filter { $0.value > 1 }.keys)
     }
 
     @ViewBuilder private func recordingActions(_ recording: MobilePersonalRecording, available: Bool) -> some View {
@@ -555,19 +695,23 @@ struct MobileLibraryView: View {
             break
         case .failure(let error):
             libraryError = "Couldn’t import recordings. \(error.localizedDescription)"
+            importResult = ImportFeedback(succeeded: false)
         case .success(let urls):
             guard !urls.isEmpty, canImport else { return }
             scope = .recordings
             query = ""
             importing = true
+            notice = nil
             Task {
                 defer { importing = false }
                 var failures: [String] = []
                 var firstImported: UUID?
+                var reused: [String] = []
                 for url in urls {
                     do {
-                        let imported = try await store.importRecording(from: url)
-                        if firstImported == nil { firstImported = imported.id }
+                        let result = try await store.importRecordingReusingDuplicates(from: url)
+                        if firstImported == nil { firstImported = result.recording.id }
+                        if result.reused { reused.append(result.recording.title) }
                     }
                     catch { failures.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
                 }
@@ -575,8 +719,27 @@ struct MobileLibraryView: View {
                     recordingID = firstImported.uuidString
                     studio.recordingsDidChange()
                 }
+                if !reused.isEmpty {
+                    let message = reused.count == 1
+                        ? "\(reused[0]) is already in your library, so Cantis selected it."
+                        : "\(reused.count) files were already in your library and weren’t added again."
+                    notice = message
+                    AccessibilityNotification.Announcement(message).post()
+                }
+                importResult = ImportFeedback(succeeded: failures.isEmpty)
                 if !failures.isEmpty { libraryError = failures.joined(separator: "\n") }
             }
+        }
+    }
+}
+
+extension View {
+    /// Offers the audio file to drag targets such as Mix. Views without playable audio stay put.
+    @ViewBuilder func mobileLibraryDraggable<Preview: View>(_ url: URL?, @ViewBuilder preview: () -> Preview) -> some View {
+        if let url {
+            draggable(url, preview: preview)
+        } else {
+            self
         }
     }
 }
@@ -626,6 +789,7 @@ private struct MobileLibraryTakeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .hoverEffect(.lift)
         .background(selected ? StudioPalette.cobalt.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10))
         .overlay {
             RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? StudioPalette.ink.opacity(0.75) : .clear)
