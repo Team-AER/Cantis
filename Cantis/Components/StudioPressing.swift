@@ -134,10 +134,19 @@ struct StudioPressing: View {
         if platter.isIdle {
             VinylLabelMark().rotationEffect(.degrees(platter.angle))
         } else {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: scenePhase != .active)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: timelinePaused)) { context in
                 VinylLabelMark().rotationEffect(.degrees(platter.angle(at: context.date)))
             }
         }
+    }
+
+    /// A Mac window that loses focus mid-render is still on screen, so only a hidden app stops the record.
+    private var timelinePaused: Bool {
+        #if os(macOS)
+        scenePhase == .background
+        #else
+        scenePhase != .active
+        #endif
     }
 
     private func show(_ cover: Cover, after old: Cover) {
