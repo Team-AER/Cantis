@@ -1,5 +1,6 @@
 import AVFAudio
 import Foundation
+import MediaPlayer
 import Observation
 
 @MainActor
@@ -20,11 +21,34 @@ final class MobileMixStudio {
     private var undoStack: [MixSession] = []
     private var redoStack: [MixSession] = []
     @ObservationIgnored private var adjustmentStart: MixSession?
+    @ObservationIgnored private var nowPlaying: NowPlayingSession?
 
     init(store: MixSessionStore = MixSessionStore()) {
         self.store = store
         playback = MixPlayback(store: store)
         playback.didFail = { [weak self] error in self?.errorMessage = error.localizedDescription }
+        nowPlaying = NowPlayingSession(commands: .init(
+            play: { [weak self] in
+                guard let self, !session.tracks.isEmpty, !busy else { return false }
+                if !isPlaying { togglePlayback() }
+                return true
+            },
+            pause: { [weak self] in
+                guard let self, isPlaying else { return false }
+                playback.pause()
+                return true
+            },
+            toggle: { [weak self] in
+                guard let self, !session.tracks.isEmpty, !busy else { return false }
+                togglePlayback()
+                return true
+            },
+            seek: { [weak self] time in
+                guard let self, !session.tracks.isEmpty, !busy else { return false }
+                seek(to: time)
+                return true
+            }))
+        observeTransport()
         do {
             if let current = try store.load() { show(current) }
         } catch {
@@ -355,7 +379,42 @@ final class MobileMixStudio {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func stop() { playback.yieldPlayback() }
+    func stop() {
+        playback.yieldPlayback()
+        nowPlaying?.clear()
+    }
+
+    func seek(to position: Double) {
+        playback.seek(to: position)
+        publishNowPlaying()
+    }
+
+    /// Republish when the transport or the arrangement changes. The system extrapolates position from the rate.
+    private func observeTransport() {
+        withObservationTracking {
+            _ = playback.isPlaying
+            _ = playback.isPlaybackRequested
+            _ = session
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.publishNowPlaying()
+                self?.observeTransport()
+            }
+        }
+    }
+
+    private func publishNowPlaying() {
+        guard let nowPlaying else { return }
+        guard !session.tracks.isEmpty else {
+            nowPlaying.clear()
+            return
+        }
+        nowPlaying.update(.init(title: session.title, artist: "Cantis mix", duration: session.duration,
+                                elapsed: playback.position, isPlaying: playback.isPlaying),
+                          claim: playback.isPlaybackRequested, artworkKey: "mix") {
+            NowPlayingSession.appIconArtwork()
+        }
+    }
 
     func checkMix(_ snapshot: MixSession, selectedID: UUID?, near position: Double) async throws -> MixCheck.Report {
         guard !busy, session == snapshot else { throw CancellationError() }
@@ -373,7 +432,7 @@ final class MobileMixStudio {
         guard !busy, session == snapshot else { return }
         stop()
         if let trackID { selectedID = trackID }
-        playback.seek(to: position)
+        seek(to: position)
     }
 
     func previewFinding(at position: Double, in snapshot: MixSession, fix: MixCheck.Fix? = nil, inMono: Bool = false) {
