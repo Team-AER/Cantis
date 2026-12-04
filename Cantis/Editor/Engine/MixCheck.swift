@@ -238,6 +238,10 @@ struct SustainedPassage {
     private(set) var best: Range<Int64>?
     private var start: Int64?
 
+    init(minimumFrames: Int64) {
+        self.minimumFrames = minimumFrames
+    }
+
     mutating func endPassage() { start = nil }
 
     mutating func add(_ range: Range<Int64>, qualifies: Bool) {
