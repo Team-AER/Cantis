@@ -45,7 +45,8 @@ struct ArrangementStageView: View {
     }
 
     private var turntable: some View {
-        StudioTurntable(engagement: generation.state.isBusy ? 1 : 0)
+        // Docked and empty, the strip has no take to meter, so the meter would stand alone.
+        StudioTurntable(showsMeter: !docked, engagement: generation.state.isBusy ? 1 : 0)
             .frame(maxWidth: .infinity, maxHeight: 160)
             .animation(reduceMotion ? nil : StudioMotion.turntableEngagement, value: generation.state.isBusy)
     }

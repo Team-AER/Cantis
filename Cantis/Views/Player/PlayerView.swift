@@ -132,8 +132,9 @@ struct PlayerView: View {
     }
 
     private var addToMixButton: some View {
-        Button("Add to mix", systemImage: "slider.horizontal.3") { addToMix(track) }
-            .buttonStyle(.bordered)
+        Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(track) }
+            .buttonStyle(.studioSecondary)
+            .fixedSize()
             .disabled(track.audioFilePath == nil)
             .accessibilityIdentifier("player-add-to-mix")
             .help("Open Mix and add this recording to the current mix")
@@ -204,16 +205,20 @@ struct PlayerView: View {
                 .help(isPlaying ? "Pause" : "Play")
                 .disabled(!isLoaded)
 
-                Text(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
-                    .font(.system(size: 23, weight: .medium)).monospacedDigit()
-                    .accessibilityLabel("Elapsed time")
-                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
-                Spacer(minLength: 0)
-                Text("/ " + PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                    .accessibilityLabel("Total time")
-                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
-                if docked { displayPicker.fixedSize().padding(.leading, 6) }
+                // Elapsed and total share one baseline, as on the take's page on iPhone and iPad.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                        .font(.system(size: 23, weight: .medium)).monospacedDigit()
+                        .accessibilityLabel("Elapsed time")
+                        .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                    Spacer(minLength: 0)
+                    Text(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                        .font(.system(size: 15, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Total time")
+                        .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                }
+                if docked { displayPicker.padding(.leading, 6) }
             }
         }
         .padding(14)
@@ -225,15 +230,29 @@ struct PlayerView: View {
         @Bindable var player = viewModel
         return VStack(spacing: 14) {
             HStack(spacing: 10) {
-                Toggle(isOn: $player.isLooping) {
-                    Label("Loop", systemImage: "repeat")
+                Button {
+                    player.isLooping.toggle()
+                } label: {
+                    Label {
+                        Text("Loop")
+                    } icon: {
+                        // On, the loop is marked in ink, as the Sounds page marks its active version.
+                        Image(systemName: player.isLooping ? "repeat.circle.fill" : "repeat")
+                            .foregroundStyle(player.isLooping ? StudioPalette.ink : .white)
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    }
                 }
-                .toggleStyle(.button)
+                .buttonStyle(.studioSecondary)
+                .fixedSize()
+                .accessibilityValue(player.isLooping ? "On" : "Off")
+                .accessibilityAddTraits(player.isLooping ? .isSelected : [])
                 .help("Repeat this track")
                 Spacer()
                 Button(action: exportAudio) {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
+                .buttonStyle(.studioSecondary)
+                .fixedSize()
                 .disabled(track.audioFilePath == nil || viewModel.exportingTrack != nil)
                 .help("Export as \(settings.defaultExportFormat.rawValue.uppercased()) (set the format in Settings)")
             }

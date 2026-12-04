@@ -31,6 +31,8 @@ struct StudioGrid: View {
 struct StudioTurntable: View, Animatable {
     var seconds: Double = 0
     var magnitudes: [Float] = []
+    /// The spectrum meter beside the turntable. A small player without a take leaves it out.
+    var showsMeter = true
     nonisolated var engagement: Double = 0
     nonisolated var animatableData: Double {
         get { engagement }
@@ -38,9 +40,10 @@ struct StudioTurntable: View, Animatable {
     }
 
     var body: some View {
+        let width: Double = showsMeter ? 400 : 240
         Canvas { context, size in
-            let scale = min(size.width / 400, size.height / 222)
-            context.translateBy(x: (size.width - 400 * scale) / 2, y: (size.height - 222 * scale) / 2)
+            let scale = min(size.width / width, size.height / 222)
+            context.translateBy(x: (size.width - width * scale) / 2, y: (size.height - 222 * scale) / 2)
             context.scaleBy(x: scale, y: scale)
 
             let center = CGPoint(x: 114, y: 111)
@@ -82,6 +85,7 @@ struct StudioTurntable: View, Animatable {
             arm.fill(cartridge, with: .color(.black))
             arm.stroke(cartridge, with: .color(.white), lineWidth: 1)
 
+            guard showsMeter else { return }
             let hub = CGPoint(x: 326, y: 118)
             context.stroke(circle(hub, 25), with: .color(StudioPalette.rule), lineWidth: 1)
             for index in 0..<33 {
@@ -99,7 +103,7 @@ struct StudioTurntable: View, Animatable {
                                style: StrokeStyle(lineWidth: 2.25, lineCap: .round))
             }
         }
-        .aspectRatio(400.0/222, contentMode: .fit)
+        .aspectRatio(width / 222, contentMode: .fit)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
