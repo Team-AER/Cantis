@@ -16,6 +16,8 @@ final class WorkspaceTests: XCTestCase {
         let check = app.buttons["Check installed files"]
         reveal(check, in: app)
         check.tap()
+        let done = app.buttons["models-done"]
+        if done.exists { done.tap() }
         navigate("Library", in: app)
         XCTAssertTrue(app.buttons["Recordings"].waitForExistence(timeout: 5))
         navigate("Mix", in: app)
@@ -34,6 +36,31 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertLessThan(brief.frame.maxY, done.frame.maxY)
         done.tap()
         XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    func testCompactTabBarHasThreeDestinations() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
+        guard !app.buttons["workspace-nav-Models"].exists else { return }
+        XCTAssertFalse(app.tabBars.buttons["Models"].exists)
+        XCTAssertTrue(app.buttons["compose-model-status"].exists)
+    }
+
+    func testOpenAdvancedKeepsTheNextStepOnScreen() {
+        let app = XCUIApplication()
+        app.launch()
+        let advanced = app.buttons["Advanced"]
+        reveal(advanced, in: app)
+        advanced.tap()
+        let style = app.buttons["Style & lyrics"]
+        reveal(style, in: app)
+        style.tap()
+        let guidance = app.sliders["Guidance"]
+        reveal(guidance, in: app)
+        let primary = app.buttons.matching(NSPredicate(format: "label IN %@", ["Generate music", "Set up model"]))
+        let hittable = (0..<primary.count).map { primary.element(boundBy: $0) }.filter(\.isHittable)
+        XCTAssertEqual(hittable.count, 1, "Exactly one primary action should be reachable without scrolling back.")
     }
 
     func testTappingStarterArtworkAppliesItsBrief() {
@@ -143,6 +170,15 @@ final class WorkspaceTests: XCTestCase {
     private func navigate(_ title: String, in app: XCUIApplication) {
         let side = app.buttons["workspace-nav-" + title]
         if side.exists && side.isHittable { side.tap(); return }
+        if title == "Models" {
+            // A phone reaches Models from the model status in the Compose masthead.
+            navigate("Compose", in: app)
+            let status = app.buttons["compose-model-status"]
+            XCTAssertTrue(status.waitForExistence(timeout: 5))
+            status.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["models-workspace"].firstMatch.waitForExistence(timeout: 5))
+            return
+        }
         let tab = app.tabBars.buttons[title]
         if tab.exists { tab.tap(); return }
         let sidebar = app.collectionViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
