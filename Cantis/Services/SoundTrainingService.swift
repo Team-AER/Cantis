@@ -8,56 +8,124 @@ final class SoundTrainingService {
     private(set) var activeProjectID: UUID?
     private(set) var message = ""
     private(set) var fraction: Double?
-    private(set) var lastSavedAdapter: URL?
+    /// The name the running job's version will be pressed under.
+    private(set) var pressingName: String?
+    /// The newest version a run pressed. The sound page greets it as it arrives on the shelf.
+    private(set) var lastPressing: Pressing?
     var isBusy: Bool { task != nil }
+
+    struct Pressing: Equatable {
+        let projectID: UUID
+        let version: SoundVersion
+    }
+
+    /// Everything a run needs. `versionName` may be empty, in which case the library names the version.
+    struct Request: Sendable {
+        let projectID: UUID
+        let soundName: String
+        let clips: [SoundTrainingClip]
+        let clipRecords: [SoundVersion.TrainingClip]
+        let outputDirectory: URL
+        let baseDirectory: URL
+        var steps = SoundTrainingRecipe.defaultSteps
+        var learningRate = SoundTrainingRecipe.defaultLearningRate
+        var versionName = ""
+        var displayName = ""
+        var startingFrom: SoundTrainingRun.StartingPoint?
+    }
+
+    /// True while the debug demo stands in for the trainer.
+    var simulatesTraining: Bool {
+        #if DEBUG
+        DemoSounds.isEnabled
+        #else
+        false
+        #endif
+    }
 
     init(engine: NativeInferenceEngine) { self.engine = engine }
 
-    func start(projectID: UUID, name: String, clips: [SoundTrainingClip], outputDirectory: URL, baseDirectory: URL, steps: Int = 40) {
-        launch(projectID: projectID, name: name, clips: clips, outputDirectory: outputDirectory,
-               baseDirectory: baseDirectory, steps: steps, resume: false)
+    func start(_ request: Request, store: SoundLibraryStore) {
+        launch(request, store: store, resume: false)
     }
 
-    func resume(projectID: UUID, name: String, clips: [SoundTrainingClip], outputDirectory: URL, baseDirectory: URL) {
-        guard let info = SoundTrainingRun.resumeInfo(in: outputDirectory) else {
+    /// Resume with the paused job's own recipe: its updates, learning rate and starting version.
+    func resume(_ request: Request, store: SoundLibraryStore) {
+        guard let info = SoundTrainingRun.resumeInfo(in: request.outputDirectory) else {
             message = "This sound has no paused training run."
             return
         }
-        launch(projectID: projectID, name: name, clips: clips, outputDirectory: outputDirectory,
-               baseDirectory: baseDirectory, steps: info.totalSteps, resume: true)
+        var paused = request
+        paused.steps = info.totalSteps
+        paused.learningRate = info.learningRate
+        paused.startingFrom = info.startingVersionID.map {
+            SoundTrainingRun.StartingPoint(id: $0, url: store.versionURL($0, in: request.projectID))
+        }
+        launch(paused, store: store, resume: true)
     }
 
-    private func launch(projectID: UUID, name: String, clips: [SoundTrainingClip], outputDirectory: URL,
-                        baseDirectory: URL, steps: Int, resume: Bool) {
+    private func launch(_ request: Request, store: SoundLibraryStore, resume: Bool) {
         guard !isBusy else { return }
-        activeProjectID = projectID
-        lastSavedAdapter = nil
+        activeProjectID = request.projectID
+        lastPressing = nil
         fraction = nil
         guard engine.beginTraining() else {
             message = "Finish the current model operation before training."
             return
         }
-        message = "Preparing \(name)…"
+        pressingName = request.displayName.isEmpty ? nil : request.displayName
+        message = "Preparing \(request.soundName)…"
+        let annotations = SoundVersionArchive.annotations(name: request.versionName, parentID: request.startingFrom?.id,
+                                                          clips: request.clipRecords)
+        #if DEBUG
+        let simulated = simulatesTraining
+        #endif
         task = Task {
             let worker = Task.detached(priority: .userInitiated) {
-                try await SoundTrainingRun.run(clips: clips, base: baseDirectory, output: outputDirectory, steps: steps, resume: resume) { text, value in
+                #if DEBUG
+                if simulated {
+                    return try await DemoSounds.simulateRun(request, annotations: annotations) { text, value in
+                        await self.report(text, value)
+                    }
+                }
+                #endif
+                return try await SoundTrainingRun.run(
+                    clips: request.clips, base: request.baseDirectory, output: request.outputDirectory, steps: request.steps,
+                    resume: resume, learningRate: request.learningRate, startingFrom: request.startingFrom,
+                    annotations: annotations
+                ) { text, value in
                     await self.report(text, value)
                 }
             }
             defer {
                 engine.endTraining()
                 fraction = nil
+                pressingName = nil
                 task = nil
             }
             do {
-                lastSavedAdapter = try await withTaskCancellationHandler {
+                let outcome = try await withTaskCancellationHandler {
                     try await worker.value
                 } onCancel: {
                     worker.cancel()
                 }
-                message = "Training complete. Your sound is ready to use."
+                let summary = SoundVersion.summarize(outcome.losses)
+                let version = SoundVersion(
+                    id: outcome.jobID, name: request.versionName, createdAt: .now, steps: outcome.steps,
+                    learningRate: outcome.learningRate, rank: SoundTrainingRecipe.rank, alpha: Double(SoundTrainingRecipe.alpha),
+                    clips: request.clipRecords, finalLoss: summary.final, lossCurve: summary.curve,
+                    parentID: outcome.startingVersionID, origin: .trained
+                )
+                do {
+                    let saved = try await store.commitVersion(version, to: request.projectID)
+                    lastPressing = Pressing(projectID: request.projectID, version: saved)
+                    message = "\(saved.name) is pressed and on the shelf."
+                } catch {
+                    // The file is in place. The next library listing puts it on the shelf.
+                    message = "Training finished, but Cantis couldn’t add the version to the shelf yet. \(error.localizedDescription)"
+                }
             } catch is CancellationError {
-                if let info = SoundTrainingRun.resumeInfo(in: outputDirectory) {
+                if let info = SoundTrainingRun.resumeInfo(in: request.outputDirectory) {
                     message = "Training paused at update \(info.completedSteps) of \(info.totalSteps)."
                 } else {
                     message = "Training stopped before the first update."
@@ -82,10 +150,17 @@ final class SoundTrainingService {
         message = "Stopping after the current operation…"
     }
 
-    enum ListeningTake { case original, personal }
+    /// One side of a listening comparison: the original model, or a version of a personal sound.
+    struct ListeningTake: Hashable, Sendable {
+        let title: String
+        let sound: NativeInferenceEngine.DraftSound?
 
-    func compare(projectID: UUID, name: String, adapterURL: URL, caption: String, seed: Int,
-                 onProgress: @MainActor (ListeningTake, GenerationProgress) -> Void = { _, _ in }) async throws -> (base: URL, tuned: URL) {
+        static let original = ListeningTake(title: "Original", sound: nil)
+    }
+
+    /// Render the same 10-second idea twice with one seed. Progress reports which take (0 or 1) is rendering.
+    func compare(_ first: ListeningTake, _ second: ListeningTake, caption: String, seed: Int,
+                 onProgress: @MainActor (Int, GenerationProgress) -> Void = { _, _ in }) async throws -> (first: URL, second: URL) {
         guard !isBusy, engine.beginTraining(.comparison) else {
             throw NativeEngineError.generationFailed("Finish the current model operation before comparing.")
         }
@@ -97,15 +172,14 @@ final class SoundTrainingService {
                                            seed: seed, variant: preview.currentVariant)
         do {
             await preview.checkStatus()
-            func render(_ sound: NativeInferenceEngine.DraftSound?) async throws -> URL {
+            func render(_ take: ListeningTake, index: Int) async throws -> URL {
                 try Task.checkCancellation()
-                let take: ListeningTake = sound == nil ? .original : .personal
-                onProgress(take, .preparing(message: "Preparing audio…"))
-                try preview.selectSound(sound)
+                onProgress(index, .preparing(message: "Preparing audio…"))
+                try preview.selectSound(take.sound)
                 var file: URL?
                 for try await event in preview.generate(request: request, outputDirectory: directory) {
                     try Task.checkCancellation()
-                    onProgress(take, event)
+                    onProgress(index, event)
                     if case .completed(let url) = event { file = url }
                 }
                 try Task.checkCancellation()
@@ -114,9 +188,9 @@ final class SoundTrainingService {
                 return file
             }
             return try await withTaskCancellationHandler {
-                let original = try await render(nil)
-                let tuned = try await render(.init(id: projectID, name: name, url: adapterURL))
-                return (original, tuned)
+                let a = try await render(first, index: 0)
+                let b = try await render(second, index: 1)
+                return (a, b)
             } onCancel: {
                 Task { @MainActor in preview.cancelGeneration() }
             }
@@ -128,11 +202,11 @@ final class SoundTrainingService {
         }
     }
 
-    func useSound(projectID: UUID, name: String, adapterURL: URL) -> Bool {
+    func useSound(_ sound: NativeInferenceEngine.DraftSound) -> Bool {
         guard !isBusy else { return false }
-        activeProjectID = projectID
+        activeProjectID = sound.id
         do {
-            try engine.selectSound(.init(id: projectID, name: name, url: adapterURL))
+            try engine.selectSound(sound)
             message = ""
             return true
         } catch {

@@ -8,16 +8,17 @@ import SwiftUI
 struct StudioEmptyShelf<Action: View>: View {
     let title: String
     let message: String
+    /// The Library shelf seeds its first slots with starter jackets. Other shelves show only the waiting slots.
+    var showsStarters = true
+    var slots = 6
     @ViewBuilder let action: Action
 
     @Environment(GenerationViewModel.self) private var draft
     @Environment(SidebarViewModel.self) private var sidebar
     @Query(sort: \Preset.updatedAt, order: .reverse) private var presets: [Preset]
 
-    private let slots = 6
-
     var body: some View {
-        let starters = StudioStarterPreset.shelf(from: presets, limit: 3)
+        let starters = showsStarters ? StudioStarterPreset.shelf(from: presets, limit: 3) : []
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 16) {
