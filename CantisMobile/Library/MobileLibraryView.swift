@@ -608,7 +608,10 @@ struct MobileLibraryView: View {
     }
 
     private func delete(_ take: RenderMeasurement) {
-        guard studio.active == nil else { return }
+        guard studio.active == nil else {
+            libraryError = "Finish or cancel the render before deleting a take."
+            return
+        }
         if player.url == take.audio { player.stop() }
         Task {
             do {
@@ -619,10 +622,10 @@ struct MobileLibraryView: View {
                     takeID = nil
                     closeDetail()
                 }
-                studio.refreshHistory()
             } catch {
                 libraryError = "Couldn’t delete take. \(error.localizedDescription)"
             }
+            studio.refreshHistory()
         }
     }
 

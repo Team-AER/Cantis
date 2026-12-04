@@ -23,6 +23,8 @@ struct CantisMobileApp: App {
                 .preferredColorScheme(.dark)
                 .onAppear {
                     studio.open()
+                    let store = studio.libraryStore
+                    Task { await store.sweepDiscardedTakes(in: RenderMeasurement.renders) }
                     let studio = studio
                     player.describe = { url in
                         guard let take = studio.history.first(where: { $0.audio == url }) else {
@@ -38,7 +40,8 @@ struct CantisMobileApp: App {
                     }
                     if next == .background {
                         // A render cannot continue in the background. A playing take or mix keeps going on the
-                        // Lock Screen; anything paused is released so Now Playing does not show stale controls.
+                        // Lock Screen, and one a call paused stays there to resume. Anything the musician paused
+                        // is released so Now Playing does not show stale controls.
                         studio.cancelForBackground()
                         audio.enterBackground()
                     }
