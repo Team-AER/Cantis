@@ -10,6 +10,8 @@ struct MobileTakeReadyPill: View {
     /// The sleeve is in flight to Library and is drawn by the workspace instead.
     let sleeveHidden: Bool
     let didPrint: () -> Void
+    /// The sleeve's frame in global coordinates, where a sleeve handed over from Compose lands.
+    var located: (_ sleeve: CGRect) -> Void = { _ in }
     let open: (_ sleeve: CGRect) -> Void
     let dismiss: () -> Void
 
@@ -66,7 +68,10 @@ struct MobileTakeReadyPill: View {
                 Rectangle().scaleEffect(x: revealed || reduceMotion ? 1 : 0.001, anchor: .leading)
             }
             .opacity(sleeveHidden || (reduceMotion && !revealed) ? 0 : 1)
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { sleeveFrame = $0 }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                sleeveFrame = frame
+                located(frame)
+            }
             .accessibilityHidden(true)
     }
 }
