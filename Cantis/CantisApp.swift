@@ -53,6 +53,7 @@ struct CantisApp: App {
     @State private var settingsViewModel: SettingsViewModel
     @State private var soundTraining: SoundTrainingService
     private let soundLibrary: SoundLibraryStore
+    @State private var recordings: RecordingLibraryViewModel
     @State private var engine: NativeInferenceEngine
 
     private let modelContainer: ModelContainer?
@@ -80,6 +81,9 @@ struct CantisApp: App {
         soundLibrary = Self.isLayoutAudit
             ? SoundLibraryStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Audit-\(UUID())"))
             : SoundLibraryStore()
+        _recordings = State(initialValue: RecordingLibraryViewModel(store: Self.isLayoutAudit
+            ? RecordingLibraryStore(root: FileManager.default.temporaryDirectory.appending(path: "Cantis-Recordings-Audit-\(UUID())"))
+            : RecordingLibraryStore()))
         _engine = State(initialValue: engine)
         let draft = GenerationViewModel(engine: engine)
         _settingsViewModel = State(initialValue: settings)
@@ -121,6 +125,7 @@ struct CantisApp: App {
                     .environment(sidebarViewModel)
                     .environment(generationViewModel)
                     .environment(historyViewModel)
+                    .environment(recordings)
                     .environment(playerViewModel)
                     .environment(editor)
                     .environment(settingsViewModel)

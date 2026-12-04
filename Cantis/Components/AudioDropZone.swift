@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct AudioDropZone: View {
     @Binding var selectedFileURL: URL?
@@ -35,10 +34,7 @@ struct AudioDropZone: View {
         .accessibilityLabel("Choose \(title.lowercased())")
         .help("Choose an audio file or drag one here from Finder")
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first, url.isFileURL,
-                  let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType ?? UTType(filenameExtension: url.pathExtension),
-                  type.conforms(to: .audio)
-            else { return false }
+            guard let url = urls.first, AudioDrop.audioFiles([url]) == [url] else { return false }
             selectedFileURL = url
             return true
         } isTargeted: { inside in

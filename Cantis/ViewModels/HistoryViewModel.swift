@@ -2,9 +2,17 @@ import Foundation
 import Observation
 import SwiftData
 
+/// Library's two collections: generated takes and recordings the musician brought in.
+enum LibraryCollection: String, CaseIterable, Identifiable {
+    case takes = "Takes"
+    case recordings = "Recordings"
+    var id: Self { self }
+}
+
 @MainActor
 @Observable
 final class HistoryViewModel {
+    var collection: LibraryCollection = .takes
     var query = ""
     var tracks: [GeneratedTrack] = []
     var selectedTrack: GeneratedTrack?
