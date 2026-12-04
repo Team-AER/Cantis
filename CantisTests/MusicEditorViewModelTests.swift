@@ -344,6 +344,34 @@ final class MusicEditorViewModelTests: XCTestCase {
         XCTAssertEqual(editor.selectedTrack, matched)
     }
 
+    func testDroppedAudioJoinsAtTheInsertionPointNamedAfterItsTake() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let first = try AudioFixtures.sineWave(frequency: 220, duration: 0.4)
+        let last = try AudioFixtures.sineWave(frequency: 330, duration: 0.4)
+        let take = try AudioFixtures.sineWave(frequency: 440, duration: 0.4)
+        let queued = try AudioFixtures.sineWave(frequency: 550, duration: 0.4)
+        defer {
+            for url in [root, first, last, take, queued] { try? FileManager.default.removeItem(at: url) }
+        }
+        let editor = MusicEditorViewModel(store: MixSessionStore(root: root))
+        editor.trackTitle = { $0 == take ? "Evening take" : nil }
+        editor.importFiles([first, last])
+        try await settle(editor)
+        let before = editor.session.tracks
+
+        editor.importFiles([take], at: 1)
+        // A drop while the editor is busy waits, then joins the end of the mix.
+        editor.importFiles([queued], at: 0)
+        try await settle(editor)
+
+        XCTAssertNil(editor.errorMessage)
+        let names = editor.session.tracks.map(\.name)
+        XCTAssertEqual(names, [before[0].name, "Evening take", before[1].name, queued.deletingPathExtension().lastPathComponent])
+        editor.undo()
+        editor.undo()
+        XCTAssertEqual(editor.session.tracks, before)
+    }
+
     private func settle(_ editor: MusicEditorViewModel) async throws {
         let deadline = ContinuousClock.now + .seconds(12)
         while editor.busy, ContinuousClock.now < deadline {

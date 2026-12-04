@@ -90,12 +90,14 @@ struct CantisApp: App {
         _generationViewModel = State(initialValue: draft)
 
         do {
-            modelContainer = try ModelContainer(
+            let container = try ModelContainer(
                 for: GeneratedTrack.self,
                 Preset.self,
                 Tag.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: Self.isLayoutAudit)
             )
+            editor.trackTitle = { HistoryService(context: container.mainContext).track(forAudioAt: $0)?.title }
+            modelContainer = container
             modelContainerError = nil
         } catch {
             modelContainer = nil

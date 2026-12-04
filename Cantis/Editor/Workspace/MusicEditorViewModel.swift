@@ -24,6 +24,8 @@ final class MusicEditorViewModel {
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var pendingImports: [(URL, String?, Double)] = []
     @ObservationIgnored var willPlay: (() -> Void)?
+    /// Names an added file after its Library take, when it is one.
+    @ObservationIgnored var trackTitle: @MainActor (URL) -> String? = { _ in nil }
     @ObservationIgnored private var loadFailed = false
     private var openingOnboardingPiano = false
 
@@ -104,7 +106,17 @@ final class MusicEditorViewModel {
         }
     }
 
-    func importFiles(_ urls: [URL]) { importAudio(urls.map { ($0, nil, 0) }) }
+    /// Adds files as new tracks before `index`, or after the last track. While the editor is
+    /// busy they wait and join the end of the mix.
+    func importFiles(_ urls: [URL], at index: Int? = nil) {
+        guard !loadFailed else { return }
+        let files = urls.map { ($0, nil as String?, 0.0) }
+        if busy {
+            pendingImports += files
+        } else {
+            importAudio(files, at: index)
+        }
+    }
 
     func addRedraw(_ url: URL, sourceID: UUID, in mixID: UUID, instrument: InstrumentLayer?) {
         guard !busy, !loadFailed, session.id == mixID,
@@ -136,7 +148,7 @@ final class MusicEditorViewModel {
         }
     }
 
-    private func importAudio(_ files: [(URL, String?, Double)]) {
+    private func importAudio(_ files: [(URL, String?, Double)], at index: Int? = nil) {
         guard !busy, !loadFailed, !files.isEmpty else { return }
         let store = self.store, id = session.id
         run("Adding audio…") { _ in
@@ -149,7 +161,7 @@ final class MusicEditorViewModel {
                 try Task.checkCancellation()
                 let (url, name, offset) = entry
                 do {
-                    let title = Self.shortTitle(name ?? url.deletingPathExtension().lastPathComponent)
+                    let title = Self.shortTitle(name ?? self.trackTitle(url) ?? url.deletingPathExtension().lastPathComponent)
                     var newTracks = try await Self.background { try store.importAudio(url, into: id, name: title) }
                     if firstTitle == nil, !newTracks.isEmpty { firstTitle = title }
                     for i in newTracks.indices { newTracks[i].offset = max(0, offset) }
@@ -164,7 +176,8 @@ final class MusicEditorViewModel {
                 if changed.tracks.isEmpty, changed.title == "Untitled mix" {
                     changed.title = firstTitle ?? first.name
                 }
-                changed.tracks += tracks
+                let position = min(max(0, index ?? changed.tracks.count), changed.tracks.count)
+                changed.tracks.insert(contentsOf: tracks, at: position)
                 try self.commit(changed)
                 self.selectedID = first.id
                 adopted = true
