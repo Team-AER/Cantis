@@ -29,6 +29,9 @@ struct MobileComposeView: View {
     @State private var inlineActionVisible = true
     @State private var briefToken = 0
     @State private var presetChoices = 0
+    @State private var dropTargeted = false
+    @State private var audioDrops = 0
+    @State private var recentRecordings: [MobilePersonalRecording] = []
 
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
@@ -290,9 +293,8 @@ struct MobileComposeView: View {
                     }
                 }
                 let mode = studio.draft.mode
-                let slot: MobileComposeAudioSlot = mode.requiresReferAudio ? .reference : .source
-                let label = mode.requiresReferAudio ? "reference" : "source"
-                recording(studio.draft.selectedAudio, slot: slot, name: label, supportsRange: mode == .repaint)
+                recording(studio.draft.selectedAudio, slot: primaryAudioSlot, name: mode.requiresReferAudio ? "reference" : "source",
+                          supportsRange: mode == .repaint)
                 if mode == .cover {
                     if studio.draft.coverReference != nil || showCoverReference {
                         rule
@@ -308,11 +310,20 @@ struct MobileComposeView: View {
                 if studio.importingAudio { ProgressView("Importing recording") }
             }
             .padding(14)
-            .background(StudioPalette.panel, in: .rect(cornerRadius: 14))
+            .background(dropTargeted ? StudioPalette.cobalt.opacity(0.13) : StudioPalette.panel, in: .rect(cornerRadius: 14))
             .overlay {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule)
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(dropTargeted ? StudioPalette.ink : StudioPalette.rule, lineWidth: dropTargeted ? 2 : 1)
                     .allowsHitTesting(false)
             }
+            // Audio from Library, Files or another app drops straight into the recording this task needs.
+            .dropDestination(for: URL.self) { urls, _ in
+                dropAudio(urls)
+            } isTargeted: { inside in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { dropTargeted = inside }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: audioDrops)
+            .task(id: studio.recordingsRevision) { await loadRecentRecordings() }
             briefCard
             primaryAction(fullWidth: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -489,13 +500,53 @@ struct MobileComposeView: View {
                 Text("Choose a \(name) recording")
                     .font(.subheadline.weight(.semibold))
                     .accessibilityHidden(true)
+                if !recentRecordings.isEmpty {
+                    MobileRecentSleeves(title: "Recent recordings", items: recentRecordings, name: \.title, tags: { _ in [] },
+                                        hint: "Uses this recording as the \(name).") { recording in
+                        editing = nil
+                        do { try studio.useRecording(recording, in: slot) }
+                        catch { studio.message = error.localizedDescription }
+                    }
+                    .padding(.vertical, 4)
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { audioRoutes(slot: slot, name: name) }
                     VStack(alignment: .leading, spacing: 8) { audioRoutes(slot: slot, name: name) }
                 }
+                if !compact && slot == primaryAudioSlot {
+                    Text("Or drop an audio file here.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .disabled(studio.importingAudio)
         }
+    }
+
+    private var primaryAudioSlot: MobileComposeAudioSlot {
+        studio.draft.mode.requiresReferAudio ? .reference : .source
+    }
+
+    /// The newest Library recordings whose audio is still on disk.
+    private func loadRecentRecordings() async {
+        let contents = await studio.libraryStore.contents()
+        guard !Task.isCancelled else { return }
+        recentRecordings = Array(contents.recordings.lazy.filter { !contents.missingAudio.contains($0.id) }.prefix(3))
+    }
+
+    private func dropAudio(_ urls: [URL]) -> Bool {
+        guard !rendering, !studio.importingAudio, let url = urls.first(where: Self.isAudioFile) else { return false }
+        editing = nil
+        audioDrops &+= 1
+        let slot = primaryAudioSlot
+        Task { await studio.importAudio(url, into: slot) }
+        return true
+    }
+
+    private static func isAudioFile(_ url: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType ?? UTType(filenameExtension: url.pathExtension)
+        return type?.conforms(to: .audio) == true
     }
 
     /// A recording can come from Library, without importing it again, or from Files.
@@ -945,7 +996,7 @@ struct MobileComposeView: View {
 }
 
 /// Printed jackets press in slightly under a finger and lift under a pointer.
-private struct MobileJacketButtonStyle: ButtonStyle {
+struct MobileJacketButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
