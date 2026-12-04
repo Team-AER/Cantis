@@ -7,7 +7,8 @@ struct ModelDownloadSheet: View {
 
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(SettingsViewModel.self) private var settings
-    @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDetails = false
@@ -107,9 +108,9 @@ struct ModelDownloadSheet: View {
                         .disabled(requested || !engine.canBeginModelOperation)
                     } else if request.local {
                         Button("Open model settings") {
-                            settings.advancedStudio = true
-                            sidebar.selectedSection = .settings
+                            settingsPane = .models
                             dismiss()
+                            openSettings()
                         }
                         .buttonStyle(.borderedProminent)
                     }

@@ -418,7 +418,7 @@ final class ViewModelTests: XCTestCase {
         sidebar.hasLibraryActivity = { true }
         sidebar.selectedSection = .soundLibrary
         XCTAssertFalse(sidebar.showPlayer)
-        sidebar.selectedSection = .settings
+        sidebar.selectedSection = .musicEditor
         XCTAssertFalse(sidebar.showPlayer)
         sidebar.selectedSection = .history
         XCTAssertTrue(sidebar.showPlayer)
@@ -429,7 +429,7 @@ final class ViewModelTests: XCTestCase {
         sidebar.selectedSection = .generate
         XCTAssertTrue(sidebar.showPlayer)
 
-        sidebar.selectedSection = .settings
+        sidebar.selectedSection = .musicEditor
         sidebar.hasLibraryActivity = { false }
         sidebar.selectedSection = .generate
         XCTAssertFalse(sidebar.showPlayer)

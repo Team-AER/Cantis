@@ -155,6 +155,12 @@ struct CantisApp: App {
                     .disabled(engine.isOnboarding)
             }
         }
+
+        Settings {
+            SettingsView()
+                .environment(settingsViewModel)
+                .environment(engine)
+        }
     }
 }
 

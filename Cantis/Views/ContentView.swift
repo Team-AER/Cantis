@@ -239,8 +239,6 @@ struct ContentView: View {
                         }
                     case .soundLibrary:
                         SoundLibraryView(store: soundLibrary)
-                    case .settings:
-                        SettingsView()
                     }
                 }
                 .frame(maxWidth: .infinity)

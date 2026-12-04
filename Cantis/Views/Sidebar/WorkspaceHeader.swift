@@ -106,7 +106,6 @@ private struct WorkspaceHeader: View {
         case .soundLibrary: "square.stack.3d.up"
         case .history: "clock.arrow.circlepath"
         case .musicEditor: "slider.horizontal.3"
-        case .settings: "gearshape"
         }
     }
 
@@ -151,22 +150,19 @@ private struct WorkspacePlayerButton: View {
     }
 }
 
+/// Opens the Settings window. The app menu's Settings… item owns ⌘,.
 private struct WorkspaceSettingsButton: View {
     let width: CGFloat
-    @Environment(SidebarViewModel.self) private var sidebar
-    @Environment(GenerationViewModel.self) private var draft
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Button {
-            sidebar.open(.settings, in: draft)
+            openSettings()
         } label: {
             workspaceToolbarIcon("gearshape", width: width)
         }
-        .symbolVariant(sidebar.selectedSection == .settings ? .fill : .none)
         .accessibilityLabel("Settings")
-        .accessibilityAddTraits(sidebar.selectedSection == .settings ? .isSelected : [])
         .accessibilityIdentifier("rail-settings")
-        .keyboardShortcut(",", modifiers: .command)
         .help("Settings (⌘,)")
     }
 }

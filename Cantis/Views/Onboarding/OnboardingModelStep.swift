@@ -5,7 +5,8 @@ import SwiftUI
 struct OnboardingModelStep: View {
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(SettingsViewModel.self) private var settings
-    @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
     @State private var requested = false
     @State private var failure: String?
 
@@ -19,10 +20,7 @@ struct OnboardingModelStep: View {
                 row("The editor is ready", "Music generation needs macOS 27 and Core AI.", icon: "waveform") { EmptyView() }
             } else if engine.selectedCustomModelMissing {
                 row("Choose a music model", "Your selected custom model is unavailable.", icon: "waveform") {
-                    Button("Model settings") {
-                        sidebar.selectedSection = .settings
-                        engine.isOnboarding = false
-                    }
+                    Button("Model settings", action: openModelSettings)
                 }
             } else if let name = request.downloadingName {
                 let percent = engine.downloadProgress.formatted(.percent.precision(.fractionLength(0)))
@@ -60,17 +58,19 @@ struct OnboardingModelStep: View {
                 }
             } else {
                 row(request.name + " needs setup", "Manage this model’s files in Settings.", icon: "folder") {
-                    Button("Model settings") {
-                        settings.advancedStudio = true
-                        sidebar.selectedSection = .settings
-                        engine.isOnboarding = false
-                    }
+                    Button("Model settings", action: openModelSettings)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .buttonStyle(.bordered)
         .controlSize(.regular)
+    }
+
+    private func openModelSettings() {
+        settingsPane = .models
+        engine.isOnboarding = false
+        openSettings()
     }
 
     @ViewBuilder
