@@ -39,11 +39,20 @@ struct MobileLibraryView: View {
     @State private var exportTake: RenderMeasurement?
     @State private var pendingDeletion: MobilePersonalRecording?
     @State private var deleting = false
+    /// Recordings that share a name and day with another, so their rows add the time of day.
+    @State private var recordingsShowingTime: Set<UUID> = []
+    @State private var recordingsMissingAudio: Set<UUID> = []
+    @State private var takesWithAudio: Set<UUID> = []
 
     private enum Scope: String, CaseIterable, Identifiable {
         case takes = "Takes"
         case recordings = "Recordings"
         var id: Self { self }
+    }
+
+    private struct TakeAudioCheck: Hashable {
+        let takes: [UUID]
+        let active: Bool
     }
 
     private struct ImportFeedback: Equatable {
@@ -137,6 +146,13 @@ struct MobileLibraryView: View {
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.audio],
                       allowsMultipleSelection: true, onCompletion: importRecordings)
         .task(id: studio.recordingsRevision) { await reload() }
+        .task(id: TakeAudioCheck(takes: studio.history.map(\.id), active: scenePhase == .active)) {
+            let audio = studio.history.map { ($0.id, $0.audio) }
+            let present = await Task.detached(priority: .utility) {
+                Set(audio.filter { MobileLibraryStore.hasFile(at: $0.1) }.map(\.0))
+            }.value
+            if !Task.isCancelled { takesWithAudio = present }
+        }
         .task(id: sleeveFlight?.token) {
             guard let token = sleeveFlight?.token else { return }
             try? await Task.sleep(for: .milliseconds(380))
@@ -256,6 +272,7 @@ struct MobileLibraryView: View {
                                          closeDetail()
                                          showingImporter = true
                                      }, onDelete: {
+                                         waveforms.forget(url)
                                          recordingID = nil
                                          closeDetail()
                                      })
@@ -388,7 +405,7 @@ struct MobileLibraryView: View {
                                        description: Text("Open a take to add it to favorites."))
             } else {
                 MobileLibraryEmptyTakes(starters: Array(studio.starterPresets.reversed()),
-                                        columns: typeSize.isAccessibilitySize ? 1 : (wide ? 4 : 2),
+                                        columns: sleeveColumns,
                                         startersEnabled: studio.active == nil,
                                         choose: { preset in
                                             studio.loadPreset(preset)
@@ -402,7 +419,7 @@ struct MobileLibraryView: View {
                                          sleeveHidden: sleeveFlight?.take.id == take.id,
                                          open: { open(take, source: $0, wide: wide) })
                         .contextMenu { takeMenu(take) }
-                        .mobileLibraryDraggable(take.status == .complete && MobileLibraryStore.hasFile(at: take.audio) ? take.audio : nil) {
+                        .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil) {
                             RecordSleeve(name: take.libraryTitle, tags: take.libraryTags).frame(width: 96, height: 96)
                         }
                         .matchedTransitionSource(id: take.id, in: compactTransition)
@@ -423,10 +440,9 @@ struct MobileLibraryView: View {
                 MobileLibraryEmptyRecordings(canImport: canImport) { showingImporter = true }
             }
         } else {
-            let collisions = Self.sharedNameAndDay(recordings)
             Divider().overlay(StudioPalette.rule)
             ForEach(entries) { recording in
-                recordingRow(recording, wide: wide, showsTime: collisions.contains(Self.nameAndDay(recording)))
+                recordingRow(recording, wide: wide, showsTime: recordingsShowingTime.contains(recording.id))
                     .overlay(alignment: .bottom) { Divider().overlay(StudioPalette.rule).allowsHitTesting(false) }
                     .id("recording-" + recording.id.uuidString)
             }
@@ -449,7 +465,7 @@ struct MobileLibraryView: View {
     private func recordingRow(_ recording: MobilePersonalRecording, wide: Bool, showsTime: Bool) -> some View {
         let selected = wide ? recording.id == (selectedRecording ?? matchingRecordings.first)?.id : recording.id.uuidString == recordingID
         let url = store.recordingURL(recording)
-        let available = MobileLibraryStore.hasFile(at: url)
+        let available = !recordingsMissingAudio.contains(recording.id)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 MobileSleevePlayButton(recording: recording, audio: url, cache: store.waveformCacheURL(recording),
@@ -537,7 +553,7 @@ struct MobileLibraryView: View {
 
     /// The same actions the take player offers, without opening it.
     @ViewBuilder private func takeMenu(_ run: RenderMeasurement) -> some View {
-        let audio = MobileLibraryStore.hasFile(at: run.audio)
+        let audio = takesWithAudio.contains(run.id)
         let idle = studio.active == nil
         if idle && run.status != .running {
             if audio && run.status == .complete {
@@ -578,6 +594,7 @@ struct MobileLibraryView: View {
             defer { deleting = false }
             do {
                 try await MobileRecordingDetail.delete(recording, from: studio, player: player)
+                waveforms.forget(store.recordingURL(recording))
                 if recordingID == recording.id.uuidString {
                     recordingID = nil
                     closeDetail()
@@ -588,16 +605,13 @@ struct MobileLibraryView: View {
         }
     }
 
-    private static func nameAndDay(_ recording: MobilePersonalRecording) -> String {
-        let day = Calendar.current.startOfDay(for: recording.createdAt).timeIntervalSinceReferenceDate
-        return "\(recording.title.lowercased())|\(day)"
-    }
-
-    /// Name-and-day keys held by more than one recording. Those rows add the time of day.
-    private static func sharedNameAndDay(_ recordings: [MobilePersonalRecording]) -> Set<String> {
-        var counts: [String: Int] = [:]
-        for recording in recordings { counts[nameAndDay(recording), default: 0] += 1 }
-        return Set(counts.filter { $0.value > 1 }.keys)
+    /// Recordings whose title and calendar day match another recording's.
+    private static func sharingNameAndDay(_ recordings: [MobilePersonalRecording]) -> Set<UUID> {
+        let calendar = Calendar.current
+        let groups = Dictionary(grouping: recordings) {
+            "\($0.title.lowercased())|\(calendar.startOfDay(for: $0.createdAt).timeIntervalSinceReferenceDate)"
+        }
+        return Set(groups.values.filter { $0.count > 1 }.flatMap { $0.map(\.id) })
     }
 
     @ViewBuilder private func recordingActions(_ recording: MobilePersonalRecording, available: Bool) -> some View {
@@ -681,6 +695,8 @@ struct MobileLibraryView: View {
         guard !Task.isCancelled else { return }
         favorites = contents.favorites
         recordings = contents.recordings
+        recordingsMissingAudio = contents.missingAudio
+        recordingsShowingTime = Self.sharingNameAndDay(contents.recordings)
         issues = contents.issues
     }
 
@@ -720,9 +736,13 @@ struct MobileLibraryView: View {
                     studio.recordingsDidChange()
                 }
                 if !reused.isEmpty {
-                    let message = reused.count == 1
-                        ? "\(reused[0]) is already in your library, so Cantis selected it."
-                        : "\(reused.count) files were already in your library and weren’t added again."
+                    let message = if urls.count == 1 {
+                        "\(reused[0]) is already in your library, so Cantis selected it."
+                    } else if reused.count == 1 {
+                        "\(reused[0]) was already in your library and wasn’t added again."
+                    } else {
+                        "\(reused.count) files were already in your library and weren’t added again."
+                    }
                     notice = message
                     AccessibilityNotification.Announcement(message).post()
                 }

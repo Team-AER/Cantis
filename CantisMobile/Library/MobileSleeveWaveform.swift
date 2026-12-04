@@ -6,9 +6,15 @@ import SwiftUI
 final class MobileSleeveWaveforms {
     nonisolated static let bins = 36
 
+    /// An empty envelope records a file that couldn't be decoded, so it isn't opened again.
     private var memory: [URL: [Float]] = [:]
+    /// A one-byte cache file marks the same failure across launches.
+    private nonisolated static let failure = Data([0xFF])
 
+    /// The envelope already read for this file. Empty means decoding failed.
     func cached(_ audio: URL) -> [Float]? { memory[audio] }
+
+    func forget(_ audio: URL) { memory[audio] = nil }
 
     func peaks(for audio: URL, cache: URL) async -> [Float]? {
         if let peaks = memory[audio] { return peaks }
@@ -17,12 +23,18 @@ final class MobileSleeveWaveforms {
         return peaks
     }
 
+    /// Returns nil only when cancelled, so a later pass can try again.
     @concurrent private static func load(_ audio: URL, cache: URL) async -> [Float]? {
-        if let data = try? Data(contentsOf: cache), data.count == bins {
-            return data.map { Float($0) / 255 }
+        if let data = try? Data(contentsOf: cache) {
+            if data.count == bins { return data.map { Float($0) / 255 } }
+            if data == failure { return [] }
         }
         let timeline = await MobilePreviewWaveform.read(from: audio)
-        guard !timeline.isEmpty, !Task.isCancelled else { return nil }
+        guard !Task.isCancelled else { return nil }
+        guard !timeline.isEmpty else {
+            try? failure.write(to: cache, options: .atomic)
+            return []
+        }
         let peaks = (0..<bins).map { bin in
             let start = bin * timeline.count / bins
             let end = max(start + 1, (bin + 1) * timeline.count / bins)
@@ -98,7 +110,7 @@ struct MobileSleevePlayButton: View {
             do { try player.toggle(audio) } catch { failed(error) }
         } label: {
             ZStack(alignment: .bottomTrailing) {
-                if let peaks = peaks ?? waveforms.cached(audio) {
+                if let peaks = peaks ?? waveforms.cached(audio), !peaks.isEmpty {
                     MobileSleeveWaveform(peaks: peaks,
                                          progress: loaded && player.duration > 0 ? player.currentTime / player.duration : nil)
                 } else {

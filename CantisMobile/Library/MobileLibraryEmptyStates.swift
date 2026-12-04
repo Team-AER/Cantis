@@ -4,7 +4,8 @@ import SwiftUI
 /// dashed slot for a new brief. The first take prints where the musician is already looking.
 struct MobileLibraryEmptyTakes: View {
     let starters: [MobileNamedPreset]
-    let columns: Int
+    /// The populated grid's columns, so the first take prints at the same size as the ghosts.
+    let columns: [GridItem]
     let startersEnabled: Bool
     let choose: (MobileNamedPreset) -> Void
     let compose: () -> Void
@@ -13,8 +14,7 @@ struct MobileLibraryEmptyTakes: View {
         VStack(alignment: .leading, spacing: 18) {
             MobileLibraryEmptyHeading(title: "Press your first take",
                                       detail: "Tap a starter jacket to write its brief in Compose, or start your own.")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: max(1, columns)),
-                      alignment: .leading, spacing: 20) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                 ForEach(starters.prefix(3)) { preset in
                     Button { choose(preset) } label: {
                         MobileLibraryGhostSlot(title: preset.name,
@@ -31,7 +31,7 @@ struct MobileLibraryEmptyTakes: View {
                     .accessibilityHint("Writes this starter brief in Compose")
                 }
                 Button(action: compose) {
-                    MobileLibraryGhostSlot(title: "Your own brief", detail: "Compose") {
+                    MobileLibraryGhostSlot(title: "Your own brief", detail: "Compose", dashed: true) {
                         Image(systemName: "plus")
                             .font(.title.weight(.light))
                             .foregroundStyle(StudioPalette.ink)
@@ -117,17 +117,20 @@ struct MobileLibraryEmptyHeading: View {
 private struct MobileLibraryGhostSlot<Art: View>: View {
     let title: String
     let detail: String
+    var dashed = false
     @ViewBuilder let art: Art
 
     var body: some View {
+        // Same geometry as MobileLibraryTakeRow: a full-width square sleeve, then the caption.
         VStack(alignment: .leading, spacing: 7) {
             art
-                .padding(8)
                 .aspectRatio(1, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(StudioPalette.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    if dashed {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(StudioPalette.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    }
                 }
             Text(title).font(.headline).lineLimit(2)
             Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
