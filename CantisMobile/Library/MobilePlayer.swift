@@ -1,6 +1,7 @@
 import AVFAudio
 import Foundation
 import Observation
+import SwiftUI
 
 @MainActor @Observable
 final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
@@ -11,6 +12,34 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
 
     @ObservationIgnored private var audio: AVAudioPlayer?
     @ObservationIgnored private var clock: Task<Void, Never>?
+    /// Names a file for the system's Now Playing surfaces. Takes supply their brief and style tags so
+    /// Control Centre shows the same sleeve as Library. Playback stops when the app leaves the foreground,
+    /// so these controls apply while the app is active.
+    @ObservationIgnored var describe: @MainActor (URL) -> (title: String, tags: [String]) = {
+        ($0.deletingPathExtension().lastPathComponent, [])
+    }
+    @ObservationIgnored private var nowPlaying: NowPlayingSession!
+
+    override init() {
+        super.init()
+        nowPlaying = NowPlayingSession(commands: .init(
+            play: { [weak self] in
+                guard let self, let url else { return false }
+                return isPlaying || (try? toggle(url)) != nil
+            },
+            pause: { [weak self] in
+                guard let self, let url else { return false }
+                return !isPlaying || (try? toggle(url)) != nil
+            },
+            toggle: { [weak self] in
+                guard let self, let url else { return false }
+                return (try? toggle(url)) != nil
+            },
+            seek: { [weak self] time in
+                guard let self, let url else { return false }
+                return (try? seek(to: time, in: url)) != nil
+            }))
+    }
 
     func toggle(_ url: URL) throws {
         let audio = try load(url)
@@ -18,6 +47,7 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
             audio.pause()
             updateTime()
             stopClock()
+            publishNowPlaying()
             return
         }
 
@@ -28,6 +58,7 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
         guard audio.play() else { throw PlaybackError.couldNotPlay }
         updateTime()
         isPlaying = true
+        publishNowPlaying()
         clock?.cancel()
         clock = Task { [weak self] in
             while !Task.isCancelled {
@@ -47,6 +78,7 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
         }
         audio.currentTime = target
         currentTime = target
+        publishNowPlaying()
     }
 
     func stop() {
@@ -56,6 +88,7 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
         url = nil
         currentTime = 0
         duration = 0
+        nowPlaying.clear()
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -64,6 +97,7 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
             guard let self, let audio, ObjectIdentifier(audio) == finished, !audio.isPlaying else { return }
             if flag { currentTime = duration }
             stopClock()
+            publishNowPlaying()
         }
     }
 
@@ -83,6 +117,7 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
         guard audio?.isPlaying == true else {
             if let audio, audio.currentTime > 0 { updateTime() }
             stopClock()
+            publishNowPlaying()
             return false
         }
         updateTime()
@@ -91,6 +126,24 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
 
     private func updateTime() {
         if let audio { currentTime = min(duration, max(0, audio.currentTime)) }
+    }
+
+    private func publishNowPlaying() {
+        guard let url, duration > 0 else {
+            nowPlaying.clear()
+            return
+        }
+        let (title, tags) = describe(url)
+        nowPlaying.update(.init(title: title, artist: "Cantis", duration: duration, elapsed: currentTime, isPlaying: isPlaying),
+                          artworkKey: url.absoluteString + "|" + title) {
+            NowPlayingSession.artwork {
+                ZStack {
+                    StudioPalette.backdrop
+                    RecordSleeve(name: title, tags: tags).padding(36)
+                }
+                .environment(\.colorScheme, .dark)
+            }
+        }
     }
 
     private func stopClock() {

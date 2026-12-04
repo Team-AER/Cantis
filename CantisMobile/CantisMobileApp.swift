@@ -12,10 +12,21 @@ struct CantisMobileApp: App {
         WindowGroup {
             MobileWorkspace(studio: studio, player: player, mix: mix, installer: installer)
                 .preferredColorScheme(.dark)
-                .onAppear { studio.open() }
+                .onAppear {
+                    studio.open()
+                    let studio = studio
+                    player.describe = { url in
+                        guard let take = studio.history.first(where: { $0.audio == url }) else {
+                            return (url.deletingPathExtension().lastPathComponent, [])
+                        }
+                        return (take.libraryTitle, take.libraryTags)
+                    }
+                }
                 .onChange(of: phase) { _, next in
                     if next == .active { studio.refreshModel() }
                     if next == .background {
+                        // There is no background audio mode, so playback ends here and both players clear
+                        // Now Playing. System controls apply while the app is active.
                         studio.cancelForBackground()
                         player.stop()
                         mix.stop()

@@ -11,11 +11,17 @@ struct MobilePreviewControls: View {
     @State private var errorMessage: String?
     @State private var peaks: [Float] = []
     @State private var measuredDuration: TimeInterval?
+    @State private var scrubbedTime: TimeInterval?
+    @State private var scrubbing = false
 
     private var selected: Bool { player.url == url }
     private var isPlaying: Bool { selected && player.isPlaying }
     private var duration: TimeInterval { selected ? player.duration : (measuredDuration ?? nominalDuration) }
-    private var position: TimeInterval { scrubFraction.map { $0 * duration } ?? (selected ? player.currentTime : 0) }
+    private var position: TimeInterval {
+        if let scrubbedTime { return scrubbedTime }
+        return scrubFraction.map { $0 * duration } ?? (selected ? player.currentTime : 0)
+    }
+    private var positionText: String { "\(Self.timeLabel(position)) of \(Self.timeLabel(duration))" }
 
     var body: some View {
         if playbackEnabled {
@@ -48,9 +54,23 @@ struct MobilePreviewControls: View {
                 .accessibilityRepresentation {
                     Slider(value: Binding(get: { min(duration, position) }, set: seek), in: 0...max(0.001, duration))
                         .accessibilityLabel("Playback position")
-                        .accessibilityValue("\(Self.timeLabel(position)) of \(Self.timeLabel(duration))")
+                        .accessibilityValue(positionText)
                         .accessibilityIdentifier("take-playback-position")
                 }
+            } else {
+                // Until the waveform is read (or if it cannot be), the printed time scrubber stands in for it.
+                StudioSlider("Playback position", value: Binding(get: { min(duration, position) }, set: { time in
+                    if scrubbing { scrubbedTime = time } else { seek(time) }
+                }),
+                             in: 0...max(0.001, duration), style: .time, valueText: positionText,
+                             identifier: "take-playback-position", height: 66) { editing in
+                    scrubbing = editing
+                    if !editing, let time = scrubbedTime {
+                        scrubbedTime = nil
+                        seek(time)
+                    }
+                }
+                .disabled(duration <= 0)
             }
             HStack(spacing: 14) {
                 Button {
@@ -58,6 +78,7 @@ struct MobilePreviewControls: View {
                 } label: {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                         .font(.title3.weight(.semibold))
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
                         .background(StudioPalette.cobalt, in: Circle())
