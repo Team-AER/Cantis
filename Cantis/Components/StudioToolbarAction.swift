@@ -51,6 +51,9 @@ struct StudioToolbarAction: View {
     var generateTitle = "Generate"
     let showSetup: () -> Void
     @State private var choosingModel = false
+    /// Remaining download for the selected model, measured once per setup state
+    /// instead of on every redraw.
+    @State private var downloadSize: String?
     @Environment(GenerationViewModel.self) private var generation
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(SettingsViewModel.self) private var settings
@@ -77,6 +80,11 @@ struct StudioToolbarAction: View {
             .labelStyle(.titleAndIcon)
             .help("Review the music model and download size")
             .accessibilityIdentifier("model-setup-button")
+            .task(id: SetupForecastKey(variant: settings.ditVariant, model: engine.modelState,
+                                       downloading: engine.activeDownloadID)) {
+                let request = ModelDownloadRequest(variant: settings.ditVariant, customModel: nil, engine: engine)
+                downloadSize = request.canDownloadTarget && request.remainingBytes > 0 ? request.downloadSize : nil
+            }
         case .generate:
             Button {
                 generation.generate(in: context)
@@ -103,7 +111,7 @@ struct StudioToolbarAction: View {
             Button {
                 Task { await engine.loadModels() }
             } label: {
-                Label("Reload Model", systemImage: "arrow.clockwise")
+                Label("Reload model", systemImage: "arrow.clockwise")
             }
             .labelStyle(.titleAndIcon)
         case .downloadProgress(let progress):
@@ -127,9 +135,13 @@ struct StudioToolbarAction: View {
     /// same forecast as the download sheet.
     private var setupTitle: String {
         if generation.mode == .instrumentLayer { return "Set up Base…" }
-        guard engine.activeCustomModel == nil else { return "Set Up Model…" }
-        let request = ModelDownloadRequest(variant: settings.ditVariant, customModel: nil, engine: engine)
-        guard request.canDownloadTarget, request.remainingBytes > 0 else { return "Download model…" }
-        return "Download model · " + request.downloadSize
+        guard engine.activeCustomModel == nil else { return "Set up model…" }
+        return downloadSize.map { "Download model · " + $0 } ?? "Download model…"
     }
+}
+
+private struct SetupForecastKey: Equatable {
+    let variant: DiTVariant
+    let model: ModelState
+    let downloading: ModelID?
 }
