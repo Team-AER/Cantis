@@ -35,7 +35,7 @@ struct ModelSetupCard: View {
             if let engineError {
                 Label(engineError, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(StudioPalette.pink)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
@@ -132,7 +132,7 @@ struct ModelSetupCard: View {
                     Label("Free up about " + Self.size(request.remainingBytes - free) + " before downloading.",
                           systemImage: "exclamationmark.triangle")
                         .font(.callout)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(StudioPalette.pink)
                 }
             }
         }
@@ -193,7 +193,7 @@ struct ModelSetupCard: View {
             }
             if let failure, failure != engineError {
                 Label(failure, systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.orange)
+                    .font(.callout).foregroundStyle(StudioPalette.pink)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

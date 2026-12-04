@@ -10,9 +10,12 @@ struct RecordSleeve: View {
     private let print: Print
     private let offset: CGFloat
     var lifted: Bool
+    /// Nil draws the plain record. Otherwise the record carries its printed label, which turns at 33⅓ rpm while
+    /// this is true, as Library's playing take does.
+    var turning: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(name: String, tags: [String], lifted: Bool = false) {
+    init(name: String, tags: [String], lifted: Bool = false, turning: Bool? = nil) {
         let sum = name.utf8.reduce(0) { ($0 * 31 + Int($1)) % 997 }
         let styles = Set(tags.map { $0.lowercased() })
         if !styles.isDisjoint(with: ["electronic", "synth", "driving"]) {
@@ -26,6 +29,7 @@ struct RecordSleeve: View {
         }
         offset = CGFloat(sum % 15) - 7
         self.lifted = lifted
+        self.turning = turning
     }
 
     init(print: Print, lifted: Bool = false) {
@@ -42,6 +46,7 @@ struct RecordSleeve: View {
                     .fill(StudioPalette.backdrop)
                     .overlay { Circle().strokeBorder(.white.opacity(0.43), lineWidth: 0.6) }
                     .overlay { Circle().strokeBorder(.white.opacity(0.18), lineWidth: 0.6).padding(side * 0.09) }
+                    .overlay { if let turning { SleeveRecordLabel(turning: turning) } }
                     .padding(side * 0.06)
                     .offset(x: lifted ? side * 0.23 : 0)
                 Canvas { context, size in
@@ -56,7 +61,7 @@ struct RecordSleeve: View {
                 .overlay { RoundedRectangle(cornerRadius: side * 0.055).strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
             }
             .frame(width: side, height: side)
-            .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.12), value: lifted)
+            .animation(reduceMotion ? nil : StudioMotion.panel, value: lifted)
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
@@ -106,6 +111,53 @@ struct RecordSleeve: View {
             fold.addLine(to: CGPoint(x: x + 15, y: -2))
             fold.closeSubpath()
             context.fill(fold, with: .color(index == 3 ? StudioPalette.cobalt : StudioPalette.backdrop))
+        }
+    }
+}
+
+extension View {
+    /// The one shadow a printed sleeve casts on the page, shared by the pressing, Sounds' version sleeves and the
+    /// sound press.
+    func sleeveShadow() -> some View {
+        shadow(color: .black.opacity(0.48), radius: 3, x: 3, y: 3)
+    }
+}
+
+/// A small record's printed label. It turns with the record and coasts to rest when the record stops.
+private struct SleeveRecordLabel: View {
+    let turning: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var platter = Platter()
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            ZStack {
+                Circle().fill(StudioPalette.pink).frame(width: side / 3, height: side / 3)
+                mark
+            }
+            .frame(width: side, height: side)
+        }
+        .task(id: turning && !reduceMotion) {
+            if turning && !reduceMotion {
+                platter.set(rpm: Platter.rpm(for: 1), at: .now)
+                return
+            }
+            platter.stop(at: .now)
+            let remaining = platter.remainingSpin(at: .now)
+            if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+            if !Task.isCancelled { platter.rest() }
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if platter.isIdle {
+            VinylLabelMark().rotationEffect(.degrees(platter.angle))
+        } else {
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: scenePhase == .background)) { context in
+                VinylLabelMark().rotationEffect(.degrees(platter.angle(at: context.date)))
+            }
         }
     }
 }

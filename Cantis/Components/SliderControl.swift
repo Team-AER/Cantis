@@ -28,7 +28,7 @@ struct SliderControl: View {
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isWarning)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: isWarning)
     }
 
     /// True only when this slider is wired to a memory-impacting threshold and

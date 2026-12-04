@@ -4,7 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Library takes no parameters, so a parent redrawing (as Compose does on every render update)
-/// does not redraw the list.
+/// does not redraw the shelf.
+///
+/// Takes and recordings sit on one sleeve shelf under the pinned masthead, in the rhythm of Compose's presets. An
+/// empty library is the same shelf with starter jackets and waiting slots, so the first take lands in the first slot.
 struct HistoryBrowserView: View {
     @Environment(HistoryViewModel.self) private var viewModel
     @Environment(RecordingLibraryViewModel.self) private var recordings
@@ -14,6 +17,7 @@ struct HistoryBrowserView: View {
     @Environment(GenerationViewModel.self) private var draft
     @Environment(MusicEditorViewModel.self) private var editor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Query(sort: \Preset.updatedAt, order: .reverse) private var presets: [Preset]
     @State private var pendingDelete: GeneratedTrack?
     @State private var pendingRecordingDelete: LibraryRecording?
     /// A recording folder whose record can't be read, offered for deletion from its issue line.
@@ -21,83 +25,128 @@ struct HistoryBrowserView: View {
     @State private var showDeleteAllConfirm = false
     @State private var choosingRecordings = false
     @State private var dropTargeted = false
+    /// Columns on the shelf, for moving up and down with the arrow keys.
+    @State private var columnCount = 4
+    /// The shelf has scrolled under the masthead.
+    @State private var scrolled = false
     @FocusState private var searchFocused: Bool
+    @FocusState private var shelfFocused: Bool
 
-    /// One list shows either collection under the shared masthead.
-    private enum Row: Hashable {
+    /// The slots a young shelf keeps open, as the empty shelf does.
+    private static let slots = 6
+
+    private enum Cell: Identifiable {
         case take(GeneratedTrack)
-        case recording(UUID)
+        case recording(LibraryRecording)
+        case starter(StudioStarterPreset)
+        case ghost(Int)
+
+        var id: String {
+            switch self {
+            case .take(let track): "take." + track.id.uuidString
+            case .recording(let recording): "recording." + recording.id.uuidString
+            case .starter(let preset): "starter." + preset.id
+            case .ghost(let slot): "ghost.\(slot)"
+            }
+        }
     }
 
     private var collection: LibraryCollection { viewModel.collection }
+
+    private var shelfAnimation: Animation { reduceMotion ? StudioMotion.reduced : StudioMotion.layout }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 24) {
                 LibraryMasthead(confirmingDeleteAll: $showDeleteAllConfirm, choosingRecordings: $choosingRecordings,
                                 searchFocused: $searchFocused)
-                Divider()
+                Rectangle().fill(StudioPalette.rule).frame(height: 0.75)
             }
             .padding(.top, 24)
-            .padding(.bottom, 16)
             .studioPageWidth()
-            list
+            shelf
         }
         .background(StudioPalette.backdrop)
     }
 
-    private var list: some View {
-        List(selection: selection) {
-            switch collection {
-            case .takes: takeRows
-            case .recordings: recordingRows
+    private var shelf: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                Group {
+                    switch collection {
+                    case .takes: takeShelf
+                    case .recordings: recordingShelf
+                    }
+                }
+                .padding(.top, 16)
+                .padding(.bottom, 24)
+                .studioPageWidth()
             }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .contentMargins(.horizontal, 0, for: .scrollContent)
-        .contentMargins(.bottom, 24, for: .scrollContent)
-        .accessibilityLabel("Track library")
-        .onDeleteCommand {
-            guard !searchFocused else { return }
-            switch collection {
-            case .takes: pendingDelete = visibleTrack
-            case .recordings: if let selectedRecording { requestDelete(selectedRecording) }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, value in
+                scrolled = value
             }
-        }
-        .onKeyPress(.return) {
-            guard collection == .recordings, !searchFocused, let recording = selectedRecording,
-                  !recordings.missingAudio.contains(recording.id) else { return .ignored }
-            togglePlayback(recording)
-            return .handled
-        }
-        // A recording dragged within its own list is already here, so it neither lights the outline
-        // nor imports again.
-        .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: collection == .recordings, refusesLibraryRecordings: true,
-                                                        targeted: { dropTargeted = $0 }) { audio, _ in
-            let incoming = audio.filter { !recordings.store.holds($0) }
-            if !incoming.isEmpty { importRecordings(incoming) }
-        })
-        .overlay {
-            if dropTargeted && collection == .recordings {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(StudioPalette.ink, style: .init(lineWidth: 2, dash: [6, 4]))
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+            // The shelf fades as it passes under the masthead's rule.
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [StudioPalette.backdrop, StudioPalette.backdrop.opacity(0)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 22)
+                    .opacity(scrolled ? 1 : 0)
+                    .animation(reduceMotion ? nil : StudioMotion.quick, value: scrolled)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .focusable()
+            .focused($shelfFocused)
+            .focusEffectDisabled()
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                guard let id = move(press.key) else { return .ignored }
+                withAnimation(reduceMotion ? nil : StudioMotion.quick) { proxy.scrollTo(id) }
+                return .handled
+            }
+            .onKeyPress(.return) {
+                guard !searchFocused else { return .ignored }
+                switch collection {
+                case .takes:
+                    guard let track = visibleTrack else { return .ignored }
+                    play(track)
+                case .recordings:
+                    guard let recording = selectedRecording, !recordings.missingAudio.contains(recording.id) else { return .ignored }
+                    togglePlayback(recording)
+                }
+                return .handled
+            }
+            .accessibilityLabel("Track library")
+            .onDeleteCommand {
+                guard !searchFocused else { return }
+                switch collection {
+                case .takes: pendingDelete = visibleTrack
+                case .recordings: if let selectedRecording { requestDelete(selectedRecording) }
+                }
+            }
+            // A recording dragged within its own shelf is already here, so it neither lights the outline
+            // nor imports again.
+            .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: collection == .recordings, refusesLibraryRecordings: true,
+                                                            targeted: { dropTargeted = $0 }) { audio, _ in
+                let incoming = audio.filter { !recordings.store.holds($0) }
+                if !incoming.isEmpty { importRecordings(incoming) }
+            })
+            .overlay {
+                if dropTargeted && collection == .recordings {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(StudioPalette.ink, style: .init(lineWidth: 2, dash: [6, 4]))
+                        .padding(.horizontal, 20).padding(.vertical, 6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
         }
-        // A plain macOS List adds 8 points around its rows even with zero row insets.
-        .padding(.horizontal, -8)
-        .studioPageWidth()
         .onAppear {
             viewModel.refresh(context: modelContext)
         }
         .task { await recordings.reload() }
         .onDisappear { recordings.cancelWaveforms() }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: recordings.loaded)
         .onChange(of: viewModel.query) { _, _ in
-            viewModel.refresh(context: modelContext)
+            withAnimation(shelfAnimation) { viewModel.refresh(context: modelContext) }
         }
         .task(id: recordings.notice) {
             guard recordings.notice != nil else { return }
@@ -122,7 +171,7 @@ struct HistoryBrowserView: View {
             presenting: pendingDelete
         ) { track in
             Button("Delete", role: .destructive) {
-                viewModel.delete(track, context: modelContext)
+                withAnimation(shelfAnimation) { viewModel.delete(track, context: modelContext) }
             }
             Button("Cancel", role: .cancel) { }
         } message: { _ in
@@ -163,8 +212,8 @@ struct HistoryBrowserView: View {
             "Delete all history?",
             isPresented: $showDeleteAllConfirm
         ) {
-            Button("Delete All", role: .destructive) {
-                viewModel.deleteAll(context: modelContext)
+            Button("Delete all", role: .destructive) {
+                withAnimation(shelfAnimation) { viewModel.deleteAll(context: modelContext) }
             }
             Button("Cancel", role: .cancel) { }
         } message: {
@@ -178,73 +227,163 @@ struct HistoryBrowserView: View {
         } message: { Text(recordings.errorMessage ?? "") }
     }
 
-    // MARK: - Takes
-
-    @ViewBuilder private var takeRows: some View {
-        if viewModel.tracks.isEmpty {
-            Group {
-                if viewModel.query.isEmpty {
-                    emptyLibrary
-                } else {
-                    Text("No tracks match “\(viewModel.query)”.")
-                        .foregroundStyle(.secondary)
+    /// A shelf's heading and grid. The cells arrive and leave with the shelf transition and their neighbours
+    /// reflow on the layout curve.
+    private func shelfGrid<Heading: View>(_ cells: [Cell], @ViewBuilder heading: () -> Heading) -> some View {
+        VStack(alignment: .leading, spacing: StudioShelf.rowSpacing) {
+            heading()
+            LazyVGrid(columns: StudioShelf.columns, alignment: .leading, spacing: StudioShelf.rowSpacing) {
+                ForEach(cells) { cell in
+                    self.cell(cell)
+                        .transition(StudioShelf.transition(reduceMotion: reduceMotion))
                 }
             }
-            .padding(.top, 8)
-            .selectionDisabled()
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-        } else {
-            ForEach(viewModel.tracks) { track in
-                HistoryItemView(track: track, selected: viewModel.selectedTrack?.id == track.id && sidebar.showPlayer)
-                    .tag(Row.take(track))
-                    .onTapGesture { openInPlayer(track) }
-                    .accessibilityAction(named: "Open in player") { openInPlayer(track) }
-                    .contextMenu {
-                        Button("Add to mix", systemImage: "slider.horizontal.3") { addTakeToMix(track) }
-                            .disabled(track.audioFilePath == nil)
-                        Button(track.isFavorite ? "Remove Favorite" : "Favorite") {
-                            viewModel.toggleFavorite(track, context: modelContext)
-                        }
-                        Divider()
-                        Button("Delete", role: .destructive) { pendingDelete = track }
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) { pendingDelete = track } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                    .audioDraggable(viewModel.audioURL(stored: track.audioFilePath ?? ""), enabled: track.audioFilePath != nil) {
-                        RecordSleeve(name: track.title, tags: track.tags).frame(width: 64, height: 64)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.visible, edges: .bottom)
-                    .listRowSeparatorTint(StudioPalette.rule)
-                    .listRowBackground(Color.clear)
+            .onGeometryChange(for: Int.self) { StudioShelf.columnCount(for: $0.size.width) } action: { columnCount = $0 }
+        }
+        .animation(shelfAnimation, value: cells.map(\.id))
+    }
+
+    @ViewBuilder private func cell(_ cell: Cell) -> some View {
+        switch cell {
+        case .take(let track): takeCell(track)
+        case .recording(let recording): recordingCell(recording)
+        case .starter(let preset):
+            StudioPresetJacket(preset: preset, ghost: true, hint: "Opens Compose with this brief.") { compose(preset) }
+        case .ghost: StudioShelfGhost()
+        }
+    }
+
+    /// Waiting slots after the shelf's own cells, so a young shelf keeps the shape of the empty one: one full row,
+    /// of up to six slots.
+    private func ghosts(after count: Int) -> [Cell] {
+        let row = min(Self.slots, columnCount)
+        guard viewModel.query.isEmpty, count < row else { return [] }
+        return (count..<row).map(Cell.ghost)
+    }
+
+    // MARK: - Takes
+
+    private var takeCells: [Cell] {
+        let takes = viewModel.tracks.map(Cell.take)
+        guard takes.isEmpty, viewModel.query.isEmpty else { return takes + ghosts(after: takes.count) }
+        let starters = StudioStarterPreset.shelf(from: presets, limit: 3).map(Cell.starter)
+        return starters + ghosts(after: starters.count)
+    }
+
+    private var takeShelf: some View {
+        let tracks = viewModel.tracks
+        let empty = tracks.isEmpty && viewModel.query.isEmpty
+        return shelfGrid(takeCells) {
+            StudioShelfHeading(title: takeTitle, message: takeMessage) {
+                if empty {
+                    Button("Create first track", systemImage: "plus") { sidebar.open(.generate, in: draft) }
+                        .buttonStyle(.studioPrimary)
+                        .fixedSize()
+                        .transition(.opacity)
+                }
             }
         }
+    }
+
+    private var takeTitle: String {
+        if !viewModel.tracks.isEmpty { return viewModel.query.isEmpty ? "Your takes" : "Matching takes" }
+        return viewModel.query.isEmpty ? "Press your first take" : "No takes match"
+    }
+
+    private var takeMessage: String {
+        let tracks = viewModel.tracks
+        if tracks.isEmpty {
+            return viewModel.query.isEmpty
+                ? "Tracks you generate land here. Start from a jacket, or write your own brief."
+                : "Nothing in your library matches “\(viewModel.query)”."
+        }
+        let total = Duration.seconds(tracks.reduce(0) { $0 + $1.duration })
+            .formatted(.time(pattern: tracks.reduce(0) { $0 + $1.duration } >= 3600 ? .hourMinuteSecond : .minuteSecond))
+        let count = tracks.count == 1 ? "1 take" : "\(tracks.count.formatted()) takes"
+        return count + " · " + total
+    }
+
+    private func takeCell(_ track: GeneratedTrack) -> some View {
+        let playing = player.loadedTrack?.id == track.id && player.isPlaying
+        return HistoryItemView(track: track, selected: visibleTrack?.id == track.id, playing: playing)
+            .onTapGesture { select(track) }
+            // A double-click also plays; the first click has already chosen the take.
+            .simultaneousGesture(TapGesture(count: 2).onEnded { play(track) })
+            .accessibilityAction { select(track) }
+            .accessibilityAction(named: "Open in player") { select(track) }
+            .accessibilityAction(named: playing ? "Pause" : "Play") { play(track) }
+            .accessibilityAction(named: "Add to Mix") { addTakeToMix(track) }
+            .accessibilityAction(named: track.isFavorite ? "Remove favorite" : "Favorite") {
+                viewModel.toggleFavorite(track, context: modelContext)
+            }
+            .accessibilityAction(named: "Delete") { pendingDelete = track }
+            .contextMenu {
+                Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") { play(track) }
+                    .disabled(track.audioFilePath == nil)
+                Button("Add to Mix", systemImage: "slider.horizontal.3") { addTakeToMix(track) }
+                    .disabled(track.audioFilePath == nil)
+                Button(track.isFavorite ? "Remove favorite" : "Favorite") {
+                    viewModel.toggleFavorite(track, context: modelContext)
+                }
+                Divider()
+                Button("Delete…", role: .destructive) { pendingDelete = track }
+            }
+            .audioDraggable(viewModel.audioURL(stored: track.audioFilePath ?? ""), enabled: track.audioFilePath != nil) {
+                RecordSleeve(name: track.title, tags: track.tags).frame(width: 64, height: 64)
+            }
+    }
+
+    private func compose(_ preset: StudioStarterPreset) {
+        if draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio { draft.mode = .text2music }
+        preset.apply(to: draft)
+        sidebar.open(.generate, in: draft)
+    }
+
+    /// Moves the chosen cell with the arrow keys and returns the cell to scroll to.
+    private func move(_ key: KeyEquivalent) -> String? {
+        guard !searchFocused else { return nil }
+        let step = switch key {
+        case .leftArrow: -1
+        case .rightArrow: 1
+        case .upArrow: -columnCount
+        default: columnCount
+        }
+        switch collection {
+        case .takes:
+            let tracks = viewModel.tracks
+            guard !tracks.isEmpty else { return nil }
+            let current = visibleTrack.flatMap { selected in tracks.firstIndex { $0.id == selected.id } }
+            let index = current.map { min(max($0 + step, 0), tracks.count - 1) } ?? 0
+            guard index != current else { return nil }
+            select(tracks[index])
+            return Cell.take(tracks[index]).id
+        case .recordings:
+            let entries = matchingRecordings
+            guard !entries.isEmpty else { return nil }
+            let current = entries.firstIndex { $0.id == recordings.selectedID }
+            let index = current.map { min(max($0 + step, 0), entries.count - 1) } ?? 0
+            guard index != current else { return nil }
+            recordings.selectedID = entries[index].id
+            return Cell.recording(entries[index]).id
+        }
+    }
+
+    private func select(_ track: GeneratedTrack) {
+        shelfFocused = true
+        openInPlayer(track)
+    }
+
+    /// Opens the take in the player and plays it, or pauses it if it is already playing.
+    private func play(_ track: GeneratedTrack) {
+        guard track.audioFilePath != nil else { return select(track) }
+        select(track)
+        player.load(track: track)
+        if player.loadedTrack?.id == track.id { player.playPause() }
     }
 
     private var visibleTrack: GeneratedTrack? {
         guard let selected = viewModel.selectedTrack else { return nil }
         return viewModel.tracks.first { $0.id == selected.id }
-    }
-
-    private var selection: Binding<Row?> {
-        Binding {
-            switch collection {
-            case .takes: visibleTrack.map(Row.take)
-            case .recordings: selectedRecording.map { Row.recording($0.id) }
-            }
-        } set: { row in
-            switch row {
-            case .take(let track): viewModel.selectedTrack = track
-            case .recording(let id): recordings.selectedID = id
-            // An absent take is a valid search result. Keep its player open.
-            case nil: if collection == .recordings { recordings.selectedID = nil }
-            }
-        }
     }
 
     private func addTakeToMix(_ track: GeneratedTrack) {
@@ -262,16 +401,7 @@ struct HistoryBrowserView: View {
 
     private func openInPlayer(_ track: GeneratedTrack) {
         viewModel.selectedTrack = track
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = true }
-    }
-
-    private var emptyLibrary: some View {
-        StudioEmptyShelf(title: "Press your first take",
-                         message: "Tracks you generate land here. Start from a jacket, or write your own brief.") {
-            Button("Create first track", systemImage: "plus") { sidebar.open(.generate, in: draft) }
-                .buttonStyle(.studioPrimary)
-                .fixedSize()
-        }
+        withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebar.showPlayer = true }
     }
 
     // MARK: - Recordings
@@ -285,75 +415,90 @@ struct HistoryBrowserView: View {
         matchingRecordings.first { $0.id == recordings.selectedID }
     }
 
-    @ViewBuilder private var recordingRows: some View {
-        let entries = matchingRecordings
-        // Until the first listing returns the list stays blank rather than claiming to be empty.
-        if !recordings.loaded {
-            EmptyView()
-        } else if entries.isEmpty {
-            Group {
-                if !viewModel.query.isEmpty {
-                    Text("No recordings match “\(viewModel.query)”.")
-                        .foregroundStyle(.secondary)
-                } else if !recordings.importing {
-                    emptyRecordings
-                }
-            }
-            .padding(.top, 8)
-            .selectionDisabled()
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-        } else {
-            ForEach(entries) { recording in
-                let url = recordings.url(for: recording)
-                let available = !recordings.missingAudio.contains(recording.id)
-                RecordingRowView(recording: recording, audio: url, peaks: recordings.waveforms[recording.id],
-                                 showsTime: recordings.showsTime.contains(recording.id), available: available) {
-                    togglePlayback(recording)
-                }
-                .tag(Row.recording(recording.id))
-                // Draggable rows can swallow the List's own selecting click. Double-click plays.
-                .onTapGesture(count: 2) { if available { togglePlayback(recording) } }
-                .onTapGesture { recordings.selectedID = recording.id }
-                .onAppear { recordings.loadWaveform(for: recording) }
-                .accessibilityActions {
-                    if available {
-                        Button("Play or pause") { togglePlayback(recording) }
-                        if !draft.state.isBusy {
-                            Button("Use as source in Compose") { useAsSource(url) }
+    private var recordingCells: [Cell] {
+        let entries = matchingRecordings.map(Cell.recording)
+        return entries + ghosts(after: entries.count)
+    }
+
+    @ViewBuilder private var recordingShelf: some View {
+        // Until the first listing returns the shelf stays blank rather than claiming to be empty.
+        if recordings.loaded {
+            let empty = recordings.recordings.isEmpty && viewModel.query.isEmpty
+            VStack(alignment: .leading, spacing: StudioShelf.rowSpacing) {
+                shelfGrid(recordingCells) {
+                    StudioShelfHeading(title: recordingTitle, message: recordingMessage) {
+                        if empty && !recordings.importing {
+                            Button("Import recording…", systemImage: "plus") { choosingRecordings = true }
+                                .buttonStyle(.studioPrimary)
+                                .fixedSize()
+                                .transition(.opacity)
                         }
-                        Button("Add to Mix") { addToMix(url, title: recording.title) }
                     }
-                    Button("Delete") { requestDelete(recording) }
                 }
-                .contextMenu { recordingMenu(recording, url: url, available: available) }
-                .audioDraggable(LibraryRecordingDrag(url: url), enabled: available) {
-                    RecordingSleeve(title: recording.title, peaks: recordings.waveforms[recording.id])
-                        .frame(width: 64, height: 64)
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.visible, edges: .bottom)
-                .listRowSeparatorTint(StudioPalette.rule)
-                .listRowBackground(Color.clear)
+                issueLines
             }
         }
+    }
+
+    private var recordingTitle: String {
+        if !matchingRecordings.isEmpty { return viewModel.query.isEmpty ? "Your recordings" : "Matching recordings" }
+        return viewModel.query.isEmpty ? "Bring in your first recording" : "No recordings match"
+    }
+
+    private var recordingMessage: String {
+        let entries = matchingRecordings
+        if entries.isEmpty {
+            return viewModel.query.isEmpty
+                ? "Import audio or drop it here to listen, use as a source in Compose, or add to Mix. Clips you choose in Compose are kept here too."
+                : "Nothing in your recordings matches “\(viewModel.query)”."
+        }
+        let count = entries.count == 1 ? "1 recording" : "\(entries.count.formatted()) recordings"
+        return count + " · drop audio here to add more"
+    }
+
+    private func recordingCell(_ recording: LibraryRecording) -> some View {
+        let url = recordings.url(for: recording)
+        let available = !recordings.missingAudio.contains(recording.id)
+        return RecordingRowView(recording: recording, audio: url, peaks: recordings.waveforms[recording.id],
+                                showsTime: recordings.showsTime.contains(recording.id), available: available,
+                                selected: recordings.selectedID == recording.id) {
+            togglePlayback(recording)
+        }
+        .onTapGesture {
+            shelfFocused = true
+            recordings.selectedID = recording.id
+        }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if available { togglePlayback(recording) } })
+        .onAppear { recordings.loadWaveform(for: recording) }
+        .accessibilityActions {
+            if available {
+                Button("Play or pause") { togglePlayback(recording) }
+                if !draft.state.isBusy {
+                    Button("Use as source in Compose") { useAsSource(url) }
+                }
+                Button("Add to Mix") { addToMix(url, title: recording.title) }
+            }
+            Button("Delete") { requestDelete(recording) }
+        }
+        .contextMenu { recordingMenu(recording, url: url, available: available) }
+        .audioDraggable(LibraryRecordingDrag(url: url), enabled: available) {
+            RecordingSleeve(title: recording.title, peaks: recordings.waveforms[recording.id])
+                .frame(width: 64, height: 64)
+        }
+    }
+
+    @ViewBuilder private var issueLines: some View {
         ForEach(recordings.issues) { issue in
             HStack(spacing: 10) {
                 Text(issue.message).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let id = issue.recordingID {
                     Spacer(minLength: 0)
-                    // Rows hold only SwiftUI-drawn controls; see LibraryMasthead.
                     Button("Delete…") { requestDelete(id) }
                         .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(StudioPalette.ink)
                         .accessibilityLabel("Delete unreadable recording")
                 }
             }
-                .selectionDisabled()
-                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
         }
     }
 
@@ -410,16 +555,6 @@ struct HistoryBrowserView: View {
         }
     }
 
-    private var emptyRecordings: some View {
-        StudioEmptyShelf(title: "Bring in your first recording",
-                         message: "Import audio or drop it here to listen, use as a source in Compose, or add to Mix. Clips you choose in Compose are kept here too.",
-                         showsStarters: false) {
-            Button("Import recording…", systemImage: "plus") { choosingRecordings = true }
-                .buttonStyle(.studioPrimary)
-                .fixedSize()
-        }
-    }
-
     private func importRecordings(_ urls: [URL]) {
         viewModel.query = ""
         Task { await recordings.importFiles(urls) }
@@ -431,7 +566,7 @@ struct HistoryBrowserView: View {
         recordings.selectedID = recording.id
         if player.loadedPath != path {
             viewModel.selectedTrack = nil
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = false }
+            withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebar.showPlayer = false }
             player.load(path: path)
         }
         if player.loadedPath == path {

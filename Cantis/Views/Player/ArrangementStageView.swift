@@ -45,9 +45,10 @@ struct ArrangementStageView: View {
     }
 
     private var turntable: some View {
-        StudioTurntable(engagement: generation.state.isBusy ? 1 : 0)
+        // Docked and empty, the strip has no take to meter, so the meter would stand alone.
+        StudioTurntable(showsMeter: !docked, engagement: generation.state.isBusy ? 1 : 0)
             .frame(maxWidth: .infinity, maxHeight: 160)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: generation.state.isBusy)
+            .animation(reduceMotion ? nil : StudioMotion.turntableEngagement, value: generation.state.isBusy)
     }
 
     private var status: some View {
@@ -56,15 +57,8 @@ struct ArrangementStageView: View {
                 .font(.system(size: docked ? 24 : 30, weight: .medium, design: .serif).italic())
                 .accessibilityAddTraits(.isHeader)
             if generation.state.isBusy {
-                Text(generation.progressMessage)
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                if generation.state == .generating {
-                    ProgressView(value: generation.progress).tint(StudioPalette.ink)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: generation.progress)
-                        .accessibilityLabel("Generation progress")
-                } else {
-                    ProgressView().controlSize(.small)
-                }
+                StudioRenderStatus(phase: generation.progressMessage, fraction: generation.progress)
+                    .padding(.top, 4)
             } else {
                 Text("Your finished track will open here.")
                     .font(.callout).foregroundStyle(.secondary)

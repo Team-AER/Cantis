@@ -52,7 +52,7 @@ struct WorkspaceProgressMenu: View {
                 }
             }
             .buttonStyle(.plain)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: tasks.isEmpty)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: tasks.isEmpty)
             .help(activeTask?.title ?? "Show activity and progress")
             .accessibilityLabel("Activity")
             .accessibilityValue(status)
@@ -127,7 +127,7 @@ struct WorkspaceProgressMenu: View {
                     Text(fraction, format: .percent.precision(.fractionLength(0)))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: fraction)
+                        .animation(reduceMotion ? nil : StudioMotion.progress, value: fraction)
                 }
                 if let cancel = task.cancel {
                     Button(task.cancelTitle, action: cancel)

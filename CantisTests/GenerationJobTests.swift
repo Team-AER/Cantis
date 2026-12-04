@@ -69,6 +69,41 @@ final class GenerationJobTests: XCTestCase {
         XCTAssertEqual(viewModel.lastTrack?.audioFilePath, audio.standardizedFileURL.path)
     }
 
+    func testProgressRunsOnceAcrossTheWholeRender() async throws {
+        let viewModel = draft()
+        let context = try context()
+        let audio = try AudioFixtures.sineWave()
+        defer { try? FileManager.default.removeItem(at: audio) }
+        viewModel.generate(in: context)
+        XCTAssertEqual(viewModel.progressMessage, "Preparing")
+        XCTAssertEqual(viewModel.progress, 0)
+
+        continuations[0].yield(.preparing(message: "Loading models..."))
+        continuations[0].yield(.step(current: 4, total: 8))
+        try await settle()
+        XCTAssertEqual(viewModel.progressMessage, "Composing")
+        XCTAssertEqual(viewModel.progress, 0.425, accuracy: 1e-9)
+
+        continuations[0].yield(.step(current: 8, total: 8))
+        continuations[0].yield(.renderingAudio(frames: 50, totalFrames: 100))
+        try await settle()
+        XCTAssertEqual(viewModel.progressMessage, "Finishing audio")
+        XCTAssertEqual(viewModel.progress, 0.91, accuracy: 1e-9)
+
+        continuations[0].yield(.saving)
+        try await settle()
+        XCTAssertEqual(viewModel.progressMessage, "Saving take")
+        XCTAssertEqual(viewModel.progress, 0.97, accuracy: 1e-9)
+        XCTAssertTrue(viewModel.state.isBusy)
+
+        continuations[0].yield(.completed(audioURL: audio))
+        continuations[0].finish()
+        try await settle()
+        XCTAssertEqual(viewModel.progress, 1)
+        XCTAssertEqual(viewModel.state, .completed)
+        XCTAssertEqual(viewModel.renderSleeve?.title, "warm piano")
+    }
+
     func testCancellingBeforeAnythingIsSavedReportsNothingSaved() async throws {
         let viewModel = draft()
         viewModel.generate(in: try context())

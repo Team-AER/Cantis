@@ -146,7 +146,7 @@ struct SetupView: View {
     }
 
     private func setEditing(_ value: Bool) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { editing = value }
+        withAnimation(reduceMotion ? nil : StudioMotion.quick) { editing = value }
         if value { applyEntryLoop() } else { piano.setLoop(nil) }
         headingFocused = true
     }

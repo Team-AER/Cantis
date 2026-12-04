@@ -136,7 +136,7 @@ struct StudioWritingField: View {
                                   lineWidth: focused ? 1.5 : 1)
                     .allowsHitTesting(false)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
+            .animation(reduceMotion ? nil : StudioMotion.hover, value: focused)
     }
 }
 
@@ -168,28 +168,24 @@ private struct DurationSelector: View {
     }
 
     private var choices: some View {
-        HStack(spacing: 1) {
+        StudioChipTray {
             ForEach(options, id: \.self) { seconds in
-                Button {
+                StudioChip(selected: Double(seconds) == duration, highlight: selection) {
                     duration = Double(seconds)
                 } label: {
                     Text(seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m")
                         .frame(minWidth: 28).padding(.horizontal, 3)
-                        .frame(height: 25)
-                        .background { if Double(seconds) == duration { highlight } }
-                        .contentShape(.rect)
                 }
                 .accessibilityLabel("\(seconds) seconds")
-                .accessibilityAddTraits(Double(seconds) == duration ? .isSelected : [])
             }
-            Button { showExact = true } label: {
+            StudioChip(selected: isCustom, highlight: selection) {
+                showExact = true
+            } label: {
                 HStack(spacing: 3) {
                     Text(isCustom ? "\(Int(duration))s" : "Custom")
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                 }
-                .padding(.horizontal, 7).frame(height: 25)
-                .background { if isCustom { highlight } }
-                .contentShape(.rect)
+                .padding(.horizontal, 7)
             }
             .accessibilityLabel("Set exact length")
             .accessibilityValue("\(Int(duration)) seconds")
@@ -197,18 +193,7 @@ private struct DurationSelector: View {
                 ExactDurationEditor(duration: $duration)
             }
         }
-        .font(.caption.weight(.medium).monospacedDigit())
-        .buttonStyle(.plain)
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.06)))
-        .fixedSize()
-        .animation(reduceMotion ? nil : .smooth(duration: 0.21), value: duration)
-    }
-
-    private var highlight: some View {
-        RoundedRectangle(cornerRadius: 5)
-            .fill(StudioPalette.cobalt.opacity(0.52))
-            .matchedGeometryEffect(id: "length", in: selection)
+        .animation(reduceMotion ? nil : StudioMotion.select, value: duration)
     }
 }
 

@@ -35,7 +35,7 @@ struct AudioDropZone: View {
         .accessibilityLabel("Choose \(title.lowercased())")
         .help("Choose an audio file or drag one here from Finder")
         .onDrop(of: [.url], delegate: AudioDropDelegate(targeted: { inside in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { targeted = inside }
+            withAnimation(reduceMotion ? nil : StudioMotion.hover) { targeted = inside }
         }) { audio, _ in selectedFileURL = audio[0] })
     }
 }

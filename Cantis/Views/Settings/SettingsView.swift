@@ -65,6 +65,7 @@ private struct GeneralSettingsPane: View {
                         }
                     }
                     .labelsHidden()
+                    .tint(StudioPalette.ink)
                     .fixedSize()
                 }
             }
@@ -167,6 +168,7 @@ private struct AdvancedSettingsPane: View {
                         }
                     }
                     .labelsHidden()
+                    .tint(StudioPalette.ink)
                     .fixedSize()
                 }
                 SettingsRow("Default steps") {
@@ -179,14 +181,10 @@ private struct AdvancedSettingsPane: View {
                     .fixedSize()
                 }
                 SettingsRow("Default schedule shift") {
-                    Picker("Default schedule shift", selection: Bindable(viewModel).defaultScheduleShift) {
-                        Text("1.0").tag(1.0)
-                        Text("2.0").tag(2.0)
-                        Text("3.0").tag(3.0)
+                    StudioChips(label: "Default schedule shift", options: [1.0, 2.0, 3.0],
+                                selection: Bindable(viewModel).defaultScheduleShift) {
+                        $0.formatted(.number.precision(.fractionLength(1)))
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 160)
                 }
                 SettingsRow("Default guidance") {
                     VStack(alignment: .leading, spacing: 4) {

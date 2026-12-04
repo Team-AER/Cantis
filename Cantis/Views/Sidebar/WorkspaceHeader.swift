@@ -14,7 +14,7 @@ struct WorkspaceToolbar: ToolbarContent {
     private var playbackWidth: CGFloat {
         sharesTrailingRoom ? min(246, max(184, 202 + extraWidth * 0.28)) : 234
     }
-    private var progressWidth: CGFloat { sharesTrailingRoom ? min(150, 125 + max(0, extraWidth) * 0.11) : 147 }
+    private var progressWidth: CGFloat { sharesTrailingRoom ? min(150, 125 + max(0, extraWidth) * 0.11) : 158 }
     private let actionWidth: CGFloat = 32
 
     private var tabDensity: WorkspaceTabDensity {
@@ -102,8 +102,8 @@ private struct WorkspaceHeader: View {
         .padding(3)
         .fixedSize()
         .glassEffect(.regular, in: Capsule())
-        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: sidebar.selectedSection)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: density)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: sidebar.selectedSection)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: density)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspace navigation")
         .accessibilityIdentifier("workspace-navigation")
@@ -172,7 +172,7 @@ private struct WorkspacePlayerButton: View {
                 history.collection = .takes
                 sidebar.selectedSection = .history
             }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) { sidebar.showPlayer = !open }
+            withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebar.showPlayer = !open }
         } label: {
             workspaceToolbarIcon("sidebar.right", width: width)
         }
@@ -249,8 +249,8 @@ private struct WorkspaceHeaderButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: dropTargeted)
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: dropTargeted)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

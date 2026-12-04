@@ -119,22 +119,22 @@ struct PlayerView: View {
     @ViewBuilder private var notices: some View {
         if let error = viewModel.errorMessage {
             Label(error, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
+                .foregroundStyle(StudioPalette.pink)
                 .font(.callout)
         } else if track.audioFilePath == nil {
             Label("Audio file unavailable", systemImage: "waveform.slash")
                 .font(.callout).foregroundStyle(.secondary)
         }
         if generation.state.isBusy {
-            ProgressView(value: generation.progress) { Text(generation.progressMessage) }
-                .progressViewStyle(.linear).font(.caption)
+            StudioRenderStatus(phase: generation.progressMessage, fraction: generation.progress)
                 .accessibilityIdentifier("generation-progress")
         }
     }
 
     private var addToMixButton: some View {
-        Button("Add to mix", systemImage: "slider.horizontal.3") { addToMix(track) }
-            .buttonStyle(.bordered)
+        Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(track) }
+            .buttonStyle(.studioSecondary)
+            .fixedSize()
             .disabled(track.audioFilePath == nil)
             .accessibilityIdentifier("player-add-to-mix")
             .help("Open Mix and add this recording to the current mix")
@@ -157,13 +157,9 @@ struct PlayerView: View {
     }
 
     private var displayPicker: some View {
-        Picker("Signal display", selection: $display) {
-            ForEach(SignalDisplay.allCases, id: \.self) { display in
-                Text(display.rawValue).tag(display)
-            }
-        }
-        .labelsHidden().pickerStyle(.segmented)
-        .controlSize(.small)
+        StudioSwitch(label: "Signal display",
+                     options: SignalDisplay.allCases.map { .init(value: $0, title: $0.rawValue) },
+                     selection: $display, fontSize: 11)
     }
 
     private var instrument: some View {
@@ -184,7 +180,7 @@ struct PlayerView: View {
                 }
             }
             .frame(height: docked ? 72 : 106)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: display)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: display)
 
             if display == .spectrum {
                 StudioSlider("Playback position",
@@ -209,16 +205,20 @@ struct PlayerView: View {
                 .help(isPlaying ? "Pause" : "Play")
                 .disabled(!isLoaded)
 
-                Text(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
-                    .font(.system(size: 23, weight: .medium)).monospacedDigit()
-                    .accessibilityLabel("Elapsed time")
-                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
-                Spacer(minLength: 0)
-                Text("/ " + PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                    .accessibilityLabel("Total time")
-                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
-                if docked { displayPicker.fixedSize().padding(.leading, 6) }
+                // Elapsed and total share one baseline, as on the take's page on iPhone and iPad.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                        .font(.system(size: 23, weight: .medium)).monospacedDigit()
+                        .accessibilityLabel("Elapsed time")
+                        .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                    Spacer(minLength: 0)
+                    Text(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                        .font(.system(size: 15, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Total time")
+                        .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                }
+                if docked { displayPicker.padding(.leading, 6) }
             }
         }
         .padding(14)
@@ -230,15 +230,29 @@ struct PlayerView: View {
         @Bindable var player = viewModel
         return VStack(spacing: 14) {
             HStack(spacing: 10) {
-                Toggle(isOn: $player.isLooping) {
-                    Label("Loop", systemImage: "repeat")
+                Button {
+                    player.isLooping.toggle()
+                } label: {
+                    Label {
+                        Text("Loop")
+                    } icon: {
+                        // On, the loop is marked in ink, as the Sounds page marks its active version.
+                        Image(systemName: player.isLooping ? "repeat.circle.fill" : "repeat")
+                            .foregroundStyle(player.isLooping ? StudioPalette.ink : .white)
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    }
                 }
-                .toggleStyle(.button)
+                .buttonStyle(.studioSecondary)
+                .fixedSize()
+                .accessibilityValue(player.isLooping ? "On" : "Off")
+                .accessibilityAddTraits(player.isLooping ? .isSelected : [])
                 .help("Repeat this track")
                 Spacer()
                 Button(action: exportAudio) {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
+                .buttonStyle(.studioSecondary)
+                .fixedSize()
                 .disabled(track.audioFilePath == nil || viewModel.exportingTrack != nil)
                 .help("Export as \(settings.defaultExportFormat.rawValue.uppercased()) (set the format in Settings)")
             }
@@ -260,7 +274,7 @@ struct PlayerView: View {
                     }.font(.caption)
                 case .failure(let error):
                     Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red)
+                        .font(.callout).foregroundStyle(StudioPalette.pink)
                 }
             }
             HStack(spacing: 12) {
@@ -316,7 +330,7 @@ private struct TransportButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.93 : 1)
             .brightness(configuration.isPressed ? -0.08 : 0)
-            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.24), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : StudioMotion.tapBounce, value: configuration.isPressed)
     }
 }
 

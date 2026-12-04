@@ -80,13 +80,19 @@ struct ContentView: View {
         .onChange(of: settings.ditVariant) { _, _ in
             generationViewModel.applySamplingDefaults(from: settings)
         }
-        .onChange(of: generationViewModel.lastTrack?.id) { _, id in
-            guard id != nil else { return }
+        .task(id: generationViewModel.lastTrack?.id) {
+            guard let take = generationViewModel.lastTrack else { return }
             historyViewModel.refresh(context: modelContext)
+            // On Compose the pressing finishes first: the record comes home and the print completes, then the take
+            // opens in the player as the pressing returns to its resting size.
+            if sidebarViewModel.selectedSection == .generate, !reduceMotion {
+                try? await Task.sleep(for: StudioPressing.handoff)
+                guard !Task.isCancelled else { return }
+            }
             let section = sidebarViewModel.selectedSection
-            if (section == .generate || section == .audioToAudio),
+            if (section == .generate || section == .audioToAudio), !take.isDeleted, take.modelContext != nil,
                !player.hasActivePlayback, !editor.hasPlaybackSession, player.exportingTrack == nil {
-                historyViewModel.selectedTrack = generationViewModel.lastTrack
+                historyViewModel.selectedTrack = take
             }
         }
         .onChange(of: historyViewModel.selectedTrack?.id) { _, id in
@@ -94,8 +100,11 @@ struct ContentView: View {
                 if let loaded = player.loadedTrack, loaded.isDeleted || loaded.modelContext == nil { player.stop() }
                 return
             }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebarViewModel.showPlayer = true }
+            withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebarViewModel.showPlayer = true }
         }
+        #if DEBUG
+        .task { await DemoRender.drive(generationViewModel, sidebar: sidebarViewModel, in: modelContext) }
+        #endif
         .task {
             guard !didBootstrap else { return }
             didBootstrap = true
@@ -230,6 +239,9 @@ struct ContentView: View {
         }
     }
 
+    /// The page on screen. Compose's two starting points share one page.
+    private var page: SidebarSection { (sidebarViewModel.selectedSection ?? .generate).destination }
+
     private var workspace: some View {
         GeometryReader { proxy in
             let docked = proxy.size.width < playerStripBreakpoint
@@ -251,6 +263,10 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab.
+                .id(page)
+                .transition(.opacity)
+                .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
 
                 if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {
                     if docked {

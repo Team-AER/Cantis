@@ -26,7 +26,7 @@ struct WorkspaceActivityHost<Content: View>: View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
             .toolbar { WorkspaceToolbar(tasks: tasks, playback: playback, windowWidth: windowWidth) }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: playback?.source)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: playback?.source)
             .onChange(of: draft.state) { _, state in
                 switch state {
                 case .completed: AccessibilityNotification.Announcement("Track saved to the track library.").post()
@@ -77,7 +77,7 @@ struct WorkspaceActivityHost<Content: View>: View {
         var tasks: [WorkspaceTaskActivity] = []
         if draft.state.isBusy {
             tasks.append(.init(id: "generation", title: draft.progressMessage,
-                               progress: draft.state == .generating ? draft.progress : nil,
+                               progress: draft.progress,
                                returnLabel: "Return to Compose", open: {
                 sidebar.selectedSection = draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio ? .audioToAudio : .generate
             }, cancel: draft.cancel))

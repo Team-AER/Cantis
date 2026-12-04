@@ -37,9 +37,9 @@ struct SoundLibraryView: View {
     private var selected: SoundProject? { projects.first { $0.id == selectedID } }
 
     /// Rows open and fold with the app's list timing. Reduce Motion fades them in place.
-    private var rowAnimation: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3) }
+    private var rowAnimation: Animation { reduceMotion ? StudioMotion.reduced : StudioMotion.layout }
     /// Marks move between rows with the mode picker's spring.
-    private var markAnimation: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.32, bounce: 0.08) }
+    private var markAnimation: Animation { reduceMotion ? StudioMotion.reduced : StudioMotion.select }
 
     var body: some View {
         ScrollView {
@@ -49,7 +49,7 @@ struct SoundLibraryView: View {
                     detail(selected)
                 } else {
                     SoundLibraryList(projects: projects, store: store, create: { sheet = .new }) { project in
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) { selectedID = project.id }
+                        withAnimation(reduceMotion ? nil : StudioMotion.quick) { selectedID = project.id }
                     }
                 }
             }

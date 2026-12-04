@@ -23,7 +23,7 @@ struct SoundRecordingsList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Recordings").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                StudioSectionTitle("Recordings")
                 Spacer()
                 if working { ProgressView().controlSize(.small).accessibilityLabel("Updating recordings") }
                 if !project.clips.isEmpty {

@@ -73,7 +73,7 @@ struct SoundTrainingPanel: View {
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(StudioPalette.rule) }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: phase)
+            .animation(reduceMotion ? nil : StudioMotion.layout, value: phase)
             .onChange(of: running, initial: true) { _, now in if now { peak = 0 } }
             .onChange(of: training.fraction) { _, value in if let value { peak = max(peak, value) } }
         }
@@ -108,7 +108,7 @@ struct SoundTrainingPanel: View {
         Text(training.message)
             .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             .contentTransition(reduceMotion ? .identity : .numericText())
-            .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: training.message)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: training.message)
             .accessibilityIdentifier("sound-training-status")
         PressingGroove(fraction: peak)
         HStack {
@@ -131,7 +131,7 @@ struct SoundTrainingPanel: View {
                     : "Printing its sleeve and placing it on the shelf…")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: landed)
+            .animation(reduceMotion ? nil : StudioMotion.layout, value: landed)
     }
 
     @ViewBuilder private func pausedStatus(_ checkpoint: SoundTrainingRun.ResumeInfo) -> some View {
@@ -298,7 +298,7 @@ struct PressingGroove: View {
         }
         .frame(height: 4)
         .frame(maxWidth: 320)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: fraction)
+        .animation(reduceMotion ? nil : StudioMotion.progress, value: fraction)
         .accessibilityElement()
         .accessibilityLabel("Training progress")
         .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))

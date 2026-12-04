@@ -31,9 +31,7 @@ struct PresetListView: View {
         let selection = items.first { $0.id == lastAppliedID && $0.matches(draft) }?.id
             ?? items.first { $0.matches(draft) }?.id
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Start with a preset")
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
+            StudioSectionTitle("Start with a preset")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 118, maximum: 150), spacing: 22, alignment: .topLeading)],
                       alignment: .leading, spacing: 18) {
                 ForEach(items) { preset in

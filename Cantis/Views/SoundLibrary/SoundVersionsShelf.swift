@@ -26,7 +26,7 @@ struct SoundVersionsShelf: View {
         let lossRange = LossSparkline.sharedRange(project.versions)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("Versions").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                StudioSectionTitle("Versions")
                 if !versions.isEmpty {
                     Text("^[\(versions.count) pressing](inflect: true)").font(.callout).foregroundStyle(.secondary)
                         .contentTransition(reduceMotion ? .identity : .numericText())

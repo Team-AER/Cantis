@@ -61,7 +61,7 @@ struct SoundPress: View {
                         }
                 }
                 .frame(width: side, height: side)
-                .shadow(color: StudioPalette.backdrop.opacity(0.7), radius: 3, x: 3, y: 3)
+                .sleeveShadow()
                 .rotationEffect(.degrees(out ? -4 : open ? -6 : -2))
                 .offset(x: -side * (out ? 0.3 : 0.24))
             }
@@ -72,7 +72,7 @@ struct SoundPress: View {
         .accessibilityHidden(true)
         .allowsHitTesting(false)
         .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.08)) { presented = true }
+            withAnimation(reduceMotion ? nil : StudioMotion.entrance) { presented = true }
         }
         .onChange(of: progress) { _, value in
             guard phase == .running, out, !reduceMotion else { return }
@@ -81,7 +81,7 @@ struct SoundPress: View {
         .onChange(of: number) { _, value in
             // Idle art follows the active version with the app's sleeve cross-fade.
             guard phase == .idle else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { shown = value }
+            withAnimation(reduceMotion ? nil : StudioMotion.quick) { shown = value }
         }
         .task(id: phase) { await follow(phase) }
     }
@@ -104,19 +104,19 @@ struct SoundPress: View {
             printed = 1
             inked = 1
             if shown != number {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { shown = number }
+                withAnimation(reduceMotion ? nil : StudioMotion.quick) { shown = number }
             }
             if present < 1 {
                 // A fresh copy of the active version comes back to the press.
-                withAnimation(.easeOut(duration: 0.4)) { present = 1 }
+                withAnimation(StudioMotion.settle) { present = 1 }
             }
         case .running:
             present = 1
             // The record slides out as the printed jacket fades to blank.
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.12)) { out = true }
+            withAnimation(reduceMotion ? nil : StudioMotion.recordOut) { out = true }
             if !reduceMotion { platter.set(rpm: PressPlatter.rpm(for: progress), at: .now) }
             if inked > 0 && printed > 0 {
-                withAnimation(.smooth(duration: 0.35)) { inked = 0 }
+                withAnimation(StudioMotion.layout) { inked = 0 }
                 try? await Task.sleep(for: .seconds(0.36))
                 guard !Task.isCancelled else { return }
             }
@@ -149,12 +149,12 @@ struct SoundPress: View {
                     }
                 }
                 platter.rest()
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.08)) { out = false }
+                withAnimation(reduceMotion ? nil : StudioMotion.recordHome) { out = false }
             }
             guard printed < 1 else { return }
             // Commit the blank jacket before printing onto it.
             try? await Task.sleep(for: .milliseconds(24))
-            withAnimation(.easeInOut(duration: reduceMotion ? 0.35 : 0.7)) { printed = 1 }
+            withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.pressingPrint) { printed = 1 }
         case .away:
             // The sleeve in flight now stands exactly where the jacket and record were.
             var instant = Transaction()

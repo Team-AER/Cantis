@@ -104,12 +104,7 @@ struct ModelSettingsView: View {
                     Text(variant.shortName + " · " + variant.studioRole)
                         .font(.body.weight(.medium))
                     if isActive {
-                        Text("Selected")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(.green.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.green)
+                        StudioMark(title: "Selected", systemImage: "smallcircle.filled.circle")
                     }
                 }
                 Text(rowSubtitle(variant: variant, downloaded: downloaded, downloading: isDownloading))
@@ -135,8 +130,8 @@ struct ModelSettingsView: View {
     }
 
     private func rowDotColor(downloaded: Bool, downloading: Bool) -> Color {
-        if downloading  { return .blue }
-        if downloaded   { return .green.opacity(0.5) }
+        if downloading  { return StudioPalette.cobalt }
+        if downloaded   { return StudioPalette.ink.opacity(0.7) }
         return .gray.opacity(0.4)
     }
 
@@ -219,12 +214,7 @@ struct ModelSettingsView: View {
                     Text(model.displayName)
                         .font(.body.weight(.medium))
                     if isActive {
-                        Text("Selected")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(.green.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.green)
+                        StudioMark(title: "Selected", systemImage: "smallcircle.filled.circle")
                     }
                     Text("base: \(model.baseVariant.rawValue)")
                         .font(.caption2)

@@ -71,7 +71,7 @@ struct DraftSoundCard: View {
         .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Personal sound \(sound.name)\(versionName.map { ", \($0)" } ?? "")")
-        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: sound.versionID)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: sound.versionID)
         .task(id: sound) { await load() }
         .onChange(of: training.lastPressing) { Task { await load() } }
     }

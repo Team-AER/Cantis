@@ -145,10 +145,27 @@ final class GenerationViewModel {
     var repaintRanges: [RepaintRange] = []
 
     var state: GenerationState = .idle
+    /// Progress through the whole render, from Generate to the saved take, so one bar, one percentage and one
+    /// pressing follow the render without starting over at each phase: composing fills the first 85 %, finishing
+    /// the audio the next 12 %, saving holds at 97 % and only a saved take reaches 100 %. Mirrors the iPhone and
+    /// iPad render page.
     var progress: Double = 0
+    /// What the render is doing, in a word or two. Compose's status row and the toolbar's Activity pill both show it.
     var progressMessage: String = ""
+    /// The share of `progress` that composing fills.
+    static let composingShare = 0.85
+    /// The share that finishing the audio fills. Saving holds at the end of it.
+    static let finishingShare = 0.12
     var currentJobID: String? = nil
     var lastTrack: GeneratedTrack?
+    /// The title and tags of the take the latest render presses, which its sleeve prints from. The brief can change
+    /// while a render runs, so the sleeve keeps to what was sent.
+    private(set) var renderSleeve: RenderSleeve?
+
+    struct RenderSleeve: Equatable {
+        let title: String
+        let tags: [String]
+    }
 
     /// The clips the running render reads, so Library keeps them until it finishes.
     private(set) var renderingInputs: Set<URL> = []
@@ -226,7 +243,7 @@ final class GenerationViewModel {
         generationTask?.cancel()
         state = .preparing
         progress = 0
-        progressMessage = "Preparing..."
+        progressMessage = "Preparing"
         currentJobID = nil
 
         // Resolve the seed up front so the user can see the actual value that
@@ -253,6 +270,7 @@ final class GenerationViewModel {
         )
 
         log.info("Starting \(mode.rawValue) generation for \(duration) seconds", category: .generation)
+        renderSleeve = RenderSleeve(title: request.prompt, tags: request.tags)
 
         let stream = render(request)
         let job = UUID()
@@ -273,22 +291,21 @@ final class GenerationViewModel {
                 for try await event in stream {
                     guard generationJob == job else { return }
                     switch event {
-                    case .preparing(let message):
-                        state = .preparing
-                        progressMessage = message
+                    case .preparing:
+                        if state != .generating { state = .preparing }
+                        if progress == 0 { progressMessage = "Preparing" }
                     case .step(let current, let total):
                         state = .generating
-                        progress = Double(current) / Double(total)
-                        progressMessage = "Composing · pass \(current) of \(total)"
+                        progressMessage = "Composing"
+                        advance(to: Self.share(current, of: total) * Self.composingShare)
                     case .renderingAudio(let frames, let totalFrames):
                         state = .generating
-                        progress = Double(frames) / Double(totalFrames)
-                        let ready = Duration.seconds(Double(frames) / 25).formatted(.time(pattern: .minuteSecond))
-                        let length = Duration.seconds(Double(totalFrames) / 25).formatted(.time(pattern: .minuteSecond))
-                        progressMessage = "Rendering audio · \(ready) of \(length)"
+                        progressMessage = "Finishing audio"
+                        advance(to: Self.composingShare + Self.share(frames, of: totalFrames) * Self.finishingShare)
                     case .saving:
-                        state = .preparing
-                        progressMessage = "Saving track…"
+                        state = .generating
+                        progressMessage = "Saving take"
+                        advance(to: Self.composingShare + Self.finishingShare)
                     case .completed(let audioURL):
                         let track = GeneratedTrack(
                             title: request.prompt,
@@ -307,6 +324,8 @@ final class GenerationViewModel {
                         track.soundVersionName = sound?.versionName
                         try historyService.insert(track)
                         didSave = true
+                        progress = 1
+                        progressMessage = "Take ready"
                         await Task.yield()
                         lastTrack = track
                     }
@@ -331,6 +350,15 @@ final class GenerationViewModel {
                 log.error("Generation failed: \(error.localizedDescription)", category: .generation)
             }
         }
+    }
+
+    /// Progress only moves forward, so the bar and the print never fall back between phases.
+    private func advance(to fraction: Double) {
+        progress = max(progress, min(fraction, 1))
+    }
+
+    private static func share(_ count: Int, of total: Int) -> Double {
+        total > 0 ? Double(min(max(0, count), total)) / Double(total) : 0
     }
 
     /// Takes in the generated folder store their name there. Renders written elsewhere, such as a

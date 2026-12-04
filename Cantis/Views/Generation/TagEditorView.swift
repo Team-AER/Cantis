@@ -64,8 +64,8 @@ struct TagEditorView: View {
                 .foregroundStyle(.secondary)
                 .buttonStyle(.plain)
             }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: allStyles)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: tags)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: allStyles)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: tags)
         }
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)

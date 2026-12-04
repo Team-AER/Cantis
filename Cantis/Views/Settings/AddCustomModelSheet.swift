@@ -40,7 +40,7 @@ struct AddCustomModelSheet: View {
             content
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(StudioPalette.pink)
                     .font(.caption)
                     .padding(.horizontal, 24)
                     .fixedSize(horizontal: false, vertical: true)
@@ -102,6 +102,7 @@ struct AddCustomModelSheet: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .tint(StudioPalette.ink)
                 Text(baseVariantHint)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)

@@ -170,14 +170,7 @@ private struct VersionMark: View {
     let tint: Color
 
     var body: some View {
-        Label(title, systemImage: systemImage)
-            .labelStyle(.titleAndIcon)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(Capsule().fill(tint.opacity(0.14)))
-            .overlay { Capsule().strokeBorder(tint.opacity(0.45), lineWidth: 0.7) }
-            .fixedSize()
+        StudioMark(title: title, systemImage: systemImage, tint: tint)
             .accessibilityHidden(true)
     }
 }

@@ -76,29 +76,29 @@ final class SoundShelfArrival {
             return token == run && !Task.isCancelled
         }
         if reduceMotion {
-            // StudioPressing fades its print in over 0.35 s with Reduce Motion.
+            // StudioPressing fades its print in over 0.3 s with Reduce Motion.
             guard await wait(0.4) else { return }
-            withAnimation(.easeInOut(duration: 0.35)) { stage = .landed }
+            withAnimation(StudioMotion.reduced) { stage = .landed }
             announce(version)
             guard await wait(1.8) else { return }
-            withAnimation(.easeOut(duration: 0.6)) { finish() }
+            withAnimation(StudioMotion.settle) { finish() }
             return
         }
         // Spin-down 0.6 s, the record's 0.5 s spring home, then the 0.7 s print.
         guard await wait(1.9) else { return }
-        withAnimation(.smooth(duration: 0.3)) { stage = .slot }
+        withAnimation(StudioMotion.layout) { stage = .slot }
         guard await wait(0.34) else { return }
         stage = .flight
         // Commit the sleeve over the press before it moves, or it would appear already landed.
         guard await wait(0.024) else { return }
-        withAnimation(.spring(duration: 0.6, bounce: 0.1)) { flight = 1 }
+        withAnimation(StudioMotion.travel) { flight = 1 }
         // Land once the spring has settled, so the swap to the row's own sleeve can't be seen.
         guard await wait(0.75) else { return }
-        withAnimation(.spring(duration: 0.32, bounce: 0.08)) { stage = .landed }
+        withAnimation(StudioMotion.select) { stage = .landed }
         announce(version)
         // Hold the landed shelf and the panel's "pressed" line long enough to read.
         guard await wait(1.8) else { return }
-        withAnimation(.easeOut(duration: 0.6)) { finish() }
+        withAnimation(StudioMotion.settle) { finish() }
     }
 
     /// Leave the moment at once, as when the musician leaves the sound.

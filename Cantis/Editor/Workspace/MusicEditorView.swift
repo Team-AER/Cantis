@@ -70,7 +70,7 @@ struct MusicEditorView: View {
             .studioPageWidth()
         }
         .background(StudioPalette.backdrop)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showingMixer)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: showingMixer)
         .overlay {
             if isTargeted {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.ink, style: .init(lineWidth: 2, dash: [6, 4]))
@@ -197,7 +197,7 @@ struct MusicEditorView: View {
             Button("Generate…", systemImage: "waveform.badge.plus") { generate(nil, false) }
                 .accessibilityIdentifier("editor-generate")
             Menu {
-                Button("Check mix…", systemImage: "waveform.path") {
+                Button("Mix check…", systemImage: "waveform.path") {
                     model.endMixAudition()
                     mixCheck = MixCheckRequest(trackID: model.selectedID, position: model.playback.position)
                 }.accessibilityIdentifier("editor-check-mix")
@@ -371,7 +371,7 @@ struct MusicEditorView: View {
         case .dropped(let location):
             trackInsertion = nil
             guard let target = insertion(at: location, moving: ids) else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+            withAnimation(reduceMotion ? nil : StudioMotion.quick) {
                 model.reorderTracks(ids, beside: target.trackID, after: target.edge == .bottom)
             }
         case .cancelled:
