@@ -11,12 +11,20 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Height of the `studioScrollEdge` bar, available to the scroll view's content so it can
+    /// tell whether a view is hidden under the bar.
+    @Entry var studioScrollEdgeInset: CGFloat = 0
+}
+
 private struct MobileScrollEdge: ViewModifier {
     let title: String
     let revealAfter: CGFloat
     @State private var state = EdgeState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .headline) private var barHeight: CGFloat = 38
+    private let fade: CGFloat = 14
 
     private struct EdgeState: Equatable {
         var scrolled = false
@@ -31,8 +39,9 @@ private struct MobileScrollEdge: ViewModifier {
             } action: { _, next in
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { state = next }
             }
-            // The system edge effect blurs content under the bar; the backdrop fade below
-            // keeps the status bar clear wherever that effect is lighter.
+            .environment(\.studioScrollEdgeInset, barHeight)
+            // The bar is a solid backdrop from the top of the screen through the compact title,
+            // so nothing is readable behind the status bar or the title. Only a short fade sits below it.
             .scrollEdgeEffectStyle(.soft, for: .top)
             .safeAreaBar(edge: .top, spacing: 0) { bar }
     }
@@ -45,23 +54,20 @@ private struct MobileScrollEdge: ViewModifier {
             .opacity(state.revealed ? 1 : 0)
             .frame(maxWidth: .infinity, minHeight: barHeight)
             .padding(.horizontal, 60)
-            .background(alignment: .top) {
-                // Extends up behind the status bar: opaque there, then fading across the bar.
-                GeometryReader { proxy in
-                    let total = max(1, proxy.size.height)
-                    let inset = min(proxy.safeAreaInsets.top, total)
-                    let bar = total - inset
-                    LinearGradient(stops: [
-                        .init(color: StudioPalette.backdrop, location: 0),
-                        .init(color: StudioPalette.backdrop, location: (inset + bar * 0.3) / total),
-                        .init(color: StudioPalette.backdrop.opacity(state.revealed ? 0.75 : 0.35),
-                              location: (inset + bar * 0.7) / total),
-                        .init(color: StudioPalette.backdrop.opacity(0), location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-                .ignoresSafeArea(edges: .top)
-                .opacity(state.scrolled ? 1 : 0)
-                .allowsHitTesting(false)
+            .background {
+                StudioPalette.backdrop
+                    .overlay(alignment: .bottom) {
+                        // Reduce Transparency keeps a hard, fully opaque edge.
+                        if !reduceTransparency {
+                            LinearGradient(colors: [StudioPalette.backdrop, StudioPalette.backdrop.opacity(0)],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: fade)
+                                .offset(y: fade)
+                        }
+                    }
+                    .ignoresSafeArea(edges: .top)
+                    .opacity(state.scrolled ? 1 : 0)
+                    .allowsHitTesting(false)
             }
             // The masthead remains the page heading for VoiceOver.
             .accessibilityHidden(true)
