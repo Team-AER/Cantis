@@ -31,7 +31,11 @@ struct MobileComposeView: View {
     @State private var audioSlot: MobileComposeAudioSlot = .source
     @State private var showCoverReference = false
     @State private var mastheadHeight: CGFloat = 120
-    @State private var inlineActionVisible = true
+    /// The inline primary row's frame in the page, or nil when the form isn't laid out.
+    @State private var inlineActionFrame: InlineActionFrame?
+    /// The page's visible size, and the height Compose's own bottom controls take from it.
+    @State private var viewportSize = CGSize.zero
+    @State private var bottomControlsHeight: CGFloat = 0
     @State private var briefToken = 0
     @State private var briefLoads = 0
     /// The part of a newly loaded brief typed so far, shown in place of the full brief until it has typed on.
@@ -70,8 +74,16 @@ struct MobileComposeView: View {
     private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
     private var topPadding: CGFloat { compact ? 6 : 10 }
     /// One rule: the dock shows unless the inline button is fully visible, and while it shows the
-    /// inline button is inert. It also stands aside while a field is being edited.
-    private var showsDock: Bool { !rendering && !inlineActionVisible && editing == nil }
+    /// inline button is inert. It also stands aside while a field is being edited and on the render page.
+    private var showsDock: Bool { stageRun == nil && !inlineActionVisible && editing == nil }
+    /// Worked out from the row's frame and the page's size each time either changes, so a resize such as
+    /// folding or unfolding iPhone Duo can never leave a stale answer. The page is measured without the dock
+    /// and Done, so the answer doesn't depend on whether the dock is already showing.
+    private var inlineActionVisible: Bool {
+        guard let row = inlineActionFrame, viewportSize != .zero else { return true }
+        let bottom = viewportSize.height + bottomControlsHeight
+        return row.frame.minY >= row.topInset - 1 && row.frame.maxY <= bottom + 1
+    }
     /// The take loaded in the player, if any.
     private var listeningTake: RenderMeasurement? {
         guard let url = player?.url else { return nil }
@@ -133,13 +145,14 @@ struct MobileComposeView: View {
                     if rendering { scroll.scrollTo(renderAnchor, anchor: .top) }
                 }
                 .onChange(of: studio.active?.id) { old, id in
-                    inlineActionVisible = true
+                    inlineActionFrame = nil
                     if id != nil { scroll.scrollTo(renderAnchor, anchor: .top) }
                     renderChanged(from: old, to: id)
                 }
             }
         }
         .coordinateSpace(.named(Self.viewport))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
         .background(StudioPalette.backdrop)
         .onAppear {
             onScreen = true
@@ -178,6 +191,7 @@ struct MobileComposeView: View {
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsDock)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomControlsHeight = $0 }
         }
         .ignoresSafeArea(.keyboard, edges: editing == nil ? .bottom : [])
         .onChange(of: isPresenting, initial: true) { _, value in presenting = value }
@@ -362,9 +376,18 @@ struct MobileComposeView: View {
                     Spacer(minLength: 0)
                     primaryAction(fullWidth: false)
                 }
+                // A narrower column keeps length and action on one row by letting the segments speak for
+                // themselves, as they do on a phone.
+                HStack(spacing: 12) {
+                    durationGroup(labelled: false)
+                    Spacer(minLength: 0)
+                    primaryAction(fullWidth: false)
+                }
+                // Too narrow for one row, as in one half of a half-open iPhone Duo: the length stays with the
+                // brief and the action spans the card's width beneath it, rather than a short button hanging left.
                 VStack(alignment: .leading, spacing: 12) {
                     durationGroup
-                    primaryAction(fullWidth: false)
+                    primaryAction(fullWidth: true)
                 }
             }
         }
@@ -540,9 +563,11 @@ struct MobileComposeView: View {
         }
     }
 
-    private var durationGroup: some View {
+    private var durationGroup: some View { durationGroup(labelled: true) }
+
+    private func durationGroup(labelled: Bool) -> some View {
         HStack(spacing: 9) {
-            if !compact && !typeSize.isAccessibilitySize {
+            if labelled && !compact && !typeSize.isAccessibilitySize {
                 Label("Length", systemImage: "clock")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -572,7 +597,7 @@ struct MobileComposeView: View {
         // ⌘↩ belongs to whichever copy is live, and to neither behind one of Compose's own sheets.
         MobileComposeActionButton(action: action, fullWidth: fullWidth, takesShortcut: !showsDock && !isPresenting,
                                   run: performPrimaryAction)
-            .modifier(InlineActionTracker(viewport: Self.viewport, visible: $inlineActionVisible))
+            .modifier(InlineActionTracker(viewport: Self.viewport, frame: $inlineActionFrame))
             // Never two live primary buttons: while the dock shows, the inline one is inert.
             .allowsHitTesting(!showsDock)
             .accessibilityHidden(showsDock)
@@ -1231,26 +1256,36 @@ struct MobileJacketButtonStyle: ButtonStyle {
     }
 }
 
-/// Reports whether the inline primary button is fully inside the visible page,
-/// below the scroll-edge bar and above the tab bar, status pills and keyboard.
 /// A frame kept outside SwiftUI's observation, for geometry that is only read in response to an event.
 @MainActor private final class MobileSleeveFrame {
     var rect = CGRect.zero
 }
 
+/// The inline primary row in the page, and the height of the scroll-edge bar over the page's top.
+private struct InlineActionFrame: Equatable {
+    var frame: CGRect
+    var topInset: CGFloat
+    /// The copy of the row that reported it.
+    var owner: UUID
+}
+
+/// Reports where the inline primary row sits in the visible page. Only the copy on screen reports, and a copy
+/// that leaves clears it, so a layout switching between rows never leaves a stale frame behind.
 private struct InlineActionTracker: ViewModifier {
     let viewport: String
-    @Binding var visible: Bool
+    @Binding var frame: InlineActionFrame?
     @Environment(\.studioScrollEdgeInset) private var topInset
+    @State private var owner = UUID()
 
     func body(content: Content) -> some View {
         let inset = topInset
         let viewport = viewport
-        return content.onGeometryChange(for: Bool.self) { proxy in
-            guard let page = proxy.bounds(of: .named(viewport)) else { return true }
-            let row = CGRect(origin: .zero, size: proxy.size)
-            return row.minY >= page.minY + inset - 1 && row.maxY <= page.maxY + 1
-        } action: { visible = $0 }
+        let owner = owner
+        return content
+            .onGeometryChange(for: InlineActionFrame.self) { proxy in
+                InlineActionFrame(frame: proxy.frame(in: .named(viewport)), topInset: inset, owner: owner)
+            } action: { frame = $0 }
+            .onDisappear { if frame?.owner == owner { frame = nil } }
     }
 }
 
