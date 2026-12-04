@@ -14,7 +14,7 @@ struct WorkspaceToolbar: ToolbarContent {
     private var playbackWidth: CGFloat {
         sharesTrailingRoom ? min(246, max(184, 202 + extraWidth * 0.28)) : 234
     }
-    private var progressWidth: CGFloat { sharesTrailingRoom ? min(150, 125 + max(0, extraWidth) * 0.11) : 158 }
+    private var progressWidth: CGFloat { sharesTrailingRoom ? min(150, 125 + max(0, extraWidth) * 0.11) : 172 }
     private let actionWidth: CGFloat = 32
 
     private var tabDensity: WorkspaceTabDensity {

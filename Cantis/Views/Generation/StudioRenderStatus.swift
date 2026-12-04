@@ -12,6 +12,8 @@ struct StudioRenderStatus: View {
     let fraction: Double
     /// A render that stopped short keeps its words but greys its bar.
     var stopped = false
+    /// Set inline on a control row: smaller words, tighter to the bar, so it sits within the row's height.
+    var inline = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -20,15 +22,15 @@ struct StudioRenderStatus: View {
     private var clamped: Double { min(max(fraction, 0), 1) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: inline ? 5 : 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(phase ?? " ")
-                    .font(.callout.weight(.semibold))
+                    .font(inline ? .caption.weight(.semibold) : .callout.weight(.semibold))
                     .contentTransition(.opacity)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Text(clamped, format: .percent.precision(.fractionLength(0)))
-                    .font(.callout.weight(.medium).monospacedDigit())
+                    .font((inline ? Font.caption : .callout).weight(.medium).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .contentTransition(reduceMotion ? .opacity : .numericText(value: clamped))
                     .opacity(stopped ? 0 : 1)
