@@ -19,6 +19,25 @@ struct MobileBackgroundPlan: Equatable {
     }
 }
 
+/// The transports the system paused while they played. Each keeps its Lock Screen entry through the next trip to
+/// the background, until something plays again or the musician comes back to the app; after that it is simply
+/// paused, and leaving the app releases it like anything else that is not playing.
+struct MobileInterruptions: Equatable {
+    private(set) var take = false
+    private(set) var mix = false
+
+    mutating func interrupt(takePlaying: Bool, mixPlaying: Bool) {
+        if takePlaying { take = true }
+        if mixPlaying { mix = true }
+    }
+
+    mutating func clear() { self = Self() }
+
+    func backgroundPlan(takePlaying: Bool, mixPlaying: Bool) -> MobileBackgroundPlan {
+        MobileBackgroundPlan(takePlaying: takePlaying, mixPlaying: mixPlaying, takeInterrupted: take, mixInterrupted: mix)
+    }
+}
+
 /// Keeps the shared `.playback` session in step with the take player and the mix transport: interruptions
 /// such as a call pause both and publish the paused state, and once neither is audible in the background
 /// the session is deactivated so other apps' audio can resume. Playback does not resume by itself.
@@ -28,9 +47,7 @@ final class MobileAudioSession {
     private let mix: MobileMixStudio
     private var observers: [NSObjectProtocol] = []
     private var inBackground = false
-    /// Transports the system paused while they played. They stay loaded until something plays again.
-    private var takeInterrupted = false
-    private var mixInterrupted = false
+    private var interruptions = MobileInterruptions()
 
     init(player: MobilePlayer, mix: MobileMixStudio) {
         self.player = player
@@ -59,8 +76,7 @@ final class MobileAudioSession {
     }
 
     func enterBackground() {
-        let plan = MobileBackgroundPlan(takePlaying: player.isPlaying, mixPlaying: mix.isPlaying,
-                                        takeInterrupted: takeInterrupted, mixInterrupted: mixInterrupted)
+        let plan = interruptions.backgroundPlan(takePlaying: player.isPlaying, mixPlaying: mix.isPlaying)
         if plan.stopsTake { player.stop() }
         if plan.stopsMix { mix.stop() }
         inBackground = true
@@ -69,11 +85,11 @@ final class MobileAudioSession {
 
     func enterForeground() {
         inBackground = false
+        interruptions.clear()
     }
 
     private func pauseAll() {
-        if player.isPlaying { takeInterrupted = true }
-        if mix.isPlaying { mixInterrupted = true }
+        interruptions.interrupt(takePlaying: player.isPlaying, mixPlaying: mix.isPlaying)
         player.pause()
         mix.pause()
     }
@@ -87,8 +103,7 @@ final class MobileAudioSession {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if player.isPlaying || mix.isPlaying {
-                    takeInterrupted = false
-                    mixInterrupted = false
+                    interruptions.clear()
                 } else if inBackground {
                     deactivate()
                 }

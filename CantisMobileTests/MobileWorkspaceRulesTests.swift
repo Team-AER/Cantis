@@ -26,6 +26,25 @@ final class MobileWorkspaceRulesTests: XCTestCase {
         XCTAssertTrue(call.deactivatesSession)
     }
 
+    func testAnInterruptionKeepsItsTransportOnlyUntilTheMusicianReturns() {
+        var interruptions = MobileInterruptions()
+        interruptions.interrupt(takePlaying: true, mixPlaying: false)
+        let call = interruptions.backgroundPlan(takePlaying: false, mixPlaying: false)
+        XCTAssertFalse(call.stopsTake, "A take paused by a call keeps its Lock Screen entry.")
+        XCTAssertTrue(call.stopsMix)
+
+        // Back in the app, the paused take is simply paused, so the next trip out releases it.
+        interruptions.clear()
+        let later = interruptions.backgroundPlan(takePlaying: false, mixPlaying: false)
+        XCTAssertTrue(later.stopsTake)
+        XCTAssertTrue(later.stopsMix)
+
+        interruptions.interrupt(takePlaying: false, mixPlaying: true)
+        XCTAssertFalse(interruptions.backgroundPlan(takePlaying: false, mixPlaying: false).stopsMix)
+        XCTAssertTrue(interruptions.backgroundPlan(takePlaying: false, mixPlaying: false).stopsTake,
+                      "Only a transport that was playing is marked.")
+    }
+
     func testSidebarFoldsForANarrowMixUnlessExpanded() {
         let automatic = MobileSidebarChoice.automatic
         XCTAssertTrue(automatic.isCollapsed(in: .mix, width: 1024))
