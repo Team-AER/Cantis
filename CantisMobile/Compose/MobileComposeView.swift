@@ -62,13 +62,13 @@ struct MobileComposeView: View {
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
     private static let masthead = "compose-masthead"
-    private static let stageTop = "compose-stage"
     private var compact: Bool { width != .regular }
     private var isAudio: Bool { studio.draft.mode != .text2music }
     private var rendering: Bool { studio.active != nil }
-    /// Where a render page opens. At accessibility sizes the masthead alone nearly fills a phone, so the page
-    /// opens at the progress, keeping Cancel on screen.
-    private var renderAnchor: String { typeSize.isAccessibilitySize ? Self.stageTop : Self.masthead }
+    /// Where a render page opens: at the masthead, so the page keeps its title and the pressing under it. At
+    /// accessibility sizes the masthead stops growing at the first accessibility size, and the page scrolls on to
+    /// Cancel.
+    private var renderAnchor: String { Self.masthead }
     /// The take the render page shows: the one rendering, or one that has just ended.
     private var stageRun: RenderMeasurement? { studio.active ?? ending }
     private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
@@ -113,8 +113,8 @@ struct MobileComposeView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: compact ? 22 : 26) {
-                        // One masthead for writing and rendering, so its record can turn through a render
-                        // and settle when the take is ready.
+                        // One masthead for writing and rendering. While a take renders its pressing below is the
+                        // page's record, so the masthead's art steps aside and returns when the form does.
                         introduction
                             .id(Self.masthead)
                         rule
@@ -129,9 +129,8 @@ struct MobileComposeView: View {
                                     .transition(.opacity)
                             }
                         }
-                        .animation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.35),
+                        .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35),
                                    value: stageRun == nil)
-                        .id(Self.stageTop)
                     }
                     .padding(.top, topPadding)
                     .padding(.bottom, 32)
@@ -295,15 +294,21 @@ struct MobileComposeView: View {
                     StudioPressing(mode: studio.draft.mode, tags: studio.draft.tags, expanded: advanced, turnover: briefLoads)
                 }
             }
+            // It recedes a little as it fades for the render page, and settles back into place as the form returns,
+            // in step with the page's own cross-fade.
             .opacity(stageRun == nil ? 1 : 0)
-            .animation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.35), value: stageRun == nil)
+            .scaleEffect(stageRun == nil || reduceMotion ? 1 : 0.94)
+            .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35), value: stageRun == nil)
         }
+        // The masthead and its model pill stop growing at the first accessibility size, so a large type size
+        // leaves room for the page's own content.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mastheadHeight = $0 }
     }
 
     @ViewBuilder private var mastheadDetails: some View {
-        // When the primary button reads "Set up model" it is the path to Models, so the status stays out of its way.
-        if !action.needsSetup { modelStatus }
+        // The model's status always heads the page, so the masthead keeps one height whether or not a model is set up.
+        modelStatus
         if isAudio || studio.starterPresets.isEmpty {
             presetBrowser
         }

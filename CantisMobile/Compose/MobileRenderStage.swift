@@ -32,6 +32,9 @@ struct MobileRenderStage: View {
     @State private var wordsHeight: CGFloat = 300
     /// The bar has held in a phase with no progress of its own for long enough to look stuck.
     @State private var lingering = false
+    /// The record has gone home and the jacket has drawn to the middle; the words settle with it.
+    @State private var resting = false
+    @State private var cancelHeight: CGFloat = 0
 
     private var compact: Bool { sizeClass != .regular }
     private static let gutter: CGFloat = 30
@@ -54,16 +57,24 @@ struct MobileRenderStage: View {
             if wide {
                 HStack(alignment: .center, spacing: Self.gutter) {
                     let heroWidth = foldedHeroWidth ?? ((room.width - Self.gutter) * 0.56).rounded()
-                    hero.frame(width: heroWidth, height: min(max(height, 260), 470))
+                    let heroHeight = min(max(height, 260), 470)
+                    let side = min(heroWidth / MobileRenderHero.aspect, heroHeight - 12)
+                    hero.frame(width: heroWidth, height: heroHeight)
+                    // The record tucked away frees the jacket's right; the words close up to the gutter beside it.
+                    // A folded page keeps its words in their own half.
                     words.frame(maxWidth: 460, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .offset(x: resting && foldedHeroWidth == nil ? -side * 0.41 : 0)
                 }
             } else {
                 VStack(alignment: .leading, spacing: compact ? 14 : 20) {
                     let heroHeight = phoneHeroHeight
-                    if heroHeight > 0 { hero.frame(height: heroHeight) }
+                    hero.frame(height: heroHeight)
                     words.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { wordsHeight = $0 }
                 }
+                // Cancel stands aside once the take is ready, keeping its place; the settled jacket and words drop
+                // by half that place, so the still sits in the middle of the page rather than over an empty foot.
+                .offset(y: resting ? (cancelHeight + (compact ? 20 : 26)) / 2 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,19 +89,19 @@ struct MobileRenderStage: View {
         }
     }
 
-    /// The pressing takes the room the words leave, up to the size of the take's page in Library. At accessibility
-    /// sizes the words come first, so the pressing gives way when it would be too small to read as a record.
+    /// The pressing takes the room the words leave, up to the size of the take's page in Library, and never less than
+    /// reads as a record. At accessibility sizes the words can then run below the fold, and the page scrolls to them.
     private var phoneHeroHeight: CGFloat {
         let spacing: CGFloat = compact ? 14 : 20
         let room = height - wordsHeight - spacing
         let largest: CGFloat = compact ? 250 : 400
-        if typeSize.isAccessibilitySize { return room >= 150 ? min(room, largest) : 0 }
-        return min(max(room, 136), largest)
+        return min(max(room, typeSize.isAccessibilitySize ? 120 : 136), largest)
     }
 
     private var hero: some View {
         MobileRenderHero(name: run.libraryTitle, tags: run.libraryTags, progress: shown, stage: stage,
-                         sleeveHidden: sleeveHidden, settled: settled, onSleeveFrame: onSleeveFrame)
+                         sleeveHidden: sleeveHidden, settled: settled, onSleeveFrame: onSleeveFrame,
+                         wide: wide && foldedHeroWidth == nil, resting: { resting = true })
     }
 
     private var words: some View {
@@ -111,6 +122,7 @@ struct MobileRenderStage: View {
                 // Once the render has ended the button stands aside but keeps its place, so nothing shifts.
                 .opacity(outcome == nil ? 1 : 0)
                 .accessibilityHidden(outcome != nil)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { cancelHeight = $0 }
         }
     }
 
@@ -142,8 +154,8 @@ struct MobileRenderStage: View {
                 }
                 .accessibilityLabel("Render progress")
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: shown)
-        .animation(.easeInOut(duration: 0.2), value: phase)
+        .animation(reduceMotion ? nil : MobileStudioMotion.progress, value: shown)
+        .animation(MobileStudioMotion.fade, value: phase)
     }
 
     private var phase: String {
