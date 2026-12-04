@@ -245,7 +245,7 @@ struct MobileMixView: View {
     private func emptyWorkspace(inline: Bool) -> some View {
         VStack(alignment: .leading, spacing: inline ? 24 : 16) {
             VStack(alignment: .leading, spacing: 10) {
-                MobileStudioHeader(lead: "Music", accent: "editor.") {
+                MobileStudioHeader(lead: "Mix", accent: "editor.") {
                     mixTitle(font: .title3.weight(.semibold), muted: true)
                 } artwork: {
                     StudioInstrument(page: .editor)
@@ -645,6 +645,9 @@ struct MobileMixView: View {
     /// the visible transport, history and Track options controls remain the accessible routes.
     private var keyboardCommands: some View {
         let hasTracks = !mix.session.tracks.isEmpty
+        // A sheet, alert or file picker owns the keyboard while it is up.
+        let presenting = showingTitle || showingMixes || pickingFiles || editingTiming != nil
+            || checkRequest != nil || pendingRemoval != nil
         return ZStack {
             Button("Play or pause the mix") { mix.togglePlayback() }
                 .keyboardShortcut(.space, modifiers: [])
@@ -660,6 +663,7 @@ struct MobileMixView: View {
                 .disabled(mix.selectedTrack == nil || mix.busy)
         }
         .buttonStyle(.plain)
+        .disabled(presenting)
         .opacity(0)
         .frame(width: 0, height: 0)
         .allowsHitTesting(false)
@@ -898,18 +902,22 @@ struct MobileMixActionLabel: View {
     let symbol: String
     let stretches: Bool
     let showsMenuMark: Bool
+    let singleLine: Bool
 
-    init(_ title: String, symbol: String, stretches: Bool = false, showsMenuMark: Bool = false) {
+    init(_ title: String, symbol: String, stretches: Bool = false, showsMenuMark: Bool = false, singleLine: Bool = false) {
         self.title = title
         self.symbol = symbol
         self.stretches = stretches
         self.showsMenuMark = showsMenuMark
+        self.singleLine = singleLine
     }
 
     var body: some View {
         HStack(spacing: 7) {
             Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.medium))
+                .lineLimit(singleLine ? 1 : nil)
+                .minimumScaleFactor(singleLine ? 0.8 : 1)
             if showsMenuMark {
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold))

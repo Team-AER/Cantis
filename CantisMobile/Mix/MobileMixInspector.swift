@@ -8,6 +8,10 @@ struct MobileMixInspector: View {
     let reimagine: () -> Void
     /// Pairs the faders and actions so the phone's short sheet shows every control without scrolling.
     var paired = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Short labels stay on one line, shrinking slightly if needed; at accessibility sizes they wrap instead.
+    private var oneLine: Bool { !typeSize.isAccessibilitySize }
 
     var body: some View {
         if inline {
@@ -56,24 +60,26 @@ struct MobileMixInspector: View {
 
     private var trim: some View {
         Button(action: editTiming) {
-            MobileMixActionLabel("Trim and position", symbol: "slider.horizontal.3", stretches: stretches)
+            MobileMixActionLabel("Trim & move", symbol: "slider.horizontal.3", stretches: stretches, singleLine: oneLine)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
+        .accessibilityLabel("Trim and position")
         .mobileMixHover()
     }
 
     private var cut: some View {
         Button { mix.splitAtPlayhead() } label: {
-            MobileMixActionLabel("Split at playhead", symbol: "scissors", stretches: stretches)
+            MobileMixActionLabel("Split here", symbol: "scissors", stretches: stretches, singleLine: oneLine)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
+        .accessibilityLabel("Split at playhead")
         .disabled(!mix.canSplitAtPlayhead)
         .mobileMixHover()
     }
 
     private var reimagineAction: some View {
         Button(action: reimagine) {
-            MobileMixActionLabel("Reimagine", symbol: "sparkles", stretches: stretches)
+            MobileMixActionLabel("Reimagine", symbol: "sparkles", stretches: stretches, singleLine: oneLine)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
         .accessibilityLabel("Reimagine in Compose")
@@ -84,7 +90,7 @@ struct MobileMixInspector: View {
         Menu {
             MobileMixLaneMenu(mix: mix, track: track)
         } label: {
-            MobileMixActionLabel("Track options", symbol: "ellipsis", stretches: stretches)
+            MobileMixActionLabel("Track options", symbol: "ellipsis", stretches: stretches, singleLine: oneLine)
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
         .mobileMixHover()
