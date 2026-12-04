@@ -434,7 +434,7 @@ struct SoundLibraryView: View {
         }
         draft.useSoundDescription(suggestedPrompt)
         sheet = nil
-        sidebar.selectedSection = .generate
+        sidebar.open(.generate, in: draft)
         return true
     }
 

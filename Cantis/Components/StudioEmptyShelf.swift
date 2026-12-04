@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// An empty library laid out as the shelf it will become. The starter jackets
@@ -11,11 +12,12 @@ struct StudioEmptyShelf<Action: View>: View {
 
     @Environment(GenerationViewModel.self) private var draft
     @Environment(SidebarViewModel.self) private var sidebar
+    @Query(sort: \Preset.updatedAt, order: .reverse) private var presets: [Preset]
 
     private let slots = 6
 
     var body: some View {
-        let starters = Array(StudioStarterPreset.bundled.prefix(3))
+        let starters = StudioStarterPreset.shelf(from: presets, limit: 3)
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 16) {
@@ -67,6 +69,6 @@ struct StudioEmptyShelf<Action: View>: View {
     private func compose(_ preset: StudioStarterPreset) {
         if draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio { draft.mode = .text2music }
         preset.apply(to: draft)
-        sidebar.selectedSection = .generate
+        sidebar.open(.generate, in: draft)
     }
 }

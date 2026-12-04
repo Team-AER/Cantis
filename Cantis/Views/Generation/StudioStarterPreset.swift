@@ -56,11 +56,19 @@ struct StudioStarterPreset: Identifiable, Equatable {
         variance = seed.variance
     }
 
-    var caption: String {
-        let styles = tags.prefix(2).map(\.capitalized).joined(separator: " · ")
-        let length = Duration.seconds(duration).formatted(.time(pattern: .minuteSecond))
-        return styles.isEmpty ? length : styles + " · " + length
+    /// Stored presets first, topped up with the bundled starters so every shelf
+    /// shows at least three jackets. Compose and the empty libraries share this.
+    static func shelf(from stored: [Preset], limit: Int) -> [Self] {
+        var items = stored.prefix(limit).map(Self.init)
+        let names = Set(items.map(\.name))
+        for starter in bundled where items.count < min(3, limit) && !names.contains(starter.name) {
+            items.append(starter)
+        }
+        return items
     }
+
+    var styles: String { tags.prefix(2).map(\.capitalized).joined(separator: " · ") }
+    var length: String { Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) }
 
     @MainActor
     func matches(_ draft: GenerationViewModel) -> Bool {
@@ -105,10 +113,15 @@ struct StudioPresetJacket: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                    Text(preset.caption)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    // Styles may truncate; the length never does.
+                    HStack(spacing: 6) {
+                        if !preset.styles.isEmpty {
+                            Text(preset.styles).lineLimit(1).truncationMode(.tail)
+                        }
+                        Text(preset.length).monospacedDigit().fixedSize().layoutPriority(1)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 .opacity(ghost && !hovered ? 0.7 : 1)
             }

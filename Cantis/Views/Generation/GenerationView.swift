@@ -46,7 +46,7 @@ struct GenerationView: View {
             }
             CompositionBrief(action: action, showSetup: showSetup)
             generationFeedback
-            PresetListView(presentation: .shelf)
+            PresetListView()
             TagEditorView(tags: viewModel.tags, draftTag: $tagText, onAddTag: viewModel.addTag, onRemoveTag: viewModel.removeTag)
             DisclosureGroup(isExpanded: $lyricsExpanded) {
                 LyricEditorView(lyrics: $draft.lyrics).padding(.top, 6)
