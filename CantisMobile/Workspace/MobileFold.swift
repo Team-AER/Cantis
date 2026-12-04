@@ -5,6 +5,10 @@ extension EnvironmentValues {
     /// nothing folds across it. Two-column pages put their gutter on it, so the crease never runs through
     /// a control and each half of a book-held iPhone Duo reads as a page of its own.
     @Entry var mobileFoldLine: CGFloat?
+    /// Where the hinge runs down this window whenever the device is unfolded, held flat or half open, as an x
+    /// position in global coordinates, or nil without one. Grids that span it keep a gutter on it, so the crease
+    /// never runs through a jacket even when it is barely visible.
+    @Entry var mobileHingeLine: CGFloat?
 }
 
 /// Splits a row into a leading column and a trailing column with a gutter between them.
@@ -33,6 +37,38 @@ enum MobileFold {
         guard halfOpen, windowSize.width > windowSize.height else { return nil }
         return windowSize.width / 2
     }
+
+    /// The hinge of an unfolded device across a window `size` wide and tall, flat or half open.
+    static func hingeLine(unfolded: Bool, windowSize: CGSize) -> CGFloat? {
+        guard unfolded, windowSize.width > windowSize.height else { return nil }
+        return windowSize.width / 2
+    }
+
+    /// Equal columns for a grid row from `rowMinX` to `rowMaxX` that keep a `hingeGutter` centred on `hinge`,
+    /// or nil when the hinge misses the row, or when either side couldn't hold a column `minimum` wide. Each
+    /// item is the column's width and the space after it. The columns fill the side before the hinge exactly;
+    /// any slack sits at the trailing end, as in a leading-aligned grid.
+    static func hingeColumns(hinge: CGFloat?, rowMinX: CGFloat, rowMaxX: CGFloat, minimum: CGFloat, maximum: CGFloat,
+                             spacing: CGFloat, hingeGutter: CGFloat) -> [(width: CGFloat, spacing: CGFloat)]? {
+        guard let hinge else { return nil }
+        let leading = hinge - hingeGutter / 2 - rowMinX
+        let trailing = rowMaxX - hinge - hingeGutter / 2
+        guard leading >= minimum, trailing >= minimum else { return nil }
+        // The fewest leading columns that stay within the maximum width, so each is as large as it can be.
+        var count = max(1, Int(((leading + spacing) / (maximum + spacing)).rounded(.up)))
+        var width = (leading - CGFloat(count - 1) * spacing) / CGFloat(count)
+        while width > maximum {
+            count += 1
+            width = (leading - CGFloat(count - 1) * spacing) / CGFloat(count)
+        }
+        // A column a little under the minimum is better than one far over the maximum.
+        guard width >= minimum * 0.9 else { return nil }
+        let after = Int(((trailing + spacing) / (width + spacing)).rounded(.down))
+        guard after >= 1 else { return nil }
+        return (0..<(count + after)).map { index in
+            (width, index == count - 1 ? hingeGutter : spacing)
+        }
+    }
 }
 
 extension View {
@@ -40,7 +76,12 @@ extension View {
     /// hinge API, always report false. Changes arrive inside `animation`, so layouts that follow the
     /// crease move with the posture instead of jumping.
     func onHalfOpenChange(animation: Animation?, _ action: @escaping (Bool) -> Void) -> some View {
-        modifier(MobileHingeObserver(animation: animation, action: action))
+        modifier(MobileHingeObserver(animation: animation) { action($0 == .halfOpen) })
+    }
+
+    /// Reports whether the device is unfolded, held flat or half open. Devices without a hinge always report false.
+    func onUnfoldChange(_ action: @escaping (Bool) -> Void) -> some View {
+        modifier(MobileHingeObserver(animation: nil) { action($0 != .closed) })
     }
 
     /// Reports the edge a vertical tab bar runs down, as on iPhone Duo's outer screen, or nil for a
@@ -50,15 +91,19 @@ extension View {
     }
 }
 
+private enum MobileHingePosture { case closed, halfOpen, open }
+
 private struct MobileHingeObserver: ViewModifier {
     let animation: Animation?
-    let action: (Bool) -> Void
+    let action: (MobileHingePosture) -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
             content.onHingeChange { _, context in
-                let halfOpen = context.hinge?.status == .partiallyOpen
-                withAnimation(animation) { action(halfOpen) }
+                let status = context.hinge?.status
+                let posture: MobileHingePosture = status == .partiallyOpen ? .halfOpen
+                    : status == .fullyOpen ? .open : .closed
+                withAnimation(animation) { action(posture) }
             }
         } else {
             content

@@ -82,33 +82,18 @@ struct MobileWorkspace: View {
     /// The whole window, safe areas included, so the hinge's crease can be placed in it.
     @State private var windowSize = CGSize.zero
     @State private var halfOpen = false
+    @State private var unfolded = false
     /// Whether the sidebar is laid out. It follows `isWide` a beat behind, so the sidebar can arrive as a
     /// designed move once the window has its new size, rather than appear with the resize.
     @State private var sidebarPresented = false
-    /// The edge a vertical tab bar runs down, as on iPhone Duo's outer screen.
-    @State private var tabBarEdge: HorizontalEdge?
-    /// The Library destination in the sidebar, in global coordinates, where a finished take's sleeve lands.
-    @State private var libraryNavigationFrame = CGRect.zero
     @State private var printedResult: UUID?
-    @State private var takeFlight: TakeFlight?
     @State private var hostWindow = MobileHostWindow.Reference()
 
     private static let collapsedRailWidth: CGFloat = 72
     /// The workspace's one spring: the sidebar arriving, leaving and folding to icons.
     private static let sidebarSpring = Animation.spring(duration: 0.35, bounce: 0.12)
-    /// A pressed sleeve settling into the take-ready pill. It travels on to Library with an ease-in, so the
-    /// arrival decelerates and the departure accelerates, as one object would.
-    private static let handoffSpring = Animation.spring(duration: 0.55, bounce: 0.1)
-
-    /// A finished take's sleeve on its way from the status pill to Library.
-    private struct TakeFlight {
-        let id: UUID
-        let title: String
-        let tags: [String]
-        let origin: CGRect
-        let destination: CGRect
-        var landed = false
-    }
+    /// A pressed sleeve settling into the take-ready pill, and travelling on from it into the take's page.
+    static let handoffSpring = Animation.spring(duration: 0.55, bounce: 0.1)
 
     private var activity: MobileRenderActivity? {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
@@ -154,6 +139,7 @@ struct MobileWorkspace: View {
                 .transaction(value: showsSidebar) { if reduceMotion { $0.animation = nil } }
             }
             .environment(\.mobileFoldLine, foldLine)
+            .environment(\.mobileHingeLine, MobileFold.hingeLine(unfolded: unfolded, windowSize: windowSize))
             // Reduce Motion swaps the rail's width at once and only cross-fades its contents.
             .animation(reduceMotion ? nil : Self.sidebarSpring, value: sidebarCollapsed)
             .overlay(alignment: .topLeading) { flightLayer(in: geometry.frame(in: .global)) }
@@ -170,6 +156,7 @@ struct MobileWorkspace: View {
             }
         }
         .onHalfOpenChange(animation: reduceMotion ? nil : Self.sidebarSpring) { halfOpen = $0 }
+        .onUnfoldChange { unfolded = $0 }
         .background { MobileHostWindow(reference: hostWindow) }
         .focusedSceneValue(\.mobileWorkspace, keyboardActions)
         .sheet(isPresented: $showingModels) { modelsSheet }
@@ -180,6 +167,12 @@ struct MobileWorkspace: View {
             guard !Task.isCancelled, sleeveSession.handoff?.id == id else { return }
             printedResult = id
             sleeveSession.handoff = nil
+        }
+        .task(id: sleeveSession.opening?.id) {
+            // Library flies an opened take's sleeve within a moment. Until then the pill keeps its sleeve hidden.
+            guard sleeveSession.opening != nil else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            if !Task.isCancelled { sleeveSession.opening = nil }
         }
         .sensoryFeedback(.start, trigger: studio.active?.id) { _, id in id != nil }
         // A take Compose is pressing on screen lands with its own success, when its record goes home.
@@ -341,9 +334,6 @@ struct MobileWorkspace: View {
         .accessibilityShowsLargeContentViewer()
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("workspace-nav-\(section.rawValue)")
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
-            if section == .library { libraryNavigationFrame = frame }
-        }
     }
 
     /// On a phone Models opens over the current page. With a sidebar it is a destination of its own.
@@ -435,9 +425,6 @@ struct MobileWorkspace: View {
             // Apply this inside the destination so a dismissed keyboard cannot shorten the iPad editor after rotation.
             .ignoresSafeArea(.keyboard, edges: section == .mix || section == .models ? .bottom : [])
             .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
-            .onVerticalTabBarEdgeChange { edge in
-                if !wide { tabBarEdge = edge }
-            }
     }
 
     @ViewBuilder private func workspace(_ section: MobileSection) -> some View {
@@ -484,7 +471,7 @@ struct MobileWorkspace: View {
             // A sleeve handed over from Compose's pressing was printed there, and is drawn in flight until it lands.
             let arriving = sleeveSession.handoff?.id == id
             MobileTakeReadyPill(result: result, printed: printedResult == id || arriving,
-                                sleeveHidden: takeFlight?.id == id || arriving,
+                                sleeveHidden: sleeveSession.opening?.id == id || arriving,
                                 didPrint: { printedResult = id },
                                 located: { if arriving { land(id, at: $0) } },
                                 open: { openResult(result, sleeve: $0) },
@@ -528,56 +515,20 @@ struct MobileWorkspace: View {
         }
     }
 
-    /// A finished take's sleeve flies from the pill to Library before Library opens. Reduce Motion, other
-    /// results and an unknown sleeve frame open Library at once.
+    /// Opens a finished take's page in Library. Its sleeve leaves the pill for the page's jacket, where Library
+    /// flies it as the page appears, so the pressing, the pill and the page hold one sleeve. Reduce Motion, other
+    /// results and an unknown sleeve frame open the page without the flight.
     private func openResult(_ result: RenderMeasurement, sleeve: CGRect) {
-        guard takeFlight == nil, sleeveSession.handoff == nil else { return }
-        guard result.status == .complete, !reduceMotion, !sleeve.isEmpty, !sleeve.isInfinite,
-              let destination = libraryDestination else {
-            openTake(result.id)
-            return
+        guard sleeveSession.handoff == nil else { return }
+        if result.status == .complete, !reduceMotion, !sleeve.isEmpty, !sleeve.isInfinite, !sleeve.isNull {
+            sleeveSession.opening = MobileSleeveOpening(id: result.id, origin: sleeve)
         }
-        let flight = TakeFlight(id: result.id, title: result.libraryTitle, tags: result.libraryTags,
-                                origin: sleeve, destination: destination)
-        let departure = selection
-        takeFlight = flight
-        Task { @MainActor in
-            // Let the sleeve appear at the pill before it moves.
-            await Task.yield()
-            guard takeFlight?.id == flight.id else { return }
-            withAnimation(.easeIn(duration: 0.4), completionCriteria: .logicallyComplete) {
-                takeFlight?.landed = true
-            } completion: {
-                takeFlight = nil
-                // A destination chosen during the flight, such as with ⌘1, wins over opening the take.
-                if selection == departure { openTake(flight.id) }
-            }
-        }
+        openTake(result.id)
     }
 
     private func openTake(_ id: UUID) {
         requestedTake = id
         selection = .library
-    }
-
-    /// Where the sleeve lands, in global coordinates: the Library icon in the sidebar, or the Library tab
-    /// measured in this scene's tab bar.
-    private var libraryDestination: CGRect? {
-        let side: CGFloat = 26
-        let center: CGPoint
-        if isWide {
-            let item = libraryNavigationFrame
-            guard !item.isEmpty else { return nil }
-            center = sidebarCollapsed || type.isAccessibilitySize ? CGPoint(x: item.midX, y: item.midY)
-                : CGPoint(x: item.minX + 12 + 11, y: item.midY)
-        } else {
-            let tabs = MobileSection.tabs(wide: false)
-            guard let index = tabs.firstIndex(of: .library),
-                  let point = hostWindow.tabCenter(named: MobileSection.library.rawValue, index: index, count: tabs.count,
-                                                   verticalEdge: tabBarEdge, topBar: sizeClass == .regular) else { return nil }
-            center = point
-        }
-        return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
     }
 
     @ViewBuilder private func flightLayer(in frame: CGRect) -> some View {
@@ -591,11 +542,12 @@ struct MobileWorkspace: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        if let flight = takeFlight {
-            let rect = flight.landed ? flight.destination : flight.origin
-            RecordSleeve(name: flight.title, tags: flight.tags)
+        if let flight = sleeveSession.flight {
+            let rect = flight.destination ?? flight.origin
+            RecordSleeve(name: flight.title, tags: flight.tags, lifted: false)
                 .frame(width: rect.width, height: rect.height)
-                .opacity(flight.landed ? 0.5 : 1)
+                // The jacket's shadow gathers as the sleeve lands.
+                .shadow(color: .black.opacity(flight.destination == nil ? 0 : 0.48), radius: 2, x: 3, y: 1)
                 .position(x: rect.midX - frame.minX, y: rect.midY - frame.minY)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -651,18 +603,6 @@ final class MobileTextEntry {
     }
 }
 
-/// A tab button's frame, hashable so a button drawn in two layers is counted once.
-private struct MobileTabButtonFrame: Hashable {
-    let rect: CGRect
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(rect.minX)
-        hasher.combine(rect.minY)
-        hasher.combine(rect.width)
-        hasher.combine(rect.height)
-    }
-}
-
 /// The workspace's whole window, safe areas included, measured from its root geometry.
 private struct MobileWindowSize: Equatable {
     let size: CGSize
@@ -674,8 +614,8 @@ private struct MobileWindowSize: Equatable {
     }
 }
 
-/// Finds the window that hosts the workspace, so presentation checks and tab measurements use this scene
-/// rather than whichever window happens to be key. It also follows UIKit's size transitions, such as folding or
+/// Finds the window that hosts the workspace, so presentation checks use this scene rather than whichever window
+/// happens to be key. It also follows UIKit's size transitions, such as folding or
 /// unfolding iPhone Duo or resizing an iPad window, so work can wait until the window has its new size on screen.
 private struct MobileHostWindow: UIViewControllerRepresentable {
     @MainActor final class Reference {
@@ -696,67 +636,6 @@ private struct MobileHostWindow: UIViewControllerRepresentable {
             let work = afterTransition
             afterTransition = []
             work.forEach { $0() }
-        }
-
-        /// The centre of the tab at `index` of `count`, in window coordinates. A visible tab bar is measured,
-        /// using an item labelled `title` when UIKit happens to expose one, then the bar's buttons, and the item's
-        /// share of the bar's long axis when neither is found, since the bar can run down the side of the window
-        /// as on iPhone Duo's outer screen. Without a visible bar, as with iPad's floating tab bar, the spot is
-        /// estimated from the window: down the `verticalEdge` side when the system reports a vertical bar,
-        /// otherwise across the top for `topBar` or the bottom.
-        func tabCenter(named title: String, index: Int, count: Int, verticalEdge: HorizontalEdge?,
-                       topBar: Bool) -> CGPoint? {
-            guard let window else { return nil }
-            let share = (CGFloat(index) + 0.5) / CGFloat(max(count, 1))
-            if let bar = Self.first(UITabBar.self, in: window), !bar.isHidden, bar.window != nil, !bar.bounds.isEmpty {
-                if let item = Self.views(in: bar).first(where: { $0.accessibilityLabel == title && !$0.bounds.isEmpty }) {
-                    let frame = item.convert(item.bounds, to: window)
-                    return CGPoint(x: frame.midX, y: frame.midY)
-                }
-                let frame = bar.convert(bar.bounds, to: window)
-                let vertical = frame.height > frame.width
-                // The bar reserves its whole edge, but its buttons float in a smaller platter over it, anchored
-                // to one end. Read them where they sit, in order along the bar.
-                let buttons = Self.buttons(in: window, within: frame)
-                    .sorted { vertical ? $0.midY < $1.midY : $0.midX < $1.midX }
-                if buttons.count == count, buttons.indices.contains(index) {
-                    return CGPoint(x: buttons[index].midX, y: buttons[index].midY)
-                }
-                return vertical
-                    ? CGPoint(x: frame.midX, y: frame.minY + frame.height * share)
-                    : CGPoint(x: frame.minX + frame.width * share, y: frame.midY)
-            }
-            let bounds = window.bounds
-            let insets = window.safeAreaInsets
-            if let verticalEdge {
-                // A vertical bar sits in the side inset, its items stacked about 50 pt apart above the bottom edge.
-                let side = verticalEdge == .leading ? insets.left : insets.right
-                let x = verticalEdge == .leading ? bounds.minX + side / 2 : bounds.maxX - side / 2
-                let last = bounds.maxY - max(insets.bottom, 20) - 26
-                return CGPoint(x: x, y: last - CGFloat(count - 1 - index) * 50)
-            }
-            // Tab items are roughly 90 pt wide and centred as a group.
-            let x = bounds.midX + (share - 0.5) * min(bounds.width, CGFloat(count) * 90)
-            return CGPoint(x: x, y: topBar ? insets.top + 28 : bounds.maxY - max(insets.bottom, 20) - 22)
-        }
-
-        /// The distinct frames of small controls centred inside `area`, in window coordinates.
-        private static func buttons(in window: UIWindow, within area: CGRect) -> [CGRect] {
-            var frames = Set<MobileTabButtonFrame>()
-            for view in views(in: window) where view is UIControl && !view.isHidden && view.alpha > 0.01 {
-                let rect = view.convert(view.bounds, to: window).integral
-                guard rect.width <= 120, rect.height <= 120, area.contains(CGPoint(x: rect.midX, y: rect.midY)) else { continue }
-                frames.insert(MobileTabButtonFrame(rect: rect))
-            }
-            return frames.map(\.rect)
-        }
-
-        private static func first<View: UIView>(_ type: View.Type, in root: UIView) -> View? {
-            views(in: root).lazy.compactMap { $0 as? View }.first
-        }
-
-        private static func views(in root: UIView) -> [UIView] {
-            root.subviews.flatMap { [$0] + views(in: $0) }
         }
     }
 

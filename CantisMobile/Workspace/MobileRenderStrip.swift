@@ -61,6 +61,16 @@ struct MobileRenderActivity: Equatable {
 
 struct MobileStatusPill<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.mobileFoldLine) private var foldLine
+    /// The pill's row in global coordinates.
+    @State private var row = CGRect.zero
+
+    /// With a half-open hinge crossing the row, the pill keeps to the leading half, centred in it, beside the
+    /// pressing that hands it its sleeve, so nothing it holds straddles the crease.
+    private var leadingHalf: CGFloat? {
+        guard let foldLine, foldLine > row.minX + 200, foldLine < row.maxX - 1 else { return nil }
+        return foldLine - row.minX
+    }
 
     var body: some View {
         content
@@ -71,7 +81,9 @@ struct MobileStatusPill<Content: View>: View {
             .overlay { Capsule().strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .frame(maxWidth: .infinity)
+            .frame(width: leadingHalf)
+            .frame(maxWidth: .infinity, alignment: leadingHalf == nil ? .center : .leading)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { row = $0 }
     }
 }
 
