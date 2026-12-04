@@ -168,9 +168,11 @@ final class WorkspaceTests: XCTestCase {
         search.tap()
         search.typeText("Piano")
         let recording = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recording-row-'")).firstMatch
-        recording.tap()
+        XCTAssertTrue(recording.waitForExistence(timeout: 5))
+        // A phone row toggles its actions, and Library restores the last selection after a relaunch.
+        if !recording.isSelected { recording.tap() }
         let reference = app.buttons["Use as reference"].firstMatch
-        if !reference.exists { recording.tap() }
+        XCTAssertTrue(reference.waitForExistence(timeout: 5))
         reveal(reference, in: app)
         reference.tap()
         let waveform = app.descendants(matching: .any).matching(NSPredicate(
@@ -195,11 +197,13 @@ final class WorkspaceTests: XCTestCase {
             // and from the primary Set up model button before that.
             navigate("Compose", in: app)
             let status = app.buttons["compose-model-status"]
-            let setup = app.buttons["Set up model"].firstMatch
-            XCTAssertTrue(status.waitForExistence(timeout: 5) || setup.waitForExistence(timeout: 5))
+            let setups = app.buttons.matching(NSPredicate(format: "label == %@", "Set up model"))
+            XCTAssertTrue(status.waitForExistence(timeout: 5) || setups.firstMatch.waitForExistence(timeout: 5))
             if status.exists {
                 status.tap()
             } else {
+                // Compose's hidden ⌘↩ button shares the label but has no size, so pick the one on the page.
+                let setup = setups.allElementsBoundByIndex.first { !$0.frame.isEmpty } ?? setups.firstMatch
                 reveal(setup, in: app)
                 setup.tap()
             }

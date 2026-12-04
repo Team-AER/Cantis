@@ -172,7 +172,8 @@ struct MobileWorkspace: View {
 
     private var modelsSheet: some View {
         MobileModelsView(studio: studio, installer: installer)
-            .safeAreaInset(edge: .top, spacing: 0) {
+            // A bar, not an inset: once the page scrolls under it, Done must still receive the tap.
+            .safeAreaBar(edge: .top, spacing: 0) {
                 HStack {
                     Spacer()
                     Button("Done") { showingModels = false }
