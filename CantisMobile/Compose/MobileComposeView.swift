@@ -48,6 +48,8 @@ struct MobileComposeView: View {
     @State private var recentRecordings: [MobilePersonalRecording] = []
     /// The preset shelf's width inside the page margins.
     @State private var shelfWidth: CGFloat = 0
+    /// The shelf's title has no room for the All presets link beside it, so the link closes the shelf.
+    @State private var shelfLinkAtEnd = false
     /// A render that has just ended, held on the page while its pressing comes to rest.
     @State private var ending: RenderMeasurement?
     /// The ending whose record has come to rest; the page hands over after a beat.
@@ -511,6 +513,9 @@ struct MobileComposeView: View {
             .font(.subheadline.weight(.semibold))
             // The mode menu gives the music card a 44 pt label row. The audio card's label keeps the same height.
             .frame(minHeight: 44, alignment: .leading)
+            // The header keeps its own height, insets included, whichever row it takes; the field below gives way
+            // instead, so a stacked header never loses its top inset to a short card.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 3)
             Divider().overlay(ink.opacity(0.25))
             let font = Font.system(compact ? .title3 : .title, design: .serif).italic()
@@ -1016,16 +1021,17 @@ struct MobileComposeView: View {
             if isAudio {
                 heading
             } else {
+                // The link sits on the title's baseline. A column too narrow for both, as beside the brief on an
+                // open iPhone Duo, keeps the title alone and closes the shelf with the link instead.
                 ViewThatFits(in: .horizontal) {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         heading.fixedSize()
                         Spacer(minLength: 8)
                         presetBrowser.fixedSize()
                     }
-                    VStack(alignment: .leading, spacing: 0) {
-                        heading
-                        presetBrowser
-                    }
+                    .onAppear { shelfLinkAtEnd = false }
+                    heading
+                        .onAppear { shelfLinkAtEnd = true }
                 }
             }
             let presets = Array(studio.starterPresets.reversed())
@@ -1091,6 +1097,7 @@ struct MobileComposeView: View {
                 }
                 .padding(.horizontal, -shelfInset)
             }
+            if shelfLinkAtEnd && !isAudio { presetBrowser }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shelfWidth = $0 }
         .disabled(rendering)
@@ -1160,7 +1167,7 @@ struct MobileComposeView: View {
     @ViewBuilder private var recentTakes: some View {
         let takes = Array(studio.history.lazy.filter { $0.status == .complete }.prefix(4))
         if !takes.isEmpty {
-            MobileRecentSleeves(title: "Recent takes", items: takes, name: \.libraryTitle, tags: \.libraryTags,
+            MobileRecentSleeves(title: "Recent takes", style: .section, items: takes, name: \.libraryTitle, tags: \.libraryTags,
                                 hint: "Loads this take’s brief.") { run in
                 loadBrief { studio.reuse(run) }
             }
