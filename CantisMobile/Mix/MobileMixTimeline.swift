@@ -17,6 +17,7 @@ struct MobileMixTimeline: View {
     var dropAudio: (([URL], UUID?) -> Bool)?
     var waveformHeight = Self.standardWaveformHeight
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var targetedLane: UUID?
     @State private var slotTargeted = false
     @State private var timelineTargeted = false
@@ -40,6 +41,11 @@ struct MobileMixTimeline: View {
     private var duration: Double { mix.session.duration }
     private var aligned: Bool { labelWidth > 0 }
 
+    /// The slot at the end of the lanes: offered for a second track, and as a target during a drag.
+    private var showsSlot: Bool {
+        (addTrack != nil && mix.session.tracks.count == 1) || (dropAudio != nil && (dragging || slotOffered))
+    }
+
     var body: some View {
         let hasSolo = mix.session.tracks.contains(where: \.isSolo)
         VStack(spacing: Self.rowSpacing) {
@@ -53,30 +59,14 @@ struct MobileMixTimeline: View {
                 ruler
             }
             ForEach(Array(mix.session.tracks.enumerated()), id: \.element.id) { index, track in
-                lane(track, tint: index.isMultiple(of: 2) ? StudioPalette.ink : StudioPalette.pink,
-                     active: !track.isMuted && (!hasSolo || track.isSolo))
-                    .overlay(alignment: .bottom) {
-                        // Where the dropped audio will land: directly below this lane.
-                        if targetedLane == track.id {
-                            Capsule()
-                                .fill(StudioPalette.ink)
-                                .frame(height: 3)
-                                .offset(y: Self.rowSpacing / 2 + 1.5)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .dropDestination(for: URL.self) { urls, _ in
-                        dropAudio?(urls, track.id) ?? false
-                    } isTargeted: { targeted in
-                        if targeted { targetedLane = track.id } else if targetedLane == track.id { targetedLane = nil }
-                    }
-                    .id(track.id)
+                laneRow(track, index: index, hasSolo: hasSolo)
             }
-            if (addTrack != nil && mix.session.tracks.count == 1) || (dropAudio != nil && (dragging || slotOffered)) {
+            if showsSlot {
                 addLane(addTrack)
+                    .transition(.opacity)
             }
         }
+        .animation(MobileStudioMotion.quick, value: showsSlot)
         .dropDestination(for: URL.self) { urls, _ in
             dropAudio?(urls, nil) ?? false
         } isTargeted: { timelineTargeted = $0 }
@@ -94,8 +84,19 @@ struct MobileMixTimeline: View {
                 let x = labelWidth + CGFloat(position / duration) * width
                 if duration > 0, width > 0 {
                     let needleX = min(bounds.size.width - 1, max(labelWidth, x))
+                    // The needle tracks time without implicit animation; only its head answers play and
+                    // pause, swelling slightly with a soft halo while the mix runs.
                     Circle().fill(StudioPalette.pink)
                         .frame(width: 7, height: 7)
+                        .background {
+                            Circle().fill(StudioPalette.pink.opacity(0.28))
+                                .animation(MobileStudioMotion.quick) {
+                                    $0.scaleEffect(mix.isPlaying ? 2.4 : 1).opacity(mix.isPlaying ? 1 : 0)
+                                }
+                        }
+                        .animation(MobileMixMotion.select(reduceMotion)) {
+                            $0.scaleEffect(mix.isPlaying && !reduceMotion ? 1.3 : 1)
+                        }
                         .position(x: needleX, y: rulerHeight - 7)
                     Rectangle()
                         .fill(StudioPalette.pink)
@@ -106,7 +107,40 @@ struct MobileMixTimeline: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+        // Lanes added, removed, split or restored by undo open and close in place; the rest reflow.
+        // Keyed on the lane order only, so the playhead's own movement is never animated.
+        .animation(MobileMixMotion.layout(reduceMotion), value: mix.session.tracks.map(\.id))
         .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func laneRow(_ track: MixTrack, index: Int, hasSolo: Bool) -> some View {
+        let targeted = targetedLane == track.id
+        let tint = index.isMultiple(of: 2) ? StudioPalette.ink : StudioPalette.pink
+        let line: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.3))
+        return lane(track, tint: tint, active: !track.isMuted && (!hasSolo || track.isSolo))
+            .overlay(alignment: .bottom) {
+                // Where the dropped audio will land: directly below this lane. It draws out from the
+                // middle as the drag arrives.
+                ZStack {
+                    if targeted {
+                        Capsule()
+                            .fill(StudioPalette.ink)
+                            .frame(height: 3)
+                            .transition(line)
+                    }
+                }
+                .offset(y: Self.rowSpacing / 2 + 1.5)
+                .animation(MobileStudioMotion.press, value: targeted)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                dropAudio?(urls, track.id) ?? false
+            } isTargeted: { isTargeted in
+                if isTargeted { targetedLane = track.id } else if targetedLane == track.id { targetedLane = nil }
+            }
+            .id(track.id)
+            .transition(MobileMixMotion.lane(reduceMotion))
     }
 
     private var ruler: some View {
@@ -155,6 +189,7 @@ struct MobileMixTimeline: View {
                                    style: StrokeStyle(lineWidth: slotTargeted ? 2 : 1, dash: slotTargeted ? [] : [5, 4]))
             }
             .contentShape(shape)
+            .animation(MobileStudioMotion.press, value: slotTargeted)
         return Group {
             if let action {
                 Button(action: action) { label }
@@ -215,6 +250,7 @@ struct MobileMixTimeline: View {
     private func outline(_ selected: Bool) -> some View {
         RoundedRectangle(cornerRadius: 10)
             .strokeBorder(selected ? StudioPalette.ink : StudioPalette.rule, lineWidth: selected ? 1.5 : 1)
+            .animation(MobileMixMotion.select(reduceMotion), value: selected)
             .allowsHitTesting(false)
     }
 
@@ -224,12 +260,16 @@ struct MobileMixTimeline: View {
                 Text(track.name)
                     .font(.headline)
                     .foregroundStyle(selected ? StudioPalette.ink : Color.primary)
+                    .animation(MobileMixMotion.select(reduceMotion), value: selected)
                 if aligned || track.isMuted || track.isSolo {
                     Text(status(track))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
+                        .transition(.opacity)
                 }
             }
+            .animation(MobileStudioMotion.quick, value: status(track))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: Self.laneTitleHeight, alignment: .leading)
             .contentShape(Rectangle())
@@ -249,6 +289,7 @@ struct MobileMixTimeline: View {
             mix.update(track.id) { $0[keyPath: state].toggle() }
         } label: {
             Image(systemName: kind.symbol(active: active))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .foregroundStyle(active ? kind.tint : Color.secondary)
                 .frame(width: 44, height: 44)
         }
@@ -305,7 +346,7 @@ struct MobileMixWaveform: View, Equatable {
             let rate = size.width / duration
             let start = track.offset * rate
             let clip = CGRect(x: start, y: 2, width: track.duration * rate, height: size.height - 4)
-            context.fill(Path(roundedRect: clip, cornerRadius: 6), with: .color(tint.opacity(active ? 0.18 : 0.045)))
+            context.fill(Path(roundedRect: clip, cornerRadius: 6), with: .color(tint.opacity(0.18)))
 
             var trace = Path()
             let step = track.sourceDuration / Double(peaks.count)
@@ -319,9 +360,11 @@ struct MobileMixWaveform: View, Equatable {
                 trace.move(to: CGPoint(x: x, y: middle - height))
                 trace.addLine(to: CGPoint(x: x, y: middle + height))
             }
-            context.stroke(trace, with: .color(tint.opacity(active ? 1 : 0.30)),
-                           style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            context.stroke(trace, with: .color(tint), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
         }
+        // Muted or soloed out, the lane dims rather than switching off.
+        .opacity(active ? 1 : 0.3)
+        .animation(MobileStudioMotion.quick, value: active)
         .background(StudioPalette.panel, in: RoundedRectangle(cornerRadius: 10))
     }
 }
