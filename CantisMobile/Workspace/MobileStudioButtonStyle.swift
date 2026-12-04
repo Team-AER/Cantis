@@ -153,6 +153,7 @@ private struct MobileStudioSegment: View {
     @Environment(\.mobileStudioSegments) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The thumb sits under the segment being pressed, otherwise under the selected one.
     private var underThumb: Bool {
@@ -169,6 +170,13 @@ private struct MobileStudioSegment: View {
         configuration.label
             // One weight for both states, so labels never reflow while the thumb travels.
             .font(.subheadline.weight(.semibold))
+            // At accessibility sizes a label gets room to breathe: it wraps, or gives a little, before it would
+            // crowd the capsule, and the segment grows taller around it.
+            .multilineTextAlignment(.center)
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, typeSize.isAccessibilitySize ? 14 : 0)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
             // Only the colour follows the thumb; the label's place is the layout's business.
             .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.select) {
                 $0.foregroundStyle(onThumb ? dialect.onThumb : .white.opacity(0.76))

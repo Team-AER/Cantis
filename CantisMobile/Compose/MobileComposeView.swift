@@ -418,24 +418,33 @@ struct MobileComposeView: View {
     private var musicEditor: some View {
         VStack(alignment: .leading, spacing: 14) {
             briefCard
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    durationGroup
-                    Spacer(minLength: 0)
-                    primaryAction(fullWidth: false)
-                }
-                // A narrower column keeps length and action on one row by letting the segments speak for
-                // themselves, as they do on a phone.
-                HStack(spacing: 12) {
+            if typeSize.isAccessibilitySize {
+                // At accessibility sizes the length takes the card's width in roomy segments, and Generate has a
+                // full-width row of its own beneath it.
+                VStack(alignment: .leading, spacing: 14) {
                     durationGroup(labelled: false)
-                    Spacer(minLength: 0)
-                    primaryAction(fullWidth: false)
-                }
-                // Too narrow for one row, as in one half of a half-open iPhone Duo: the length stays with the
-                // brief and the action spans the card's width beneath it, rather than a short button hanging left.
-                VStack(alignment: .leading, spacing: 12) {
-                    durationGroup
                     primaryAction(fullWidth: true)
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        durationGroup
+                        Spacer(minLength: 0)
+                        primaryAction(fullWidth: false)
+                    }
+                    // A narrower column keeps length and action on one row by letting the segments speak for
+                    // themselves, as they do on a phone.
+                    HStack(spacing: 12) {
+                        durationGroup(labelled: false)
+                        Spacer(minLength: 0)
+                        primaryAction(fullWidth: false)
+                    }
+                    // Too narrow for one row, as in one half of a half-open iPhone Duo: the length stays with the
+                    // brief and the action spans the card's width beneath it, rather than a short button hanging left.
+                    VStack(alignment: .leading, spacing: 12) {
+                        durationGroup
+                        primaryAction(fullWidth: true)
+                    }
                 }
             }
         }
@@ -632,7 +641,7 @@ struct MobileComposeView: View {
                     } label: {
                         Text("\(preset.rawValue)s")
                             .monospacedDigit()
-                            .frame(minWidth: 53)
+                            .frame(minWidth: 53, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                     }
                     .buttonStyle(MobileStudioSegmentStyle(selected: selected))
                     .accessibilityLabel("\(preset.rawValue) seconds")
@@ -641,7 +650,7 @@ struct MobileComposeView: View {
             }
             .accessibilityLabel("Clip length")
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
     }
 
     private func primaryAction(fullWidth: Bool) -> some View {
