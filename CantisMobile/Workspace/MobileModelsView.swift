@@ -89,10 +89,20 @@ struct MobileModelsView: View {
             if !MobileStudio.supportsInference { simulatorNote }
             Divider().overlay(StudioPalette.rule)
             VStack(alignment: .leading, spacing: 18) {
-                MobileSetupStep(number: 1, total: 3, title: "Get the prepared SFT folder",
-                                detail: "It’s made on a Mac with the Cantis model tools and is named SFT. See Model setup in the Cantis guide.")
-                MobileSetupStep(number: 2, total: 3, title: "Copy it into Cantis",
-                                detail: "Connect this \(device) to the Mac and drag the folder onto Cantis in the \(device)’s Files list in Finder. Or put it in the Files app under On My \(device) › Cantis.")
+                VStack(alignment: .leading, spacing: 2) {
+                    MobileSetupStep(number: 1, total: 3, title: "Get the prepared SFT folder",
+                                    detail: "It’s made on a Mac with the Cantis model tools and is named SFT.")
+                    Link(destination: MobileSetupFacts.preparationGuide) {
+                        Label("How to prepare the SFT folder", systemImage: "arrow.up.right.square")
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(StudioPalette.ink)
+                    .padding(.leading, stepIndent)
+                    .accessibilityHint("Opens the model preparation guide on GitHub")
+                }
+                MobileSetupStep(number: 2, total: 3, title: "Copy it into Cantis", detail: copyStep)
                 MobileSetupStep(number: 3, total: 3, title: "Let Cantis check it",
                                 detail: "Tap Check installed files. If the folder is somewhere else in Files, choose it with Import SFT folder and Cantis copies and verifies it.")
             }
@@ -100,6 +110,15 @@ struct MobileModelsView: View {
             Divider().overlay(StudioPalette.rule)
             MobileSetupWithoutModel()
         }
+    }
+
+    @ScaledMetric(relativeTo: .headline) private var stepIndent = 40.0
+
+    private var copyStep: String {
+        guard let location = MobileSetupFacts.filesLocation else {
+            return "Put the folder in Cantis’s Documents folder, or choose it with Import SFT folder."
+        }
+        return "Connect this \(device) to the Mac and drag the folder onto Cantis in the \(device)’s Files list in Finder. Or put it in the Files app under \(location)."
     }
 
     private var readyCard: some View {
@@ -133,7 +152,9 @@ struct MobileModelsView: View {
     private func storage(for pack: MobilePack) -> some View {
         let needed = pack.approximateBytes
         let installed = readyPacks.contains(pack)
-        let short = !installed && (freeBytes.map { $0 < needed } ?? false)
+        // Turbo needs SFT first, so its shortfall only matters once SFT is in place.
+        let relevant = pack == .sft || sftReady
+        let short = relevant && !installed && (freeBytes.map { $0 < needed } ?? false)
         var text = installed ? "Uses about \(MobileSetupFacts.size(needed))" : "Needs about \(MobileSetupFacts.size(needed))"
         if let freeBytes { text += " · \(MobileSetupFacts.size(freeBytes)) free on this \(device)" }
         return VStack(alignment: .leading, spacing: 4) {
@@ -145,6 +166,13 @@ struct MobileModelsView: View {
                       systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(StudioPalette.pink)
+            }
+            if relevant && !installed {
+                // Import copies the chosen folder into Cantis and leaves the original where it was.
+                Text("Importing from elsewhere in Files keeps the original too. Delete it afterwards to get that space back.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -178,7 +206,8 @@ struct MobileModelsView: View {
                     if pack != MobilePack.allCases.last { Divider().overlay(StudioPalette.rule) }
                 }
             }
-            Text("Cantis looks for folders named SFT and Turbo in Files › On My \(device) › Cantis.")
+            Text(MobileSetupFacts.filesLocation.map { "Cantis looks for folders named SFT and Turbo in Files › \($0)." }
+                 ?? "Cantis looks for folders named SFT and Turbo in its Documents folder.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

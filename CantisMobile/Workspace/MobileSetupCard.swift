@@ -3,7 +3,26 @@ import UIKit
 
 /// Plain-language names and device facts for the mobile model setup page.
 enum MobileSetupFacts {
-    static var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    /// "iPhone" or "iPad" on those devices. Compatibility runs on a Mac or Vision Pro get a neutral word.
+    static var device: String {
+        guard let named = namedDevice else { return "device" }
+        return named
+    }
+
+    /// Where the prepared folder appears in the Files app, when this is a real iPhone or iPad.
+    static var filesLocation: String? { namedDevice.map { "On My \($0) › Cantis" } }
+
+    static let preparationGuide = URL(string: "https://github.com/Team-AER/Cantis/blob/main/tools/coreai/README.md")!
+
+    private static var namedDevice: String? {
+        let process = ProcessInfo.processInfo
+        guard !process.isiOSAppOnMac, !process.isiOSAppOnVision, !process.isMacCatalystApp else { return nil }
+        switch UIDevice.current.userInterfaceIdiom {
+        case .phone: return "iPhone"
+        case .pad: return "iPad"
+        default: return nil
+        }
+    }
 
     static func freeBytes(in folder: URL = .documentsDirectory) -> Int64? {
         let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -25,21 +44,14 @@ struct MobileSetupStep: View {
     let total: Int
     let title: String
     let detail: String
-    var done = false
 
     @ScaledMetric(relativeTo: .headline) private var badge = 28.0
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             ZStack {
-                Circle()
-                    .fill(done ? StudioPalette.cobalt : .clear)
-                    .strokeBorder(done ? StudioPalette.cobalt : StudioPalette.ink, lineWidth: 1.2)
-                if done {
-                    Image(systemName: "checkmark").font(.caption.weight(.bold))
-                } else {
-                    Text(number, format: .number).font(.subheadline.weight(.semibold).monospacedDigit())
-                }
+                Circle().strokeBorder(StudioPalette.ink, lineWidth: 1.2)
+                Text(number, format: .number).font(.subheadline.weight(.semibold).monospacedDigit())
             }
             .foregroundStyle(.white)
             .frame(width: badge, height: badge)
@@ -54,7 +66,7 @@ struct MobileSetupStep: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(number) of \(total)\(done ? ", done" : ""). \(title)")
+        .accessibilityLabel("Step \(number) of \(total). \(title)")
         .accessibilityValue(detail)
     }
 }
