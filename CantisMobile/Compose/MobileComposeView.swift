@@ -177,7 +177,7 @@ struct MobileComposeView: View {
     }
 
     private var introduction: some View {
-        MobileStudioHeader(lead: isAudio ? "Audio" : "Compose", accent: "studio.") {
+        MobileStudioHeader(lead: "Compose", accent: "studio.") {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { mastheadDetails }
                 VStack(alignment: .leading, spacing: 0) { mastheadDetails }
@@ -718,7 +718,7 @@ struct MobileComposeView: View {
         let twoColumns = !compact && viewport.width >= 686 && !slim
         let cover = ListeningJacket(name: run.libraryTitle, tags: run.libraryTags, wide: twoColumns)
         return VStack(alignment: .leading, spacing: compact ? 20 : 26) {
-            MobileStudioHeader(lead: run.mode == .text2music ? "Compose" : "Audio", accent: "studio.") {
+            MobileStudioHeader(lead: "Compose", accent: "studio.") {
                 EmptyView()
             } artwork: {
                 EmptyView()
