@@ -1,16 +1,21 @@
 import SwiftUI
 
 /// A draft's jacket opens when the musician opens the deeper controls.
-/// The entrance settles once. The illustration has no idle display loop: the record only turns while a take renders.
+/// The entrance settles once. The illustration has no idle display loop: the record only turns while a take renders
+/// or plays.
 struct StudioPressing: View {
     var mode: GenerationMode = .text2music
     var tags: [String] = []
+    /// A take's title. With one, the sleeve is that take's print, as Library draws it.
+    var title: String?
     var expanded = false
     /// Render progress from 0 to 1, or nil when nothing is rendering. Below 1 the record slips out of the jacket
     /// and turns, speeding towards 33⅓ rpm as the render advances. Reaching 1 spins it down and prints the sleeve.
     var progress: Double? = nil
     /// Changing this turns the sleeve over to its new art, as when a preset is chosen, instead of cross-fading.
     var turnover = 0
+    /// While a take plays the record sits out of the jacket turning at 33⅓ rpm. Pausing stops it.
+    var playing = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var presented = false
@@ -32,7 +37,9 @@ struct StudioPressing: View {
     private struct Sleeve: Equatable {
         var mode: GenerationMode
         var tags: [String]
-        var id: String { tags.isEmpty ? mode.rawValue : tags.joined(separator: " ") }
+        var title: String?
+        var name: String? { title ?? (tags.isEmpty ? nil : tags.joined(separator: " ")) }
+        var id: String { name.map { "\($0)|\(tags.joined(separator: ","))" } ?? mode.rawValue }
     }
 
     private struct Cover: Equatable {
@@ -43,11 +50,12 @@ struct StudioPressing: View {
     private enum Phase { case resting, turning, pressed }
 
     private var phase: Phase {
+        if playing { return .turning }
         guard let progress else { return .resting }
         return progress >= 1 ? .pressed : .turning
     }
 
-    private var sleeve: Sleeve { Sleeve(mode: mode, tags: tags) }
+    private var sleeve: Sleeve { Sleeve(mode: mode, tags: tags, title: title) }
 
     var body: some View {
         GeometryReader { proxy in
@@ -67,10 +75,10 @@ struct StudioPressing: View {
                             .overlay { RoundedRectangle(cornerRadius: 1.5).strokeBorder(.white.opacity(0.3), lineWidth: 0.75) }
                     }
                     Group {
-                        if art.tags.isEmpty {
-                            SoundPrint(mode: art.mode)
+                        if let name = art.name {
+                            RecordSleeve(name: name, tags: art.tags)
                         } else {
-                            RecordSleeve(name: art.tags.joined(separator: " "), tags: art.tags)
+                            SoundPrint(mode: art.mode)
                         }
                     }
                     .id(art.id)
@@ -95,7 +103,7 @@ struct StudioPressing: View {
         .onAppear { shown = shown ?? sleeve }
         .onChange(of: Cover(sleeve: sleeve, turnover: turnover)) { old, cover in show(cover, after: old) }
         .onChange(of: progress) { _, value in
-            guard let value, value < 1, out else { return }
+            guard !playing, let value, value < 1, out else { return }
             peak = max(peak, value)
             if !reduceMotion { platter.set(rpm: Platter.rpm(for: peak), at: .now) }
         }
@@ -167,7 +175,7 @@ struct StudioPressing: View {
             printed = 1
             printing = false
             printsWhenStill = false
-            peak = max(0, min(progress ?? 0, 0.999))
+            peak = playing ? 1 : max(0, min(progress ?? 0, 0.999))
             withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.12)) { out = true }
             if !reduceMotion { platter.set(rpm: Platter.rpm(for: peak), at: .now) }
         case .resting, .pressed:

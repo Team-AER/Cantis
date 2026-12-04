@@ -144,8 +144,16 @@ struct StudioSlider: View {
 
     /// Like the system slider, the minimum sits at the trailing edge in right-to-left layouts.
     private var mirrored: Bool { layoutDirection == .rightToLeft }
+    #if os(macOS)
+    /// A click sets a level where it lands and the value follows the pointer from there, as the system slider does.
+    private static let levelDragThreshold: CGFloat = 0
+    private static let levelFollowsPointer = true
+    #else
     /// Level drags must travel this far first, so a vertical scroll that starts on the row never moves the value.
+    /// They then move relative to the thumb, so touching beside it never jumps the value.
     private static let levelDragThreshold: CGFloat = 8
+    private static let levelFollowsPointer = false
+    #endif
 
     #if os(iOS)
     private static let minimumHeight: CGFloat = 44
@@ -187,11 +195,17 @@ struct StudioSlider: View {
             track(in: bounds.size)
                 .contentShape(Rectangle())
                 .simultaneousGesture(dragGesture(width: bounds.size.width))
+                #if os(macOS)
+                // A click already grabs the level, so the reset must recognise alongside that drag.
+                .simultaneousGesture(TapGesture(count: 2).onEnded(reset), including: resets ? .all : .subviews)
+                #endif
         }
         .frame(height: height ?? max(Self.minimumHeight, thumbHeight + 8))
         .frame(minWidth: 44)
         .opacity(isEnabled ? 1 : 0.45)
-        .modifier(ResetOnDoubleTap(enabled: resetValue != nil && style == .level, action: reset))
+        #if os(iOS)
+        .modifier(ResetOnDoubleTap(enabled: resets, action: reset))
+        #endif
         // Keyboard focus only: a click must not take focus from the surrounding row (and its ⌘Z).
         .focusable(isEnabled, interactions: .activate)
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
@@ -289,9 +303,10 @@ struct StudioSlider: View {
                 }
                 drag = state
                 guard state.adjusting, style == .level || dx >= dy else { return }
-                // Levels move relative to the thumb, so touching beside it never jumps the value.
-                // The playback cursor follows the finger, so a tap on the ruler seeks there.
-                let x = style == .time ? gesture.location.x : state.startX + gesture.translation.width
+                // The playback cursor follows the finger, so a tap on the ruler seeks there. Levels do the same
+                // under a pointer, and move relative to the thumb under a finger.
+                let followsPointer = style == .time || Self.levelFollowsPointer
+                let x = followsPointer ? gesture.location.x : state.startX + gesture.translation.width
                 let fraction = screen(Double(x / width))
                 let next = style == .time
                     ? scale.stepped(scale.value(atFraction: fraction))
@@ -320,12 +335,21 @@ struct StudioSlider: View {
         onEditingChanged(false)
     }
 
+    private var resets: Bool { resetValue != nil && style == .level }
+
+    /// The second click of a double-click lands mid-drag on a Mac, so the reset finishes that edit at the reset value
+    /// rather than leaving the level where the click put it.
     private func reset() {
         guard isEnabled, let resetValue else { return }
-        commit(scale.clamped(resetValue))
+        if drag?.adjusting == true {
+            set(scale.clamped(resetValue))
+        } else {
+            commit(scale.clamped(resetValue))
+        }
     }
 }
 
+#if os(iOS)
 private struct ResetOnDoubleTap: ViewModifier {
     let enabled: Bool
     let action: () -> Void
@@ -338,6 +362,7 @@ private struct ResetOnDoubleTap: ViewModifier {
         }
     }
 }
+#endif
 
 private struct OptionalIdentifier: ViewModifier {
     let identifier: String?
