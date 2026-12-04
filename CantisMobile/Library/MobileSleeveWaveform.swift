@@ -52,6 +52,8 @@ struct MobileSleeveWaveform: View {
     let peaks: [Float]
     /// Fraction played, or nil when this recording is not loaded in the player.
     let progress: Double?
+    /// The jacket's corner, 5.5% of its side as on every printed sleeve.
+    var cornerRadius: CGFloat = 66 * 0.055
 
     var body: some View {
         Canvas { context, size in
@@ -80,8 +82,8 @@ struct MobileSleeveWaveform: View {
                 context.stroke(cursor, with: .color(StudioPalette.pink), lineWidth: max(1, side * 0.025))
             }
         }
-        .clipShape(.rect(cornerRadius: 66 * 0.055))
-        .overlay { RoundedRectangle(cornerRadius: 66 * 0.055).strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
+        .clipShape(.rect(cornerRadius: cornerRadius))
+        .overlay { RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
         .allowsHitTesting(false)

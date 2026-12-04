@@ -62,7 +62,7 @@ struct MobileTakeDetail: View {
             appeared()
             enteredFading = fadesIn
             guard fadesIn else { return }
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.3) : .smooth(duration: 0.3)) { arrived = true }
+            withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout) { arrived = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("take-player")
@@ -278,6 +278,8 @@ struct ListeningJacket: View {
     let tags: [String]
     let wide: Bool
     var hidden = false
+    /// A recording's own waveform, printed on the jacket in place of the fan print, as its row in Library shows it.
+    var peaks: [Float]? = nil
     /// The sleeve's frame in global coordinates.
     var onFrame: (CGRect) -> Void = { _ in }
 
@@ -285,11 +287,13 @@ struct ListeningJacket: View {
     @State private var out: Bool
     @State private var sleeveFrame = CGRect.zero
 
-    init(name: String, tags: [String], wide: Bool, hidden: Bool = false, onFrame: @escaping (CGRect) -> Void = { _ in }) {
+    init(name: String, tags: [String], wide: Bool, hidden: Bool = false, peaks: [Float]? = nil,
+         onFrame: @escaping (CGRect) -> Void = { _ in }) {
         self.name = name
         self.tags = tags
         self.wide = wide
         self.hidden = hidden
+        self.peaks = peaks
         self.onFrame = onFrame
         _out = State(initialValue: !hidden)
     }
@@ -304,7 +308,13 @@ struct ListeningJacket: View {
                     .frame(width: side * 0.96, height: side * 0.96)
                     .position(x: out ? center.x + side * 0.31 : sleeveX + side * 0.02, y: center.y)
                     .opacity(hidden ? 0 : 1)
-                RecordSleeve(name: name, tags: tags)
+                Group {
+                    if let peaks, !peaks.isEmpty {
+                        MobileSleeveWaveform(peaks: peaks, progress: nil, cornerRadius: side * 0.055)
+                    } else {
+                        RecordSleeve(name: name, tags: tags)
+                    }
+                }
                     .frame(width: side, height: side)
                     .shadow(color: .black.opacity(0.48), radius: 2, x: 3, y: 1)
                     .opacity(hidden ? 0 : 1)

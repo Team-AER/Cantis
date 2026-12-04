@@ -6,6 +6,7 @@ struct MobileRecordingDetail: View {
     let studio: MobileStudio
     let player: MobilePlayer
     let wide: Bool
+    let waveforms: MobileSleeveWaveforms
     let useReference: () -> Void
     let addToMix: () -> Void
     let importRecording: () -> Void
@@ -14,6 +15,7 @@ struct MobileRecordingDetail: View {
     @State private var confirmingDeletion = false
     @State private var deleting = false
     @State private var deletionError: String?
+    @State private var peaks: [Float]?
 
     private var available: Bool { MobileLibraryStore.hasFile(at: url) }
     private var editingEnabled: Bool { studio.active == nil && !studio.importingAudio }
@@ -44,7 +46,8 @@ struct MobileRecordingDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                ListeningJacket(name: recording.title, tags: [], wide: wide)
+                // The recording's own waveform jacket, as its row shows it, with its record out beside it.
+                ListeningJacket(name: recording.title, tags: [], wide: wide, peaks: peaks ?? waveforms.cached(url))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(recording.title)
                         .font(.system(.title, design: .serif, weight: .semibold).italic())
@@ -69,6 +72,10 @@ struct MobileRecordingDetail: View {
         .background(StudioPalette.backdrop)
         .disabled(deleting)
         .accessibilityIdentifier("recording-detail")
+        .task(id: url) {
+            guard waveforms.cached(url) == nil else { return }
+            peaks = await waveforms.peaks(for: url, cache: studio.libraryStore.waveformCacheURL(recording))
+        }
         .alert("Couldn’t delete recording", isPresented: Binding(
             get: { deletionError != nil }, set: { if !$0 { deletionError = nil } }
         )) {

@@ -295,6 +295,7 @@ struct MobileLibraryView: View {
     private func recordingPlayer(_ recording: MobilePersonalRecording, wide: Bool) -> some View {
         let url = store.recordingURL(recording)
         return MobileRecordingDetail(recording: recording, url: url, studio: studio, player: player, wide: wide,
+                                     waveforms: waveforms,
                                      useReference: { useReference(recording) },
                                      addToMix: { addToMix(url) }, importRecording: {
                                          closeDetail()
