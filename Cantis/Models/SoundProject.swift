@@ -71,6 +71,39 @@ struct SoundVersion: Codable, Identifiable, Sendable, Hashable {
     var origin: Origin = .trained
 
     static let lossCurvePoints = 48
+    static let maximumNameLength = 120
+    static let maximumNoteLength = 2_000
+    static let maximumClips = 64
+    static let maximumLoss = 1e6
+
+    /// A record from a file is someone else's data. Keep it within the sizes and ranges this app
+    /// writes, take the adapter's shape from its validated header, and drop values that can't be drawn.
+    func bounded(rank: Int, alpha: Double) -> SoundVersion {
+        var value = self
+        value.name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumNameLength))
+        value.note = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumNoteLength))
+        value.steps = SoundTrainingRecipe.stepRange.contains(steps) ? steps : 0
+        value.learningRate = learningRate.isFinite && (1e-6...1e-2).contains(learningRate) ? learningRate : SoundTrainingRecipe.defaultLearningRate
+        value.rank = rank
+        value.alpha = alpha
+        value.clips = clips.prefix(Self.maximumClips).map {
+            TrainingClip(id: $0.id, name: String($0.name.prefix(255)), caption: String($0.caption.prefix(1_000)))
+        }
+        value.finalLoss = finalLoss.flatMap { $0.isFinite && (0...Self.maximumLoss).contains($0) ? $0 : nil }
+        value.lossCurve = Self.resample(lossCurve.filter { $0.isFinite && (0...Self.maximumLoss).contains($0) })
+        return value
+    }
+
+    /// Average a curve into at most `lossCurvePoints` samples.
+    static func resample(_ values: [Double]) -> [Double] {
+        guard values.count > lossCurvePoints else { return values }
+        return (0..<lossCurvePoints).map { bucket in
+            let lower = bucket * values.count / lossCurvePoints
+            let upper = max(lower + 1, (bucket + 1) * values.count / lossCurvePoints)
+            let slice = values[lower..<upper]
+            return slice.reduce(0, +) / Double(slice.count)
+        }
+    }
 
     static func defaultName(_ number: Int) -> String { "Version \(number)" }
 
@@ -81,14 +114,7 @@ struct SoundVersion: Codable, Identifiable, Sendable, Hashable {
         guard !values.isEmpty else { return (nil, []) }
         let tail = values.suffix(max(1, values.count / 10))
         let final = tail.reduce(0, +) / Double(tail.count)
-        guard values.count > lossCurvePoints else { return (final, values) }
-        let curve = (0..<lossCurvePoints).map { bucket in
-            let lower = bucket * values.count / lossCurvePoints
-            let upper = max(lower + 1, (bucket + 1) * values.count / lossCurvePoints)
-            let slice = values[lower..<upper]
-            return slice.reduce(0, +) / Double(slice.count)
-        }
-        return (final, curve)
+        return (final, resample(values))
     }
 }
 
@@ -112,7 +138,8 @@ extension SoundVersion {
         finalLoss = try values.decodeIfPresent(Double.self, forKey: .finalLoss)
         lossCurve = try values.decodeIfPresent([Double].self, forKey: .lossCurve) ?? []
         parentID = try values.decodeIfPresent(UUID.self, forKey: .parentID)
-        origin = try values.decodeIfPresent(Origin.self, forKey: .origin) ?? .trained
+        // A newer build may know origins this one doesn't. That must not hide the sound.
+        origin = (try? values.decodeIfPresent(Origin.self, forKey: .origin)) ?? .trained
     }
 }
 

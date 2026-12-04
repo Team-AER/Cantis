@@ -16,6 +16,8 @@ final class SoundTrainingWorkspace {
         var startingVersionID: UUID?
         /// Loss for each completed update, so a resumed run keeps its whole curve.
         var losses: [Float]?
+        /// The name chosen for the version, kept through a pause and a relaunch.
+        var versionName: String?
     }
 
     let root: URL
@@ -50,9 +52,26 @@ final class SoundTrainingWorkspace {
         // kept its one adapter beside the Versions folder until the library moved it.
         let published = [publishedVersion(job, output: output), output.appendingPathComponent("adapter.safetensors")]
         if published.contains(where: { (try? SafetensorsReader(url: $0))?.metadata["trainingJobID"] == job.id.uuidString }) {
+            // Finish the cleanup the stopped process didn't, so the marker can't resurface later.
+            discardJob(publishing: job.id, output: output)
             return nil
         }
         return job
+    }
+
+    /// Remove the marker and checkpoints of the job that published `versionID`, if the marker is still
+    /// there. A job's version exists only once its run has published it, so no run still needs them.
+    static func discardJob(publishing versionID: UUID, output: URL) {
+        let training = output.appendingPathComponent("Training")
+        let marker = training.appendingPathComponent("job.json")
+        guard let data = try? Data(contentsOf: marker), let job = try? JSONDecoder().decode(Job.self, from: data),
+              job.id == versionID else { return }
+        try? FileManager.default.removeItem(at: marker)
+        let checkpoints = training.appendingPathComponent("Checkpoints")
+        let saved = (try? FileManager.default.contentsOfDirectory(at: checkpoints, includingPropertiesForKeys: nil)) ?? []
+        for entry in saved where entry.lastPathComponent.hasPrefix(job.id.uuidString + "-") {
+            try? FileManager.default.removeItem(at: entry)
+        }
     }
 
     /// Each job publishes a new version named after the job, so finishing never replaces an earlier version.
@@ -61,7 +80,8 @@ final class SoundTrainingWorkspace {
     }
 
     func begin(output: URL, recipe: String, steps: Int, exampleKeys: Set<String>, resume: Bool,
-               learningRate: Double = SoundTrainingRecipe.defaultLearningRate, startingVersionID: UUID? = nil) throws -> Job {
+               learningRate: Double = SoundTrainingRecipe.defaultLearningRate, startingVersionID: UUID? = nil,
+               versionName: String? = nil) throws -> Job {
         if resume {
             guard let job = Self.pending(output: output), job.recipe == recipe, job.totalSteps == steps else {
                 throw AdapterTrainingError.invalid("The recordings, captions, or model have changed. Start a new training run.")
@@ -73,7 +93,8 @@ final class SoundTrainingWorkspace {
             return job
         }
         let job = Job(id: UUID(), recipe: recipe, totalSteps: steps, seed: .random(in: .min ... .max), completedSteps: 0,
-                      learningRate: learningRate, startingVersionID: startingVersionID, losses: [])
+                      learningRate: learningRate, startingVersionID: startingVersionID, losses: [],
+                      versionName: versionName?.isEmpty == false ? versionName : nil)
         try commit(job)
         prune(except: job, exampleKeys: exampleKeys)
         return job

@@ -27,13 +27,14 @@ enum SoundTrainingRun {
         let completedSteps, totalSteps: Int
         let learningRate: Double
         let startingVersionID: UUID?
+        let versionName: String?
     }
 
     static func resumeInfo(in directory: URL) -> ResumeInfo? {
         SoundTrainingWorkspace.pending(output: directory).map {
             ResumeInfo(completedSteps: $0.completedSteps, totalSteps: $0.totalSteps,
                        learningRate: $0.learningRate ?? SoundTrainingRecipe.defaultLearningRate,
-                       startingVersionID: $0.startingVersionID)
+                       startingVersionID: $0.startingVersionID, versionName: $0.versionName)
         }
     }
 
@@ -102,7 +103,8 @@ enum SoundTrainingRun {
         let keys = try clips.map { try $0.exampleKey(preparation: preparation, audioDigest: digest($0.url)) }
         let recipeDigest = try Self.recipe(keys: keys, learningRate: learningRate, startingVersionID: startingFrom?.id)
         var job = try workspace.begin(output: output, recipe: recipeDigest, steps: steps, exampleKeys: Set(keys), resume: resume,
-                                      learningRate: learningRate, startingVersionID: startingFrom?.id)
+                                      learningRate: learningRate, startingVersionID: startingFrom?.id,
+                                      versionName: annotations[SoundVersionArchive.Key.name])
         try Task.checkCancellation()
         let dit = ACEStepDiT(config: DiTVariant.turbo.modelConfig)
         try DiTWeightLoader.load(baseDir: base, into: dit)
@@ -123,8 +125,13 @@ enum SoundTrainingRun {
             guard FileManager.default.fileExists(atPath: startingFrom.url.path) else {
                 throw AdapterTrainingError.invalid("The version this run continues from is no longer on the shelf. Start a new run.")
             }
+            // Only a header naming another base model means another copy of Turbo; anything else is damage.
+            let header = try? SafetensorsReader(url: startingFrom.url)
+            if let base = header?.metadata["baseIdentity"], base != identity {
+                throw AdapterTrainingError.invalid("This version was trained on a different copy of Turbo, so training can’t continue from it.")
+            }
             do { try trainer.restoreAdapter(from: startingFrom.url) }
-            catch { throw AdapterTrainingError.invalid("This version was trained on a different copy of Turbo, so training can’t continue from it.") }
+            catch { throw AdapterTrainingError.invalid("This version’s file is damaged or incomplete, so training can’t continue from it.") }
         }
         var losses = Array((job.losses ?? []).prefix(job.completedSteps))
         do {

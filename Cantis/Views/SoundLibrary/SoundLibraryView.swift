@@ -19,6 +19,11 @@ struct SoundLibraryView: View {
     @State private var sheet: SoundSheet?
     @State private var importingTo: UUID?
     @State private var showingImporter = false
+    /// One importer serves recordings and versions, so the page never stacks two file dialogs.
+    @State private var importKind = ImportKind.recordings
+    @State private var exportFile: SoundVersionFile?
+
+    private enum ImportKind { case recordings, version }
     @State private var working = false
     @State private var issues: [String] = []
     @State private var importNotice: (projectID: UUID, notice: SoundRecordingsList.Notice)?
@@ -73,23 +78,36 @@ struct SoundLibraryView: View {
             }
             Task { await reload() }
         }
+        .onDisappear { arrival.cancel() }
         .onChange(of: selectedID) {
             arrival.cancel()
             plan.reset()
         }
         .quickLookPreview($previewURL)
         .sheet(item: $sheet) { item in editor(for: item) }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: importKind == .version ? [SoundVersionFile.type] : [.audio],
+                      allowsMultipleSelection: importKind == .recordings) { result in
             let id = importingTo
             importingTo = nil
             guard let id, canEdit(id) else { return }
             switch result {
+            case .success(let urls) where importKind == .version:
+                if let url = urls.first { importVersion(url, into: id) }
             case .success(let urls):
                 importRecordings(urls, to: id)
             case .failure(let error):
                 if (error as NSError).code != NSUserCancelledError { issues = [error.localizedDescription] }
             }
         }
+        .fileExporter(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } }),
+                      document: exportFile, contentType: SoundVersionFile.type, defaultFilename: exportFile?.filename) { result in
+            if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
+                issues = ["Couldn’t export this version. \(error.localizedDescription)"]
+            }
+            exportFile = nil
+        }
+        .fileDialogMessage(exportFile.map { "Cantis saves “\($0.versionName)” with its name, note, loss curve and recording descriptions. Recording file names stay on this Mac." }
+                           ?? (importKind == .version ? "Choose a sound version exported from Cantis." : "Choose recordings with the sound you want to teach Cantis."))
         .confirmationDialog("Start a fresh training run?", isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }), presenting: replacement) { project in
             Button("Start fresh run") { startTraining(project) }
             Button("Cancel", role: .cancel) {}
@@ -225,7 +243,7 @@ struct SoundLibraryView: View {
             compare: { sheet = .compare(project, $0) },
             edit: { sheet = .version(project, $0, $1) },
             export: { export($0, of: project) },
-            importVersion: { importVersion(into: project) },
+            importVersion: { chooseVersionFile(for: project) },
             delete: { deleteVersion($0, of: project) },
             continueFrom: { version in withAnimation(rowAnimation) { plan.startingFromID = version.id } },
             reveal: { NSWorkspace.shared.activateFileViewerSelecting([store.versionURL($0.id, in: project.id)]) }
@@ -265,21 +283,28 @@ struct SoundLibraryView: View {
     }
 
     private func export(_ version: SoundVersion, of project: SoundProject) {
-        guard let url = SoundVersionPanels.exportDestination(for: version, of: project) else { return }
         Task {
-            do { try await store.exportVersion(version.id, in: project.id, to: url) }
-            catch { issues = ["Couldn’t export \(version.name). \(error.localizedDescription)"] }
+            do {
+                let data = try await store.exportData(version.id, in: project.id)
+                exportFile = SoundVersionFile(data: data, versionName: version.name,
+                                              filename: SoundVersionArchive.exportName(sound: project.name, version: version.name))
+            } catch { issues = ["Couldn’t export \(version.name). \(error.localizedDescription)"] }
         }
     }
 
-    private func importVersion(into project: SoundProject) {
+    private func chooseVersionFile(for project: SoundProject) {
         guard canEdit(project.id) else { return }
-        guard let url = SoundVersionPanels.importSource() else { return }
+        importKind = .version
+        importingTo = project.id
+        showingImporter = true
+    }
+
+    private func importVersion(_ url: URL, into id: UUID) {
         working = true
         Task {
             defer { working = false }
             do {
-                try await store.importVersion(from: url, into: project.id)
+                try await store.importVersion(from: url, into: id)
                 await reload(animation: rowAnimation)
             } catch { issues = ["Couldn’t import this version. \(error.localizedDescription)"] }
         }
@@ -288,6 +313,7 @@ struct SoundLibraryView: View {
     // MARK: - Recordings
 
     private func chooseRecordings(for id: UUID) {
+        importKind = .recordings
         importingTo = id
         showingImporter = true
     }

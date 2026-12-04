@@ -159,18 +159,30 @@ actor SoundLibraryStore {
         return record
     }
 
+    /// An empty name returns the version to its default, "Version N".
     func renameVersion(_ versionID: UUID, in id: UUID, to name: String) throws {
         var value = try project(id)
         guard let index = value.versions.firstIndex(where: { $0.id == versionID }) else { throw LibraryError.missingVersion }
-        value.versions[index].name = try Self.cleanName(name)
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(SoundVersion.maximumNameLength))
+        value.versions[index].name = trimmed.isEmpty ? SoundVersion.defaultName(value.versions[index].number) : trimmed
         try commit(value)
+        relabel(value.versions[index], in: id)
     }
 
     func editVersionNote(_ versionID: UUID, in id: UUID, note: String) throws {
         var value = try project(id)
         guard let index = value.versions.firstIndex(where: { $0.id == versionID }) else { throw LibraryError.missingVersion }
-        value.versions[index].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        value.versions[index].note = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(SoundVersion.maximumNoteLength))
         try commit(value)
+        relabel(value.versions[index], in: id)
+    }
+
+    /// Write the name and note into the version's file too, so an older build or a lost manifest
+    /// still finds them. The manifest is the record; this copy is best effort. Only the header is
+    /// rewritten and the file is replaced atomically, so a renderer holding the old file is unaffected.
+    private func relabel(_ version: SoundVersion, in id: UUID) {
+        let url = versionURL(version.id, in: id)
+        try? SoundVersionArchive.copy(url, to: url, adding: SoundVersionArchive.labelMetadata(for: version))
     }
 
     func setActiveVersion(_ versionID: UUID, in id: UUID) throws {
@@ -201,8 +213,16 @@ actor SoundLibraryStore {
                 throw error
             }
             if moved { try? files.removeItem(at: detached) }
+            // A job marker that published this version must not come back as a paused run.
+            SoundTrainingWorkspace.discardJob(publishing: versionID, output: adapterDirectory(id))
             return value
         }
+    }
+
+    /// A version's file as it is exported, for a save dialog to write.
+    func exportData(_ versionID: UUID, in id: UUID) throws -> Data {
+        guard let version = try project(id).version(versionID) else { throw LibraryError.missingVersion }
+        return try SoundVersionArchive.relabeled(versionURL(versionID, in: id), adding: SoundVersionArchive.exportMetadata(for: version))
     }
 
     /// Write a copy of a version, with its name, note and training record in the file's metadata.
@@ -220,12 +240,20 @@ actor SoundLibraryStore {
         var value = try project(id)
         let access = source.startAccessingSecurityScopedResource()
         defer { if access { source.stopAccessingSecurityScopedResource() } }
+        // Check the file before copying any of it.
+        let resolved = source.resolvingSymlinksInPath()
+        let properties = try resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard properties.isRegularFile == true else { throw SoundVersionArchive.InvalidAdapter("This isn’t a file Cantis can import.") }
+        guard let size = properties.fileSize, size <= SoundVersionArchive.maximumFileSize else {
+            throw SoundVersionArchive.InvalidAdapter("This file is far larger than a Cantis sound version.")
+        }
+        try SoundVersionArchive.validate(resolved)
         let versionID = UUID()
         let folder = versionsDirectory(id)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let staged = folder.appendingPathComponent(".importing-\(versionID.uuidString).\(SoundVersionArchive.fileExtension)")
         let destination = versionURL(versionID, in: id)
-        try files.copyItem(at: source.resolvingSymlinksInPath(), to: staged)
+        try files.copyItem(at: resolved, to: staged)
         let metadata: [String: String]
         do {
             metadata = try SoundVersionArchive.validate(staged).metadata
@@ -281,7 +309,10 @@ actor SoundLibraryStore {
         }
         for orphan in orphans.sorted(by: { $0.created < $1.created }) {
             guard let reader = try? SoundVersionArchive.validate(orphan.url) else {
-                issues.append("A saved version of \(project.name) couldn’t be read. Its file was left in place.")
+                // Set it aside under a name the shelf ignores, so it is reported once and kept for recovery.
+                let quarantined = folder.appendingPathComponent(".unreadable-" + orphan.url.lastPathComponent)
+                try? files.moveItem(at: orphan.url, to: quarantined)
+                issues.append("A version file of \(project.name), \(orphan.url.lastPathComponent), couldn’t be read. It was set aside as \(quarantined.lastPathComponent) in the sound’s Versions folder.")
                 continue
             }
             var version = SoundVersionArchive.version(from: reader.metadata, id: orphan.id, fallbackName: "",
@@ -303,7 +334,8 @@ actor SoundLibraryStore {
             value.activeVersionID = value.versions.first?.id
             changed = true
         }
-        if changed { try commit(value) }
+        // Housekeeping is not an edit, so the library's order stays as the musician left it.
+        if changed { try commit(value, touch: false) }
         return (value, issues)
     }
 
@@ -316,9 +348,9 @@ actor SoundLibraryStore {
         }
     }
 
-    private func commit(_ value: SoundProject) throws {
+    private func commit(_ value: SoundProject, touch: Bool = true) throws {
         var latest = value
-        latest.updatedAt = .now
+        if touch { latest.updatedAt = .now }
         let data = try JSONEncoder().encode(latest)
         try data.write(to: directory(value.id).appendingPathComponent("project.json"), options: .atomic)
     }

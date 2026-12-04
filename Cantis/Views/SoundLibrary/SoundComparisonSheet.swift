@@ -167,7 +167,7 @@ struct SoundComparisonSheet: View {
                                   || !engine.canBeginModelOperation)
                 }
             }
-            if let error { Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+            if let error { Text(error).font(.callout).foregroundStyle(StudioPalette.pink).textSelection(.enabled) }
         }
         .padding(24).frame(width: 520)
         .interactiveDismissDisabled(rendering != nil)

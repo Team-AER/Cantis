@@ -28,6 +28,7 @@ final class SoundShelfArrival {
     /// The last version greeted, so returning to the page doesn't greet it again.
     private var greeted: UUID?
     private var run = 0
+    private var choreography: Task<Void, Never>?
 
     static let jacketRotation = -6.0
 
@@ -65,13 +66,14 @@ final class SoundShelfArrival {
         self.previousActiveID = previousActiveID
         flight = 0
         stage = .pressing
-        Task { await play(pressing.version, token: token, reduceMotion: reduceMotion) }
+        choreography?.cancel()
+        choreography = Task { await play(pressing.version, token: token, reduceMotion: reduceMotion) }
     }
 
     private func play(_ version: SoundVersion, token: Int, reduceMotion: Bool) async {
         func wait(_ seconds: Double) async -> Bool {
             try? await Task.sleep(for: .seconds(seconds))
-            return token == run
+            return token == run && !Task.isCancelled
         }
         if reduceMotion {
             // StudioPressing fades its print in over 0.35 s with Reduce Motion.
@@ -102,6 +104,8 @@ final class SoundShelfArrival {
     /// Leave the moment at once, as when the musician leaves the sound.
     func cancel() {
         run &+= 1
+        choreography?.cancel()
+        choreography = nil
         finish()
     }
 

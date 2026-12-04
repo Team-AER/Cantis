@@ -50,8 +50,8 @@ struct SoundPress: View {
                     // The unprinted jacket the art prints onto.
                     RoundedRectangle(cornerRadius: side * 0.055)
                         .fill(StudioPalette.backdrop)
-                        .overlay { RoundedRectangle(cornerRadius: side * 0.055).fill(.white.opacity(0.12)) }
-                        .overlay { RoundedRectangle(cornerRadius: side * 0.055).strokeBorder(.white.opacity(0.3), lineWidth: 0.75) }
+                        .overlay { RoundedRectangle(cornerRadius: side * 0.055).fill(StudioPalette.rule) }
+                        .overlay { RoundedRectangle(cornerRadius: side * 0.055).strokeBorder(StudioPalette.rule, lineWidth: 0.75) }
                     SoundVersionJacket(soundName: soundName, number: art)
                         .id(art)
                         .transition(.opacity)
@@ -61,7 +61,7 @@ struct SoundPress: View {
                         }
                 }
                 .frame(width: side, height: side)
-                .shadow(color: .black.opacity(0.48), radius: 3, x: 3, y: 3)
+                .shadow(color: StudioPalette.backdrop.opacity(0.7), radius: 3, x: 3, y: 3)
                 .rotationEffect(.degrees(out ? -4 : open ? -6 : -2))
                 .offset(x: -side * (out ? 0.3 : 0.24))
             }

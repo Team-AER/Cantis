@@ -61,6 +61,11 @@ final class SoundTrainingService {
         paused.startingFrom = info.startingVersionID.map {
             SoundTrainingRun.StartingPoint(id: $0, url: store.versionURL($0, in: request.projectID))
         }
+        // The name chosen before the pause belongs to this run.
+        if let name = info.versionName, !name.isEmpty {
+            paused.versionName = name
+            paused.displayName = name
+        }
         launch(paused, store: store, resume: true)
     }
 

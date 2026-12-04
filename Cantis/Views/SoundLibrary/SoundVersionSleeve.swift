@@ -12,9 +12,9 @@ struct SoundVersionColourway {
 
     init(number: Int) {
         switch (max(1, number) - 1) % 4 {
-        case 0: (ink, text, treatment) = (StudioPalette.pink, .white, .duotone)
-        case 1: (ink, text, treatment) = (StudioPalette.cobalt, .white, .original)
-        case 2: (ink, text, treatment) = (.white.opacity(0.9), StudioPalette.backdrop, .mono)
+        case 0: (ink, text, treatment) = (StudioPalette.pink, .primary, .duotone)
+        case 1: (ink, text, treatment) = (StudioPalette.cobalt, .primary, .original)
+        case 2: (ink, text, treatment) = (.primary, StudioPalette.backdrop, .mono)
         default: (ink, text, treatment) = (StudioPalette.ink, StudioPalette.backdrop, .night)
         }
     }
@@ -37,11 +37,11 @@ struct SoundVersionJacket: View {
                     if number > 0 {
                         Rectangle().fill(colourway.ink)
                             .frame(width: side * 0.12)
-                            .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.35)).frame(width: 0.6) }
+                            .overlay(alignment: .trailing) { Rectangle().fill(StudioPalette.rule).frame(width: 0.6) }
                     }
                 }
                 .clipShape(.rect(cornerRadius: corner))
-                .overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
+                .overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(StudioPalette.rule, lineWidth: 0.6) }
                 .overlay(alignment: .bottomTrailing) {
                     if number > 0 {
                         Text(number, format: .number)
@@ -50,7 +50,7 @@ struct SoundVersionJacket: View {
                             .minimumScaleFactor(0.5)
                             .frame(width: side * 0.3, height: side * 0.3)
                             .background(Circle().fill(colourway.ink))
-                            .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.6) }
+                            .overlay { Circle().strokeBorder(StudioPalette.rule, lineWidth: 0.6) }
                             .padding(side * 0.06)
                     }
                 }
@@ -95,7 +95,7 @@ struct SoundVersionRecord: View {
                             var arc = Path()
                             arc.addArc(center: CGPoint(x: s / 2, y: s / 2), radius: s * 0.38,
                                        startAngle: .degrees(-150), endAngle: .degrees(-40), clockwise: false)
-                            context.stroke(arc, with: .color(.white.opacity(0.85)), style: StrokeStyle(lineWidth: max(0.8, s * 0.04), lineCap: .round))
+                            context.stroke(arc, with: .color(.primary.opacity(0.85)), style: StrokeStyle(lineWidth: max(0.8, s * 0.04), lineCap: .round))
                         }
                         .rotationEffect(.degrees(angle))
                         Circle().fill(StudioPalette.backdrop).padding(side * 0.153)
@@ -147,7 +147,7 @@ struct SoundVersionSleeve: View {
                     .offset(x: side * centre - diameter / 2)
                 SoundVersionJacket(soundName: soundName, number: number)
                     .frame(width: side, height: side)
-                    .shadow(color: .black.opacity(0.45), radius: 2, x: 2, y: 2)
+                    .shadow(color: StudioPalette.backdrop.opacity(0.6), radius: 2, x: 2, y: 2)
             }
             .frame(width: side * Self.aspect, height: side, alignment: .leading)
             .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.08), value: active)
@@ -180,11 +180,16 @@ struct LossSparkline: View {
 
     var body: some View {
         Canvas { context, size in
-            guard values.count > 1, let low = range?.lowerBound ?? values.min(), let high = range?.upperBound ?? values.max() else { return }
-            let span = max(high - low, 1e-9)
+            let finite = values.filter(\.isFinite)
+            guard finite.count > 1, finite.count == values.count,
+                  let low = range?.lowerBound ?? finite.min(), let high = range?.upperBound ?? finite.max(),
+                  low.isFinite, high.isFinite else { return }
+            // A flat curve, or a range with no height, draws as a level line through the middle.
+            let flat = !(high - low).isFinite || high - low <= 1e-12
+            let span = flat ? 1 : high - low
             let inset: CGFloat = 2
             func point(_ index: Int) -> CGPoint {
-                let level = min(max((values[index] - low) / span, 0), 1)
+                let level = flat ? 0.5 : min(max((values[index] - low) / span, 0), 1)
                 return CGPoint(x: inset + (size.width - 2 * inset) * CGFloat(index) / CGFloat(values.count - 1),
                                y: inset + (size.height - 2 * inset) * CGFloat(1 - level))
             }
@@ -214,8 +219,8 @@ struct LossSparkline: View {
 
     /// One scale for every curve of a sound.
     static func sharedRange(_ versions: [SoundVersion]) -> ClosedRange<Double>? {
-        let all = versions.flatMap(\.lossCurve)
-        guard let low = all.min(), let high = all.max(), high > low else { return nil }
+        let all = versions.flatMap(\.lossCurve).filter(\.isFinite)
+        guard let low = all.min(), let high = all.max(), high > low, (high - low).isFinite else { return nil }
         return low...high
     }
 }
@@ -258,7 +263,7 @@ struct SleeveFlight: View, Animatable {
         .scaleEffect(startScale + (1 - startScale) * p)
         // Turn about the jacket's centre, as the press tilts it.
         .rotationEffect(.degrees(fromRotation * (1 - p)), anchor: UnitPoint(x: 0.5 / SoundVersionSleeve.aspect, y: 0.5))
-        .shadow(color: .black.opacity(0.35 + 0.2 * arc), radius: 3 + 6 * arc, x: 3, y: 3 + 4 * arc)
+        .shadow(color: StudioPalette.backdrop.opacity(0.5 + 0.25 * arc), radius: 3 + 6 * arc, x: 3, y: 3 + 4 * arc)
         .position(x: x, y: y)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

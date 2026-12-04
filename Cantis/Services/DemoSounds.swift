@@ -5,22 +5,55 @@ import Foundation
 /// A debug-only sound library, so the versions shelf, the training pressing and a new version's
 /// arrival can be checked on a Mac without the music model. Launch with `--ui-demo-sounds`, alone or
 /// with `--ui-layout-audit`. Cantis then opens Sounds on a temporary library holding one sound with
-/// three versions, keeps its settings and takes out of the real ones, and Train runs about eight
-/// seconds of simulated updates before pressing a new version. The version files carry valid
-/// headers and placeholder weights, so they can be renamed, exported and imported but not rendered.
+/// three versions, and Train runs about eight seconds of simulated updates before pressing a new
+/// version. Like the layout audit, the demo keeps the track library in memory, uses temporary mix,
+/// sound and model folders, skips launch-time maintenance of the Generated folder, and keeps
+/// settings and `@AppStorage` in their own domain, which is cleared at launch and at quit along
+/// with the temporary library. The version files carry valid headers and placeholder weights, so
+/// they can be renamed, exported and imported but not rendered.
 enum DemoSounds {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-sounds") }
 
+    private static let prefix = "Cantis-Demo-Sounds-"
+    private static let suite = "Cantis-Demo-Sounds"
+
     /// A fresh library per launch, never the user's Application Support folder.
     static let root = FileManager.default.temporaryDirectory
-        .appending(path: "Cantis-Demo-Sounds-\(UUID())", directoryHint: .isDirectory)
+        .appending(path: "\(prefix)\(UUID())", directoryHint: .isDirectory)
 
     /// Settings the demo can change, such as choosing Turbo for a draft, without touching the real ones.
     static var defaults: UserDefaults {
-        let name = "Cantis-Demo-Sounds"
-        let defaults = UserDefaults(suiteName: name) ?? .standard
-        defaults.removePersistentDomain(forName: name)
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defaults.removePersistentDomain(forName: suite)
+        removeLeftovers()
         return defaults
+    }
+
+    /// Remove this launch's library, its mix and model folders, and the demo's settings.
+    static func cleanUp() {
+        removeFolders(keepingRoot: false)
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        removePreferencesFile()
+    }
+
+    /// Folders and settings a demo left behind when it didn't quit normally.
+    private static func removeLeftovers() {
+        removeFolders(keepingRoot: true)
+        removePreferencesFile()
+    }
+
+    private static func removeFolders(keepingRoot: Bool) {
+        let temporary = FileManager.default.temporaryDirectory
+        let entries = (try? FileManager.default.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries where entry.lastPathComponent.hasPrefix(prefix) {
+            if keepingRoot && entry.lastPathComponent == root.lastPathComponent { continue }
+            try? FileManager.default.removeItem(at: entry)
+        }
+    }
+
+    private static func removePreferencesFile() {
+        guard let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else { return }
+        try? FileManager.default.removeItem(at: library.appending(path: "Preferences/\(suite).plist"))
     }
 
     private static let pass = Duration.milliseconds(100)

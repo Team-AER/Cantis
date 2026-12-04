@@ -81,10 +81,16 @@ struct DraftSoundCard: View {
         project = try? await store.project(sound.id)
     }
 
+    /// Switching versions changes only the draft. Training's own state and messages stay as they are.
     private func choose(_ version: SoundVersion, in project: SoundProject) {
         guard let store else { return }
         let next = NativeInferenceEngine.DraftSound(id: project.id, name: project.name, url: store.versionURL(version.id, in: project.id),
                                                     versionID: version.id, versionName: version.name)
-        problem = training.useSound(next) ? nil : training.message
+        do {
+            try engine.selectSound(next)
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 }

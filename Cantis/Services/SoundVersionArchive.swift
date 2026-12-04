@@ -12,6 +12,7 @@ enum SoundVersionArchive {
         static let learningRate = "learningRate"
         static let trainingJobID = "trainingJobID"
         static let name = "versionName"
+        static let note = "versionNote"
         static let parent = "parentVersionID"
         static let clips = "trainingClips"
         static let finalLoss = "finalLoss"
@@ -21,6 +22,8 @@ enum SoundVersionArchive {
     }
 
     static let adapterFormat = "cantis-turbo-lora-v1"
+    /// Adapters are a few megabytes. Anything far larger isn't one.
+    static let maximumFileSize = 256 * 1024 * 1024
     static let fileExtension = "safetensors"
 
     struct InvalidAdapter: LocalizedError {
@@ -65,34 +68,42 @@ enum SoundVersionArchive {
         return values
     }
 
-    /// Rebuild a version record from an adapter's metadata. `id` and `origin` always come from the caller.
+    /// Rebuild a version record from an adapter's metadata. `id` and `origin` always come from the
+    /// caller, the rank and alpha from the header, and everything else is bounded.
     static func version(from metadata: [String: String], id: UUID, fallbackName: String, createdAt: Date,
                         origin: SoundVersion.Origin) -> SoundVersion {
-        if let text = metadata[Key.record], let data = text.data(using: .utf8),
+        let rank = metadata[Key.rank].flatMap(Int.init) ?? SoundTrainingRecipe.rank
+        let alpha = metadata[Key.alpha].flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Double(SoundTrainingRecipe.alpha)
+        let note = metadata[Key.note] ?? ""
+        if let text = metadata[Key.record], text.utf8.count <= 1_000_000, let data = text.data(using: .utf8),
            let record = try? JSONDecoder.versionArchive.decode(SoundVersion.self, from: data) {
-            return SoundVersion(id: id, name: record.name, note: record.note, number: 0, createdAt: record.createdAt,
-                                  steps: record.steps, learningRate: record.learningRate, rank: record.rank, alpha: record.alpha,
-                                  clips: record.clips, finalLoss: record.finalLoss, lossCurve: record.lossCurve,
-                                  parentID: nil, origin: origin)
+            return SoundVersion(id: id, name: record.name.isEmpty ? fallbackName : record.name, note: record.note.isEmpty ? note : record.note,
+                                number: 0, createdAt: record.createdAt,
+                                steps: record.steps, learningRate: record.learningRate, rank: rank, alpha: alpha,
+                                clips: record.clips, finalLoss: record.finalLoss, lossCurve: record.lossCurve,
+                                parentID: nil, origin: origin).bounded(rank: rank, alpha: alpha)
         }
         let name = metadata[Key.name]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let clips = metadata[Key.clips].flatMap { $0.data(using: .utf8) }
             .flatMap { try? JSONDecoder().decode([SoundVersion.TrainingClip].self, from: $0) } ?? []
-        let curve = metadata[Key.lossCurve]?.split(separator: ",").compactMap { Double($0) }.filter(\.isFinite) ?? []
+        let curve = metadata[Key.lossCurve]?.split(separator: ",").compactMap { Double($0) } ?? []
         return SoundVersion(
-            id: id, name: name.isEmpty ? fallbackName : name, createdAt: createdAt,
+            id: id, name: name.isEmpty ? fallbackName : name, note: note, createdAt: createdAt,
             steps: metadata[Key.steps].flatMap(Int.init) ?? 0,
             learningRate: metadata[Key.learningRate].flatMap(Double.init) ?? SoundTrainingRecipe.defaultLearningRate,
-            rank: metadata[Key.rank].flatMap(Int.init) ?? SoundTrainingRecipe.rank,
-            alpha: metadata[Key.alpha].flatMap(Double.init) ?? Double(SoundTrainingRecipe.alpha),
-            clips: clips, finalLoss: metadata[Key.finalLoss].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil },
+            rank: rank, alpha: alpha, clips: clips, finalLoss: metadata[Key.finalLoss].flatMap(Double.init),
             lossCurve: curve, parentID: metadata[Key.parent].flatMap(UUID.init), origin: origin
-        )
+        ).bounded(rank: rank, alpha: alpha)
     }
 
     /// Copy an adapter with extra metadata. Tensor offsets are relative to the end of the header,
     /// so only the header is rewritten and the tensor bytes are copied unchanged.
     static func copy(_ source: URL, to destination: URL, adding metadata: [String: String]) throws {
+        try relabeled(source, adding: metadata).write(to: destination, options: .atomic)
+    }
+
+    /// The adapter's bytes with `metadata` merged into its header.
+    static func relabeled(_ source: URL, adding metadata: [String: String]) throws -> Data {
         let data = try Data(contentsOf: source, options: .alwaysMapped)
         guard data.count >= 8 else { throw InvalidAdapter("This sound version is damaged.") }
         let length = data.withUnsafeBytes { UInt64(littleEndian: $0.loadUnaligned(as: UInt64.self)) }
@@ -112,12 +123,25 @@ enum SoundVersionArchive {
         withUnsafeBytes(of: UInt64(encoded.count).littleEndian) { output.append(contentsOf: $0) }
         output.append(encoded)
         output.append(data.subdata(in: body..<data.count))
-        try output.write(to: destination, options: .atomic)
+        return output
     }
 
+    /// An exported version keeps its recordings' captions and count but not their file names, which
+    /// can say more about the musician than the sound does.
     static func exportMetadata(for version: SoundVersion) throws -> [String: String] {
-        let record = try JSONEncoder.versionArchive.encode(version)
-        return [Key.record: String(decoding: record, as: UTF8.self), Key.name: version.name]
+        var shared = version
+        shared.clips = version.clips.map { .init(id: $0.id, name: "", caption: $0.caption) }
+        let record = try JSONEncoder.versionArchive.encode(shared)
+        var values = annotations(name: version.name, parentID: nil, clips: shared.clips)
+        values[Key.parent] = ""
+        values[Key.note] = version.note
+        values[Key.record] = String(decoding: record, as: UTF8.self)
+        return values
+    }
+
+    /// The name and note in the file itself, so a version found without its manifest keeps them.
+    static func labelMetadata(for version: SoundVersion) -> [String: String] {
+        [Key.name: version.name, Key.note: version.note]
     }
 
     /// A file name for an exported version: the sound and version names, without path separators.

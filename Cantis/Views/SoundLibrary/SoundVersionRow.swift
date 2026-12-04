@@ -103,7 +103,7 @@ struct SoundVersionRow: View {
             if arrival.awaitsSleeve(version.id) {
                 RoundedRectangle(cornerRadius: 3)
                     .strokeBorder(StudioPalette.rule, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .background(RoundedRectangle(cornerRadius: 3).fill(.white.opacity(0.02)))
+                    .background(RoundedRectangle(cornerRadius: 3).fill(StudioPalette.panel))
                     .frame(width: Self.sleeveHeight, height: Self.sleeveHeight)
             } else {
                 SoundVersionSleeve(soundName: soundName, number: version.number, active: isActive,

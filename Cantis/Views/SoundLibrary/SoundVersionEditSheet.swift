@@ -46,6 +46,7 @@ struct SoundVersionEditSheet: View {
                 TextField("Version name", text: $name, prompt: Text(SoundVersion.defaultName(version.number)))
                     .textFieldStyle(.roundedBorder).focused($focused, equals: .name)
                     .accessibilityLabel("Version name")
+                    .accessibilityHint("Leave empty to use \(SoundVersion.defaultName(version.number))")
             }
             if settings.advancedStudio || focus == .note || !version.note.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -56,7 +57,7 @@ struct SoundVersionEditSheet: View {
                 }
             }
             if settings.advancedStudio { details }
-            if let error { Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
+            if let error { Text(error).foregroundStyle(StudioPalette.pink).font(.callout).textSelection(.enabled) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -68,7 +69,8 @@ struct SoundVersionEditSheet: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!editable || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                // An empty name returns the version to its default name.
+                .disabled(!editable)
             }
         }
         .padding(24).frame(width: 470).disabled(saving)

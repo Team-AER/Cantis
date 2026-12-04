@@ -61,10 +61,12 @@ struct CantisApp: App {
     init() {
         ErrorMonitoring.start()
         let settings = Self.isSoundDemo ? SettingsViewModel(defaults: Self.demoDefaults) : SettingsViewModel()
-        let engine = NativeInferenceEngine(settings: settings)
-        let mixRoot = Self.isLayoutAudit
-            ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Mix-Audit-\(UUID())")
-            : nil
+        // A debug session that must leave the real library alone gets temporary stores. Add any new
+        // store created here to the same `usesTemporaryStorage` choice.
+        let engine = Self.usesTemporaryStorage
+            ? NativeInferenceEngine(settings: settings, modelDirectory: Self.temporaryFolder("Models"))
+            : NativeInferenceEngine(settings: settings)
+        let mixRoot = Self.usesTemporaryStorage ? Self.temporaryFolder("Mix") : nil
         let editor = MusicEditorViewModel(store: MixSessionStore(root: mixRoot))
         let player = PlayerViewModel()
         let sidebar = SidebarViewModel()
@@ -81,9 +83,7 @@ struct CantisApp: App {
             soundLibrary = SoundLibraryStore(root: demo)
             sidebar.selectedSection = .soundLibrary
         } else {
-            soundLibrary = Self.isLayoutAudit
-                ? SoundLibraryStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Audit-\(UUID())"))
-                : SoundLibraryStore()
+            soundLibrary = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.temporaryFolder("Sounds")) : SoundLibraryStore()
         }
         _engine = State(initialValue: engine)
         let draft = GenerationViewModel(engine: engine)
@@ -95,7 +95,7 @@ struct CantisApp: App {
                 for: GeneratedTrack.self,
                 Preset.self,
                 Tag.self,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.isLayoutAudit || Self.isSoundDemo)
+                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.usesTemporaryStorage)
             )
             modelContainerError = nil
         } catch {
@@ -118,6 +118,17 @@ struct CantisApp: App {
         #endif
     }
 
+    /// Debug sessions that keep every store, the track library and launch-time maintenance away from
+    /// the musician's real files: the layout audit and the sound demo.
+    static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo }
+
+    /// A fresh folder for one debug session's store.
+    private static func temporaryFolder(_ name: String) -> URL {
+        // The demo's folders share its prefix, so quitting or the next demo launch removes them.
+        FileManager.default.temporaryDirectory.appending(path: "Cantis-\(isSoundDemo ? "Demo-Sounds" : "Audit")-\(name)-\(UUID())",
+                                                         directoryHint: .isDirectory)
+    }
+
     /// `--ui-demo-sounds` (Debug only) seeds a temporary sound library. See `DemoSounds`.
     static var isSoundDemo: Bool {
         #if DEBUG
@@ -127,13 +138,14 @@ struct CantisApp: App {
         #endif
     }
 
-    private static var demoDefaults: UserDefaults {
+    /// Settings and `@AppStorage` for a debug session, apart from the real ones.
+    private static let demoDefaults: UserDefaults = {
         #if DEBUG
         DemoSounds.defaults
         #else
         .standard
         #endif
-    }
+    }()
 
     /// The seeded demo library, or nil outside the demo.
     private static var demoSoundsRoot: URL? {
@@ -161,6 +173,7 @@ struct CantisApp: App {
                     .environment(engine)
                     .environment(soundTraining)
                     .environment(\.soundLibrary, soundLibrary)
+                    .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                     .modelContainer(modelContainer)
                     .onAppear {
                         appDelegate.onTerminate = {
@@ -168,6 +181,9 @@ struct CantisApp: App {
                             editor.stopPlayback()
                             playerViewModel.playerService.shutdown()
                             engine.shutdown()
+                            #if DEBUG
+                            if Self.isSoundDemo { DemoSounds.cleanUp() }
+                            #endif
                         }
                     }
             } else {

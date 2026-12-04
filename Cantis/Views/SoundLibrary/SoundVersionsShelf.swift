@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -117,28 +116,28 @@ struct SoundVersionsShelf: View {
     }
 }
 
-/// The save and open panels for moving a version between Macs.
-@MainActor
-enum SoundVersionPanels {
-    private static let type = UTType(filenameExtension: SoundVersionArchive.fileExtension) ?? .data
+/// A version on its way out through the save dialog: the adapter with its record in the metadata.
+struct SoundVersionFile: FileDocument {
+    static let type = UTType(filenameExtension: SoundVersionArchive.fileExtension, conformingTo: .data) ?? .data
+    static var readableContentTypes: [UTType] { [type] }
 
-    static func exportDestination(for version: SoundVersion, of project: SoundProject) -> URL? {
-        let panel = NSSavePanel()
-        panel.title = "Export Version"
-        panel.message = "Cantis saves “\(version.name)” with its name, note and training record."
-        panel.nameFieldStringValue = SoundVersionArchive.exportName(sound: project.name, version: version.name)
-        panel.allowedContentTypes = [type]
-        panel.canCreateDirectories = true
-        return panel.runModal() == .OK ? panel.url : nil
+    let data: Data
+    var versionName = ""
+    /// The suggested name, without its extension; the dialog adds it.
+    var filename = ""
+
+    init(data: Data, versionName: String, filename: String) {
+        self.data = data
+        self.versionName = versionName
+        self.filename = (filename as NSString).deletingPathExtension
     }
 
-    static func importSource() -> URL? {
-        let panel = NSOpenPanel()
-        panel.title = "Import Version"
-        panel.message = "Choose a sound version exported from Cantis."
-        panel.allowedContentTypes = [type]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        return panel.runModal() == .OK ? panel.url : nil
+    init(configuration: ReadConfiguration) throws {
+        guard let contents = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = contents
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }
