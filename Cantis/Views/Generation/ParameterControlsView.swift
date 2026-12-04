@@ -40,12 +40,9 @@ struct ParameterControlsView: View {
                 helped("Higher values spend more steps on overall structure.") {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Schedule shift").font(.callout)
-                        Picker("Schedule shift", selection: $draft.scheduleShift) {
-                            ForEach([1.0, 2.0, 3.0], id: \.self) { shift in
-                                Text(shift, format: .number.precision(.fractionLength(1))).tag(shift)
-                            }
+                        StudioChips(label: "Schedule shift", options: [1.0, 2.0, 3.0], selection: $draft.scheduleShift) {
+                            $0.formatted(.number.precision(.fractionLength(1)))
                         }
-                        .pickerStyle(.segmented).labelsHidden()
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {

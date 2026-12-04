@@ -97,43 +97,11 @@ struct LibraryMasthead: View {
 /// AppKit segmented control.
 private struct LibraryCollectionPicker: View {
     @Environment(HistoryViewModel.self) private var viewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var selection
 
     var body: some View {
-        HStack(spacing: 1) {
-            ForEach(LibraryCollection.allCases) { collection in
-                segment(collection)
-            }
-        }
-        .padding(3)
-        .background(Color(white: 0.1), in: Capsule())
-        .overlay { Capsule().strokeBorder(StudioPalette.rule, lineWidth: 0.7) }
-        .fixedSize()
-        .animation(reduceMotion ? nil : StudioMotion.select, value: viewModel.collection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Library collection")
-        .help("Show generated takes or the recordings you brought in")
-    }
-
-    private func segment(_ collection: LibraryCollection) -> some View {
-        let selected = viewModel.collection == collection
-        return Button {
-            viewModel.collection = collection
-        } label: {
-            Text(collection.rawValue)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(selected ? Color.black : Color(white: 0.77))
-                .padding(.horizontal, 12)
-                .frame(height: 23)
-                .background {
-                    if selected {
-                        Capsule().fill(Color(white: 0.93)).matchedGeometryEffect(id: "collection", in: selection)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        StudioSwitch(label: "Library collection",
+                     options: LibraryCollection.allCases.map { .init(value: $0, title: $0.rawValue) },
+                     selection: Bindable(viewModel).collection)
+            .help("Show generated takes or the recordings you brought in")
     }
 }

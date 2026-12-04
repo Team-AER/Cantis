@@ -156,13 +156,9 @@ struct PlayerView: View {
     }
 
     private var displayPicker: some View {
-        Picker("Signal display", selection: $display) {
-            ForEach(SignalDisplay.allCases, id: \.self) { display in
-                Text(display.rawValue).tag(display)
-            }
-        }
-        .labelsHidden().pickerStyle(.segmented)
-        .controlSize(.small)
+        StudioSwitch(label: "Signal display",
+                     options: SignalDisplay.allCases.map { .init(value: $0, title: $0.rawValue) },
+                     selection: $display, fontSize: 11)
     }
 
     private var instrument: some View {
