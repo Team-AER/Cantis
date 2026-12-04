@@ -53,6 +53,7 @@ struct StudioToolbarAction: View {
     @State private var choosingModel = false
     @Environment(GenerationViewModel.self) private var generation
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(SettingsViewModel.self) private var settings
     @Environment(\.modelContext) private var context
 
     var body: some View {
@@ -71,8 +72,7 @@ struct StudioToolbarAction: View {
                 .help("Generation uses Core AI on macOS 27 or later. You can still play tracks and train sounds on this Mac.")
         case .setup:
             Button(action: showSetup) {
-                Label(generation.mode == .instrumentLayer ? "Set up Base…" :
-                      (engine.activeCustomModel == nil ? "Download Model…" : "Set Up Model…"), systemImage: "arrow.down.circle")
+                Label(setupTitle, systemImage: "arrow.down.circle")
             }
             .labelStyle(.titleAndIcon)
             .help("Review the music model and download size")
@@ -121,5 +121,15 @@ struct StudioToolbarAction: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// The first-run action names what it fetches and how much, using the
+    /// same forecast as the download sheet.
+    private var setupTitle: String {
+        if generation.mode == .instrumentLayer { return "Set up Base…" }
+        guard engine.activeCustomModel == nil else { return "Set Up Model…" }
+        let request = ModelDownloadRequest(variant: settings.ditVariant, customModel: nil, engine: engine)
+        guard request.canDownloadTarget, request.remainingBytes > 0 else { return "Download model…" }
+        return "Download model · " + request.downloadSize
     }
 }
