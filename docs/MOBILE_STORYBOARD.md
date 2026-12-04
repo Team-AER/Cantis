@@ -8,13 +8,13 @@
 2. **Render.** The pressing sits above the brief. Its length, current stage, measured percentage and Cancel stay together. The activity above the tabs returns to the take.
 3. **Browse.** Takes appear as a two-column sleeve collection. An empty Library offers Open Compose. Recordings can be imported from Files and used as references.
 4. **Listen.** The chosen sleeve opens into the player above the recorded waveform. Drag the pink cursor to seek. Back returns to the collection.
-5. **Edit.** Add a take or recording to Mix. Select a waveform to open gain and pan below the timeline. The short inspector keeps two tracks and their shared playhead in view.
+5. **Edit.** Add a take or recording to Mix. Select a waveform to open gain and pan below the timeline. The short inspector keeps up to three shorter lanes and their shared playhead in view.
 
 ## iPad
 
 ![iPad simulator screens showing the writing desk, render progress beside the record, browsing, listening, a two-track timeline and the mixer](mobile-storyboard/session/ipad-storyboard.jpg)
 
-1. **Write.** Keep the brief and length controls on the left. The right column offers the three starter jackets as full prints when the window is tall enough, and as rows otherwise. Models stays at the foot of the sidebar. With a keyboard, ⌘1–⌘3 switch destinations, ⌘↩ runs the Compose action and ⌘, opens Models.
+1. **Write.** Keep the brief and length controls on the left. The right column offers the three starter jackets as full prints when the window is tall enough, and as rows otherwise. Models stays at the foot of the sidebar. The toggle at the top of the sidebar, or ⌘\, folds it to icons, and it folds by itself for Mix in windows narrower than 1100 pt. With a keyboard, ⌘1–⌘3 switch destinations, Space plays or pauses, ⌘↩ runs the Compose action and ⌘, opens Models.
 2. **Render.** The pressing and brief sit side by side. While browsing, the activity sits below the collection. A finished take opens in the listening pane.
 3. **Audition.** The collection and player share the landscape window. At a narrower width the selected take opens in its own player. A paused take stays at the same position through both rotations.
 4. **Arrange.** The waveform lanes occupy the left of the wide editor and the selected track controls occupy the right. In an empty mix, the Files import and the bundled piano recording provide two ways to make the first lane.
@@ -67,7 +67,7 @@ In a wide window the sidebar, collection and player can coexist. Selecting a tak
 
 ![Proposed compact editor with the same two lanes visible above the selected track’s lower sheet](mobile-storyboard/concept/iphone-editor.png)
 
-**iPhone or narrow iPad.** Put the lane name above its waveform. Selecting a lane opens the inspector at a short sheet height, leaving both tracks and the playhead visible. Expand it for detailed trimming and separation. Dismiss it to return to the same selection and time. At large text sizes, allow the inspector to fill the screen and put Done first.
+**iPhone or narrow iPad.** Put the lane name above its waveform. Selecting a lane opens the inspector at a short sheet height, leaving up to three tracks and the playhead visible. Expand it for detailed trimming and separation. Dismiss it to return to the same selection and time. At large text sizes, allow the inspector to fill the screen and put Done first.
 
 ## Color, type and spacing
 
