@@ -11,7 +11,9 @@ final class WorkspaceTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
         navigate("Models", in: app)
-        XCTAssertTrue(app.buttons["models-import-SFT"].exists || app.staticTexts["Installed"].exists)
+        let importSFT = app.buttons["models-import-SFT"]
+        XCTAssertTrue(importSFT.exists || app.staticTexts["Installed"].exists)
+        if importSFT.exists { XCTAssertEqual(importSFT.label, "Add the Detailed model") }
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "memory limit")).firstMatch.exists)
         let check = app.buttons["Check installed files"]
         reveal(check, in: app)
@@ -181,6 +183,28 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(waveform.waitForExistence(timeout: 10))
     }
 
+    func testCommandZUndoesAMixEditInAnyWidth() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
+        navigate("Mix", in: app)
+        app.buttons["Mix options"].firstMatch.tap()
+        app.buttons["New mix"].tap()
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.tap()
+        alert.textFields.firstMatch.typeText("Undo check")
+        alert.buttons["Create"].tap()
+        let demo = app.buttons["Try the piano recording"]
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        demo.tap()
+        XCTAssertTrue(app.buttons["Play mix"].waitForExistence(timeout: 30))
+        // The Undo Mix Edit menu command, not a toolbar button, so it also works where Undo is only in a menu.
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(demo.waitForExistence(timeout: 5), "⌘Z should remove the lane that was just added.")
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        XCTAssertTrue(app.buttons["Play mix"].waitForExistence(timeout: 5), "⇧⌘Z should bring the lane back.")
+    }
+
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<8 {
             if element.exists && element.isHittable { return }
@@ -197,13 +221,11 @@ final class WorkspaceTests: XCTestCase {
             // and from the primary Set up model button before that.
             navigate("Compose", in: app)
             let status = app.buttons["compose-model-status"]
-            let setups = app.buttons.matching(NSPredicate(format: "label == %@", "Set up model"))
-            XCTAssertTrue(status.waitForExistence(timeout: 5) || setups.firstMatch.waitForExistence(timeout: 5))
+            let setup = app.buttons["Set up model"].firstMatch
+            XCTAssertTrue(status.waitForExistence(timeout: 5) || setup.waitForExistence(timeout: 5))
             if status.exists {
                 status.tap()
             } else {
-                // Compose's hidden ⌘↩ button shares the label but has no size, so pick the one on the page.
-                let setup = setups.allElementsBoundByIndex.first { !$0.frame.isEmpty } ?? setups.firstMatch
                 reveal(setup, in: app)
                 setup.tap()
             }

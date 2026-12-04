@@ -19,6 +19,12 @@ final class MobileLibraryStoreTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: renders.path), [])
         let favorites = await store.contents().favorites
         XCTAssertFalse(favorites.contains(id))
+
+        // A deletion interrupted after its rename is finished by the next sweep.
+        let leftover = renders.appending(path: ".deleting-" + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        await store.sweepDiscardedTakes(in: renders)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
     }
 
     func testImportingTheSameFileTwiceReusesTheExistingRecording() async throws {

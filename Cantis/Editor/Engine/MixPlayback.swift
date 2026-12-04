@@ -33,8 +33,25 @@ final class MixPlayback {
     @ObservationIgnored private var revision: UInt = 0
     @ObservationIgnored private var startPosition = 0.0
     @ObservationIgnored private var preparation: Task<Void, Never>?
+    @ObservationIgnored private var configurationObserver: NSObjectProtocol?
+    @ObservationIgnored private var resetObserver: NSObjectProtocol?
 
-    init(store: MixSessionStore) { self.store = store }
+    init(store: MixSessionStore) {
+        self.store = store
+        #if os(iOS)
+        // A media-services reset tears down every engine; stop claiming playback rather than play silence.
+        resetObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pause() }
+        }
+        #endif
+    }
+
+    isolated deinit {
+        for observer in [configurationObserver, resetObserver].compactMap(\.self) {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     func play(_ session: MixSession, from seconds: Double = 0, through end: Double? = nil, inMono: Bool = false,
               comparison: MixSession? = nil) {
@@ -76,6 +93,15 @@ final class MixPlayback {
             #endif
             self.graph = graph
             self.node = node
+            // A new route (AirPods, CarPlay) or format stops the engine. Pause and keep the playhead, so the
+            // transport and Now Playing read paused instead of playing in silence.
+            configurationObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: graph, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, ticket == self.run else { return }
+                    self.pause()
+                }
+            }
             graph.prepare()
             try graph.start()
             Self.queue(first, on: node, finished: continuation)
@@ -173,6 +199,8 @@ final class MixPlayback {
     }
 
     private func releaseGraph() {
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
+        configurationObserver = nil
         readClock()
         isAuditioning = false
         run = UUID()

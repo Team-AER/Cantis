@@ -190,8 +190,18 @@ actor MobileLibraryStore {
         let discarded = folder.deletingLastPathComponent()
             .appending(path: ".deleting-" + id.uuidString, directoryHint: .isDirectory)
         try files.moveItem(at: folder, to: discarded)
+        // The take is already gone from history; `sweepDiscardedTakes` retries anything left behind.
         try? files.removeItem(at: discarded)
-        try setFavorite(id, isFavorite: false)
+        // A stale favorite mark names no take, so failing to remove it does not fail the deletion.
+        try? setFavorite(id, isFavorite: false)
+    }
+
+    /// Finishes take deletions that were interrupted after the rename, for example by the app being closed.
+    func sweepDiscardedTakes(in renders: URL) {
+        guard let folders = try? children(of: renders, options: []) else { return }
+        for folder in folders where folder.lastPathComponent.hasPrefix(".deleting-") {
+            try? files.removeItem(at: folder)
+        }
     }
 
     nonisolated func recordingURL(_ recording: MobilePersonalRecording) -> URL {

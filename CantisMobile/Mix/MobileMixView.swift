@@ -542,18 +542,15 @@ struct MobileMixView: View {
         }
     }
 
-    /// The wide toolbar's history controls carry ⌘Z and ⇧⌘Z while no sheet or alert is up.
     private var historyButtons: some View {
         HStack(spacing: 4) {
             Button { mix.undo() } label: {
                 iconButton("Undo", symbol: "arrow.uturn.backward")
             }
-            .keyboardShortcut(isPresenting ? nil : KeyboardShortcut("z", modifiers: .command))
             .disabled(!mix.canUndo)
             Button { mix.redo() } label: {
                 iconButton("Redo", symbol: "arrow.uturn.forward")
             }
-            .keyboardShortcut(isPresenting ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
             .disabled(!mix.canRedo)
         }
         .buttonStyle(.plain)
@@ -703,9 +700,16 @@ struct MobileMixView: View {
 
     // MARK: Keyboard and drops
 
+    /// Delete, ⌘Z and ⇧⌘Z for the menu commands; unavailable while the page is disabled, as during a render,
+    /// or while one of its sheets or alerts is up.
     private var mixActions: MobileMixActions {
+        let ready = isEnabled && !isPresenting && !mix.busy
         let remove: @MainActor () -> Void = { removeSelectedTrack() }
-        return MobileMixActions(removeTrack: isPresenting || mix.busy || mix.selectedTrack == nil ? nil : remove)
+        let undo: @MainActor () -> Void = { mix.undo() }
+        let redo: @MainActor () -> Void = { mix.redo() }
+        return MobileMixActions(removeTrack: ready && mix.selectedTrack != nil ? remove : nil,
+                                undo: ready && mix.canUndo ? undo : nil,
+                                redo: ready && mix.canRedo ? redo : nil)
     }
 
     private func removeSelectedTrack() {
@@ -714,8 +718,14 @@ struct MobileMixView: View {
         mix.remove(track)
     }
 
+    /// Takes only audio files. Anything else is declined, so it neither stops playback nor gives the drop haptic.
     private func dropAudio(_ urls: [URL], after lane: UUID?) -> Bool {
-        let files = urls.filter(\.isFileURL)
+        let files = urls.filter { url in
+            guard url.isFileURL else { return false }
+            let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
+                ?? UTType(filenameExtension: url.pathExtension)
+            return type?.conforms(to: .audio) == true
+        }
         guard isEnabled, !files.isEmpty else { return false }
         mix.importFiles(files, after: lane)
         drops += 1
