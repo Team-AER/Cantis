@@ -474,8 +474,11 @@ struct MobileWorkspace: View {
             center = sidebarCollapsed || type.isAccessibilitySize ? CGPoint(x: item.midX, y: item.midY)
                 : CGPoint(x: item.minX + 12 + 11, y: item.midY)
         } else {
-            guard let item = hostWindow.tabItemFrame(named: MobileSection.library.rawValue) else { return nil }
-            center = CGPoint(x: item.midX, y: item.midY)
+            let tabs = MobileSection.tabs(wide: false)
+            guard let index = tabs.firstIndex(of: .library),
+                  let point = hostWindow.tabCenter(named: MobileSection.library.rawValue, index: index, count: tabs.count,
+                                                   topBar: sizeClass == .regular) else { return nil }
+            center = point
         }
         return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
     }
@@ -529,15 +532,26 @@ private struct MobileHostWindow: UIViewRepresentable {
     final class Reference {
         weak var window: UIWindow?
 
-        /// The tab bar item with this title, in window coordinates; the tab bar itself when its items are not
-        /// exposed. `nil` without a visible tab bar.
-        func tabItemFrame(named title: String) -> CGRect? {
-            guard let window, let bar = Self.first(UITabBar.self, in: window), !bar.isHidden, bar.window != nil else {
-                return nil
+        /// The centre of the tab at `index` of `count`, in window coordinates. A visible tab bar is measured,
+        /// using an item labelled `title` when UIKit happens to expose one and the item's share of the bar when
+        /// it does not. Without a visible bar, as with iPad's floating tab bar, the spot is estimated from the
+        /// window: centred at the top for `topBar`, otherwise above the bottom edge.
+        func tabCenter(named title: String, index: Int, count: Int, topBar: Bool) -> CGPoint? {
+            guard let window else { return nil }
+            let share = (CGFloat(index) + 0.5) / CGFloat(max(count, 1))
+            if let bar = Self.first(UITabBar.self, in: window), !bar.isHidden, bar.window != nil, !bar.bounds.isEmpty {
+                if let item = Self.views(in: bar).first(where: { $0.accessibilityLabel == title && !$0.bounds.isEmpty }) {
+                    let frame = item.convert(item.bounds, to: window)
+                    return CGPoint(x: frame.midX, y: frame.midY)
+                }
+                let frame = bar.convert(bar.bounds, to: window)
+                return CGPoint(x: frame.minX + frame.width * share, y: frame.midY)
             }
-            let item = Self.views(in: bar).first { $0.accessibilityLabel == title && !$0.bounds.isEmpty }
-            let view = item ?? bar
-            return view.convert(view.bounds, to: window)
+            let bounds = window.bounds
+            let insets = window.safeAreaInsets
+            // Tab items are roughly 90 pt wide and centred as a group.
+            let x = bounds.midX + (share - 0.5) * min(bounds.width, CGFloat(count) * 90)
+            return CGPoint(x: x, y: topBar ? insets.top + 28 : bounds.maxY - max(insets.bottom, 20) - 22)
         }
 
         private static func first<View: UIView>(_ type: View.Type, in root: UIView) -> View? {
