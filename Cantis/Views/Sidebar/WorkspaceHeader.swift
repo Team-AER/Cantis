@@ -18,8 +18,8 @@ struct WorkspaceToolbar: ToolbarContent {
         let trailing = (playback == nil ? 0 : playbackWidth + 7)
             + (tasks.isEmpty ? 36 : progressWidth) + 2 * actionWidth + 26
         let available = windowWidth - leading - trailing
-        if available >= 550 { return .labeled }
-        if available >= 464 { return .dense }
+        if available >= 420 { return .labeled }
+        if available >= 310 { return .dense }
         return .icons
     }
 
@@ -63,12 +63,17 @@ private enum WorkspaceTabDensity: Equatable {
     var horizontalInset: CGFloat {
         switch self {
         case .labeled: 12
-        case .dense: 6
+        case .dense: 9
         case .icons: 10
         }
     }
 
     var fontSize: CGFloat { self == .dense ? 12 : 13 }
+
+    /// Every tab draws the same parts whether or not it is selected, so a
+    /// selection change only moves the capsule.
+    var showsIcon: Bool { self != .dense }
+    var showsTitle: Bool { self != .icons }
 }
 
 private struct WorkspaceHeader: View {
@@ -80,11 +85,10 @@ private struct WorkspaceHeader: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            destination(.generate, symbol: "music.note", shortcut: "1")
-            destination(.audioToAudio, symbol: "waveform.path", shortcut: "2")
-            destination(.soundLibrary, symbol: "square.stack.3d.up", shortcut: "3")
-            destination(.history, symbol: "clock.arrow.circlepath", shortcut: "4")
-            destination(.musicEditor, symbol: "slider.horizontal.3", shortcut: "5")
+            ForEach(Array(SidebarSection.destinations.enumerated()), id: \.element) { index, section in
+                destination(section, symbol: symbol(for: section),
+                            shortcut: KeyEquivalent(Character(String(index + 1))))
+            }
         }
         .padding(3)
         .fixedSize()
@@ -96,8 +100,18 @@ private struct WorkspaceHeader: View {
         .accessibilityIdentifier("workspace-navigation")
     }
 
+    private func symbol(for section: SidebarSection) -> String {
+        switch section {
+        case .generate, .audioToAudio: "music.note"
+        case .soundLibrary: "square.stack.3d.up"
+        case .history: "clock.arrow.circlepath"
+        case .musicEditor: "slider.horizontal.3"
+        case .settings: "gearshape"
+        }
+    }
+
     private func destination(_ section: SidebarSection, symbol: String, shortcut: KeyEquivalent) -> some View {
-        WorkspaceHeaderButton(title: section.title, symbol: symbol, selected: sidebar.selectedSection == section,
+        WorkspaceHeaderButton(title: section.title, symbol: symbol, selected: sidebar.selectedSection?.destination == section,
                               density: density, selection: selection) {
             sidebar.open(section, in: draft)
         }
@@ -171,11 +185,12 @@ private struct WorkspaceHeaderButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if selected || density == .icons {
+                if density.showsIcon {
                     Image(systemName: symbol)
+                        .frame(width: 16)
                         .accessibilityHidden(true)
                 }
-                if selected || density != .icons {
+                if density.showsTitle {
                     Text(title)
                 }
             }
