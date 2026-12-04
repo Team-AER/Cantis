@@ -19,6 +19,9 @@ struct MobileLibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mobileFoldLine) private var foldLine
     @Environment(\.mobileHingeLine) private var hingeLine
+    @Environment(\.mobileStatusLane) private var statusLane
+    /// The wide control row in global coordinates, so an unfolded hinge can split it.
+    @State private var controlRow = CGRect.zero
     @Environment(MobileSleeveSession.self) private var sleeveSession: MobileSleeveSession?
     @Namespace private var compactTransition
     @FocusState private var searchFocused: Bool
@@ -129,6 +132,9 @@ struct MobileLibraryView: View {
                             .frame(width: MobileFold.leadingWidth(foldLine: foldLine, rowMinX: frame.minX,
                                                                   rowWidth: frame.width, gutter: 1, minimumLeading: 340,
                                                                   minimumTrailing: 340) ?? proxy.size.width * 0.54)
+                            // A status pill keeps to the collection, clear of the player's rows beside it.
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { statusLane?.pane = $0 }
+                            .onDisappear { statusLane?.pane = nil }
                         Rectangle()
                             .fill(StudioPalette.rule)
                             .frame(width: 1)

@@ -607,20 +607,29 @@ private struct MobileStatusPlacement<Status: View>: ViewModifier {
     let kind: String
     @ViewBuilder let status: Status
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The pane the page's pill belongs to, which the page reports.
+    @State private var lane = MobileStatusLane()
 
     private var arriving: some View {
         status
+            .environment(\.mobileStatusLane, lane)
             .transition(MobileStatusPillMotion.transition(reduceMotion: reduceMotion))
             .animation(MobileStatusPillMotion.animation(reduceMotion: reduceMotion), value: kind)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                lane.pill = kind.isEmpty || frame.height < 1 ? nil : frame
+            }
     }
 
     func body(content: Content) -> some View {
         if barred {
             content
+                .environment(\.mobileStatusLane, lane)
                 .scrollEdgeEffectStyle(.soft, for: .bottom)
                 .safeAreaBar(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
         } else {
-            content.safeAreaInset(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
+            content
+                .environment(\.mobileStatusLane, lane)
+                .safeAreaInset(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
         }
     }
 }

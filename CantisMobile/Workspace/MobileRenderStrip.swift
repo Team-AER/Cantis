@@ -59,18 +59,46 @@ struct MobileRenderActivity: Equatable {
     }
 }
 
+/// The pane a page's status pill belongs to, for a page laid out as more than one: Library's collection beside its
+/// player, for one. The page reports the pane's global frame, or nil when it is one pane.
+@MainActor @Observable
+final class MobileStatusLane {
+    var pane: CGRect?
+    /// Where the page's status pill stands, in global coordinates, or nil when it shows none.
+    var pill: CGRect?
+}
+
+extension EnvironmentValues {
+    @Entry var mobileStatusLane: MobileStatusLane? = nil
+}
+
 struct MobileStatusPill<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.mobileFoldLine) private var foldLine
+    @Environment(\.mobileHingeLine) private var hingeLine
     @Environment(\.mobileTabBarWidth) private var tabBarWidth
+    @Environment(\.mobileStatusLane) private var lane
     /// The pill's row in global coordinates.
     @State private var row = CGRect.zero
 
-    /// With a half-open hinge crossing the row, the pill keeps to the leading half, centred in it, beside the
-    /// pressing that hands it its sleeve, so nothing it holds straddles the crease.
-    private var leadingHalf: CGFloat? {
-        guard let foldLine, foldLine > row.minX + 200, foldLine < row.maxX - 1 else { return nil }
-        return foldLine - row.minX
+    /// The stretch of the row the pill keeps to, as an offset from its leading edge and a width, or nil for the
+    /// whole row. Over a page of two panes it keeps to the pane it belongs to, rather than lying across the other
+    /// pane's controls. Where an unfolded hinge crosses what is left it keeps to one side, the leading one unless
+    /// that is too narrow to hold it, beside the pressing that hands it its sleeve, so nothing it holds straddles
+    /// the crease.
+    private var span: (offset: CGFloat, width: CGFloat)? {
+        guard row.width > 0 else { return nil }
+        var lower = row.minX
+        var upper = row.maxX
+        if let pane = lane?.pane, pane.maxX > lower + 1, pane.minX < upper - 1 {
+            lower = max(lower, pane.minX)
+            upper = min(upper, pane.maxX)
+        }
+        if let crease = foldLine ?? hingeLine, crease > lower + 1, crease < upper - 1 {
+            if crease - lower >= 200 { upper = crease } else { lower = crease }
+        }
+        guard lower > row.minX + 0.5 || upper < row.maxX - 0.5 else { return nil }
+        return (lower - row.minX, upper - lower)
     }
 
     var body: some View {
@@ -85,8 +113,9 @@ struct MobileStatusPill<Content: View>: View {
             .padding(.top, 4)
             // 8 pt above a phone's tab bar, counting the room the bar keeps above its platter.
             .padding(.bottom, tabBarWidth == nil ? 4 : 6)
-            .frame(width: leadingHalf)
-            .frame(maxWidth: .infinity, alignment: leadingHalf == nil ? .center : .leading)
+            .frame(width: span?.width)
+            .padding(.leading, span?.offset ?? 0)
+            .frame(maxWidth: .infinity, alignment: span == nil ? .center : .leading)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { row = $0 }
     }
 }

@@ -48,6 +48,14 @@ struct MobileComposeView: View {
     @State private var recentRecordings: [MobilePersonalRecording] = []
     /// The preset shelf's width inside the page margins.
     @State private var shelfWidth: CGFloat = 0
+    /// The frame of the row of jackets under the desk, presets or recent takes, in global coordinates.
+    @State private var shelfFrame: CGRect?
+    @State private var scrollPosition = ScrollPosition()
+    @State private var scrollOffset: CGFloat = 0
+    @Environment(\.mobileStatusLane) private var statusLane
+    /// Whether the person has scrolled the page since it last opened at the masthead. Until they do, a pill
+    /// arriving over the preset shelf moves the page a little so the shelf rests above it.
+    @State private var scrolledByHand = false
     /// The shelf's title has no room for the All presets link beside it, so the link closes the shelf.
     @State private var shelfLinkAtEnd = false
     /// A render that has just ended, held on the page while its pressing comes to rest.
@@ -147,13 +155,37 @@ struct MobileComposeView: View {
                 }
                 .onChange(of: studio.active?.id) { old, id in
                     inlineActionFrame = nil
-                    if id != nil { scroll.scrollTo(renderAnchor, anchor: .top) }
+                    if id != nil {
+                        scroll.scrollTo(renderAnchor, anchor: .top)
+                        scrolledByHand = false
+                    }
                     renderChanged(from: old, to: id)
+                }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting { scrolledByHand = true }
+                }
+                .scrollPosition($scrollPosition)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
+                    scrollOffset = offset
                 }
             }
         }
         .coordinateSpace(.named(Self.viewport))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
+        // A pill arriving along the bottom over the shelf's captions, while the page still rests where it opened,
+        // eases the page up just enough for the whole shelf to rest above it.
+        .onChange(of: statusLane?.pill) { old, pill in
+            guard old == nil, let pill, !scrolledByHand, stageRun == nil, let shelf = shelfFrame else { return }
+            let deficit = shelf.maxY + 12 - pill.minY
+            guard deficit > 0, shelf.minY < pill.minY - 60 else { return }
+            Task {
+                // After the form has settled in for the pill.
+                try? await Task.sleep(for: .milliseconds(80))
+                withAnimation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout) {
+                    scrollPosition.scrollTo(y: scrollOffset + deficit)
+                }
+            }
+        }
         .background(StudioPalette.backdrop)
         .onAppear {
             onScreen = true
@@ -252,11 +284,18 @@ struct MobileComposeView: View {
         HStack(alignment: .top, spacing: Self.columnGap) {
             VStack(alignment: .leading, spacing: two ? 28 : (compact ? 22 : 26)) {
                 writingDesk
-                if two {
-                    recentTakes
-                } else if !studio.starterPresets.isEmpty {
-                    presetShelf(sidebar: false, jackets: true)
+                // The row of jackets under the desk is what a pill arriving below could cover at rest.
+                Group {
+                    if two {
+                        recentTakes
+                    } else if !studio.starterPresets.isEmpty {
+                        presetShelf(sidebar: false, jackets: true)
+                    }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    shelfFrame = $0.height > 1 ? $0 : nil
+                }
+                .onDisappear { shelfFrame = nil }
                 disclosureControls.disabled(rendering)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
