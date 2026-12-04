@@ -177,6 +177,19 @@ final class MobileStudio {
         message = nil
     }
 
+    /// Put a recording that is already in Library into one of the draft's audio slots without copying it again.
+    func useRecording(_ recording: MobilePersonalRecording, in slot: MobileComposeAudioSlot) throws {
+        try checkAudioSelection()
+        let input = MobileAudioInput(recording: recording, url: libraryStore.recordingURL(recording))
+        guard input.isAvailable else { throw AudioSelectionError.missing }
+        switch slot {
+        case .source: setSource(input)
+        case .reference: draft.reference = input
+        case .coverReference: draft.coverReference = input
+        }
+        message = nil
+    }
+
     func useSource(_ url: URL) async throws {
         let source = try await importRecording(from: url)
         setSource(source)
