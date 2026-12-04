@@ -14,6 +14,7 @@ struct MobileComposeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.mobileFoldLine) private var foldLine
     /// Library's take player, provided by the workspace.
     @Environment(MobilePlayer.self) private var player: MobilePlayer?
     @FocusState private var editing: Field?
@@ -40,6 +41,8 @@ struct MobileComposeView: View {
     @State private var dropTarget: MobileComposeAudioSlot?
     @State private var audioDrops = 0
     @State private var recentRecordings: [MobilePersonalRecording] = []
+    /// The preset shelf's width inside the page margins.
+    @State private var shelfWidth: CGFloat = 0
 
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
@@ -58,6 +61,23 @@ struct MobileComposeView: View {
         return studio.history.first { $0.audio == url }
     }
     private var isPresenting: Bool { showingPresets || namingPreset || choosingAudio || pickingRecording }
+    private static let columnGap: CGFloat = 30
+
+    private func usesColumns(_ size: CGSize) -> Bool {
+        !compact && size.width >= 686 && !typeSize.isAccessibilitySize
+    }
+
+    /// The side column's width. A half-open hinge takes the gutter, so the brief and the presets each fill
+    /// one half of the screen; otherwise the side column takes a third, up to 340 pt.
+    private func sideColumnWidth(in frame: CGRect) -> CGFloat {
+        let standard = min(frame.width * 0.33, 340)
+        let row = min(frame.width, 1080) - 56
+        let rowMinX = frame.minX + (frame.width - min(frame.width, 1080)) / 2 + 28
+        guard let leading = MobileFold.leadingWidth(foldLine: foldLine, rowMinX: rowMinX, rowWidth: row,
+                                                    gutter: Self.columnGap, minimumLeading: 330,
+                                                    minimumTrailing: 260) else { return standard }
+        return row - Self.columnGap - leading
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -72,34 +92,7 @@ struct MobileComposeView: View {
                         if let run = studio.active {
                             renderStatus(run, viewport: geometry.size)
                         } else {
-                            if !compact && geometry.size.width >= 686 && !typeSize.isAccessibilitySize {
-                                HStack(alignment: .top, spacing: 30) {
-                                    VStack(alignment: .leading, spacing: 28) {
-                                        writingDesk
-                                        recentTakes
-                                        disclosureControls.disabled(rendering)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    if listeningTake != nil || !studio.starterPresets.isEmpty {
-                                        VStack(alignment: .leading, spacing: 28) {
-                                            // The take on the turntable heads the side column, beside the desk,
-                                            // so it never moves the brief or Generate.
-                                            if let take = listeningTake, let player {
-                                                MobileComposeListening(take: take, player: player) { studio.message = $0 }
-                                            }
-                                            if !studio.starterPresets.isEmpty {
-                                                // Full jackets when the window is tall enough to show them beside the desk.
-                                                presetShelf(sidebar: true, jackets: geometry.size.height >= 680)
-                                            }
-                                        }
-                                        .frame(width: min(geometry.size.width * 0.33, 340))
-                                    }
-                                }
-                            } else {
-                                writingDesk
-                                if !studio.starterPresets.isEmpty { presetShelf(sidebar: false, jackets: true) }
-                                disclosureControls.disabled(rendering)
-                            }
+                            columns(in: geometry)
                         }
                     }
                     .padding(.top, topPadding)
@@ -186,6 +179,39 @@ struct MobileComposeView: View {
             Button("Save") { studio.savePreset(named: presetName) }
                 .disabled(presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// The writing desk and its companions. One column holds the desk and the style and advanced controls in
+    /// either layout, so their fields, and the keyboard, survive the window crossing between one and two columns.
+    @ViewBuilder private func columns(in geometry: GeometryProxy) -> some View {
+        let two = usesColumns(geometry.size)
+        let sideColumn = two && (listeningTake != nil || !studio.starterPresets.isEmpty)
+        HStack(alignment: .top, spacing: Self.columnGap) {
+            VStack(alignment: .leading, spacing: two ? 28 : (compact ? 22 : 26)) {
+                writingDesk
+                if two {
+                    recentTakes
+                } else if !studio.starterPresets.isEmpty {
+                    presetShelf(sidebar: false, jackets: true)
+                }
+                disclosureControls.disabled(rendering)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if sideColumn {
+                VStack(alignment: .leading, spacing: 28) {
+                    // The take on the turntable heads the side column, beside the desk,
+                    // so it never moves the brief or Generate.
+                    if let take = listeningTake, let player {
+                        MobileComposeListening(take: take, player: player) { studio.message = $0 }
+                    }
+                    if !studio.starterPresets.isEmpty {
+                        // Full jackets when the window is tall enough to show them beside the desk.
+                        presetShelf(sidebar: true, jackets: geometry.size.height >= 680)
+                    }
+                }
+                .frame(width: sideColumnWidth(in: geometry.frame(in: .global)))
+            }
         }
     }
 
@@ -405,10 +431,14 @@ struct MobileComposeView: View {
                     Spacer(minLength: 4)
                     if !isAudio { modePicker.fixedSize() }
                 }
-                VStack(alignment: .leading) {
+                // Too narrow for one row, as on iPhone Duo's outer screen: the label heads the card with the
+                // same breathing room it has beside the menu, and the menu sits under it.
+                VStack(alignment: .leading, spacing: 8) {
                     Text(label).accessibilityHidden(true)
                     if !isAudio { modePicker }
                 }
+                .padding(.top, 12)
+                .padding(.bottom, 9)
             }
             .font(.subheadline.weight(.semibold))
             // The mode menu gives the music card a 44 pt label row. The audio card's label keeps the same height.
@@ -416,9 +446,10 @@ struct MobileComposeView: View {
             .padding(.vertical, 3)
             Divider().overlay(ink.opacity(0.25))
             let font = Font.system(compact ? .title3 : .title, design: .serif).italic()
-            TextField(label, text: $studio.draft.prompt,
-                      prompt: Text(isAudio ? "Bring the drums forward" : "Felt piano and brushed drums").foregroundStyle(ink.opacity(0.6)),
-                      axis: .vertical)
+            let placeholder = isAudio ? "Bring the drums forward" : "Felt piano and brushed drums"
+            // The placeholder is drawn below, because a field's own prompt keeps to one line and ends in an
+            // ellipsis when the serif runs wider than the column.
+            TextField(label, text: $studio.draft.prompt, prompt: Text(verbatim: ""), axis: .vertical)
                 .font(font)
                 .lineLimit(2...8)
                 // The field always holds the whole brief, so its height, its accessibility value and a render
@@ -438,6 +469,15 @@ struct MobileComposeView: View {
                 .accessibilityLabel(label)
                 .accessibilityIdentifier("composeBrief")
                 .frame(maxWidth: .infinity, minHeight: isAudio ? 80 : (compact ? 92 : 165), alignment: .topLeading)
+                .overlay(alignment: .topLeading) {
+                    if typedBrief == nil && studio.draft.prompt.isEmpty {
+                        Text(placeholder)
+                            .font(font)
+                            .foregroundStyle(ink.opacity(0.6))
+                            .accessibilityHidden(true)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .padding(.top, 13)
                 .padding(.bottom, 14)
                 .contentShape(Rectangle())
@@ -949,25 +989,54 @@ struct MobileComposeView: View {
                     .buttonStyle(MobileJacketButtonStyle())
                 }
             } else {
+                let jacket = Self.shelfJacketWidth(row: shelfWidth + shelfInset, minimum: typeSize.isAccessibilitySize ? 176 : 124)
+                // The shelf runs out to the edge of the page, and its jackets are sized so the last one in view
+                // always shows about two fifths of itself: a deliberate peek that says the row scrolls on.
                 ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: Self.shelfSpacing) {
                         ForEach(presets) { preset in
                             Button { choosePreset(preset) } label: {
                                 VStack(alignment: .leading, spacing: 9) {
                                     RecordSleeve(name: preset.name, tags: preset.composition.tags)
                                     presetCaption(preset)
                                 }
-                                .frame(width: typeSize.isAccessibilitySize ? 190 : 132, alignment: .leading)
+                                .frame(width: jacket, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(MobileJacketButtonStyle())
                         }
                     }
+                    .scrollTargetLayout()
                 }
+                .contentMargins(.horizontal, shelfInset, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.hidden)
+                // The peek ends at the page's safe edge, softly, rather than running under a side tab bar.
+                .mask {
+                    LinearGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: 1 - 22 / max(shelfWidth + 2 * shelfInset, 44)),
+                                           .init(color: .black.opacity(0), location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
+                }
+                .padding(.horizontal, -shelfInset)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shelfWidth = $0 }
         .disabled(rendering)
+    }
+
+    private static let shelfSpacing: CGFloat = 14
+    /// The page's side margin, which the preset shelf scrolls into.
+    private var shelfInset: CGFloat { compact ? 20 : 28 }
+
+    /// A jacket width for a shelf whose visible row, from the first jacket to the page edge, is `row` wide:
+    /// as many whole jackets as fit at `minimum` or more, plus 40% of the next, up to half as wide again as `minimum`.
+    static func shelfJacketWidth(row: CGFloat, minimum: CGFloat, spacing: CGFloat = 14, peek: CGFloat = 0.4) -> CGFloat {
+        guard row > 0 else { return minimum }
+        var count = 1
+        while (row - CGFloat(count + 1) * spacing) / (CGFloat(count + 1) + peek) >= minimum { count += 1 }
+        let width = (row - CGFloat(count) * spacing) / (CGFloat(count) + peek)
+        return min(max(width, minimum), (minimum * 1.45).rounded()).rounded(.down)
     }
 
     private func choosePreset(_ preset: MobileNamedPreset) {
