@@ -150,12 +150,23 @@ final class GenerationViewModel {
     var currentJobID: String? = nil
     var lastTrack: GeneratedTrack?
 
+    /// The clips the running render reads, so Library keeps them until it finishes.
+    private(set) var renderingInputs: Set<URL> = []
+
     private let engine: NativeInferenceEngine
     private let log = AppLogger.shared
     private var generationTask: Task<Void, Never>?
+    /// Identifies the latest render, so a cancelled one that is still winding down leaves its successor alone.
+    @ObservationIgnored private var generationJob: UUID?
+    /// Where progress comes from: the engine, or a stand-in in tests and the debug demo.
+    @ObservationIgnored var render: @MainActor (GenerationParameters) -> AsyncThrowingStream<GenerationProgress, Error>
 
     init(engine: NativeInferenceEngine) {
         self.engine = engine
+        render = { engine.generate(request: $0) }
+        #if DEBUG
+        if DemoRender.isEnabled { render = { DemoRender.stream(for: $0) } }
+        #endif
         let settings = engine.settings
         numSteps = settings.defaultNumSteps
         cfgScale = settings.ditVariant.respectsCFG ? settings.defaultCfgScale : 1.0
@@ -243,18 +254,24 @@ final class GenerationViewModel {
 
         log.info("Starting \(mode.rawValue) generation for \(duration) seconds", category: .generation)
 
-        #if DEBUG
-        let stream = DemoRender.isEnabled ? DemoRender.stream(for: request) : engine.generate(request: request)
-        #else
-        let stream = engine.generate(request: request)
-        #endif
+        let stream = render(request)
+        let job = UUID()
+        generationJob = job
+        renderingInputs = Set([request.sourceAudioURL, request.referAudioURL].compactMap(\.self))
 
         let sound = request.mode == .instrumentLayer ? nil : engine.draftSound
         generationTask = Task {
-            defer { generationTask = nil }
+            var didSave = false
+            defer {
+                if generationJob == job {
+                    generationTask = nil
+                    renderingInputs = []
+                }
+            }
             do {
                 let historyService = HistoryService(context: context)
                 for try await event in stream {
+                    guard generationJob == job else { return }
                     switch event {
                     case .preparing(let message):
                         state = .preparing
@@ -282,27 +299,44 @@ final class GenerationViewModel {
                             variance: request.variance,
                             seed: request.seed,
                             generationID: UUID().uuidString,
-                            audioFilePath: FileUtilities.relativeAudioPath(from: audioURL.path)
+                            audioFilePath: Self.storedPath(for: audioURL)
                         )
                         track.soundID = sound?.id
                         track.soundName = sound?.name
                         try historyService.insert(track)
+                        didSave = true
                         await Task.yield()
                         lastTrack = track
                     }
                 }
-                // Cancelling ends the progress stream without an error, so check before reporting a saved track.
-                try Task.checkCancellation()
-                state = .completed
-                log.info("Generation completed successfully", category: .generation)
+                guard generationJob == job else { return }
+                // Cancelling ends the progress stream without an error. A take saved before the
+                // cancel landed is still reported as saved.
+                if Task.isCancelled && !didSave {
+                    state = .idle
+                    log.info("Generation cancelled", category: .generation)
+                } else {
+                    state = .completed
+                    log.info("Generation completed successfully", category: .generation)
+                }
             } catch is CancellationError {
-                state = .idle
+                guard generationJob == job else { return }
+                state = didSave ? .completed : .idle
                 log.info("Generation cancelled", category: .generation)
             } catch {
+                guard generationJob == job else { return }
                 state = .failed(error.localizedDescription)
                 log.error("Generation failed: \(error.localizedDescription)", category: .generation)
             }
         }
+    }
+
+    /// Takes in the generated folder store their name there. Renders written elsewhere, such as a
+    /// layout audit's demo takes, keep their full path.
+    private static func storedPath(for audio: URL) -> String {
+        let folder = audio.deletingLastPathComponent().standardizedFileURL
+        return folder == FileUtilities.generatedAudioDirectory.standardizedFileURL
+            ? FileUtilities.relativeAudioPath(from: audio.path) : audio.standardizedFileURL.path
     }
 
     /// Replace the seed with a freshly-randomized value so the user can keep
