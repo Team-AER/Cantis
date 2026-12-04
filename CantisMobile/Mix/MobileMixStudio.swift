@@ -17,7 +17,8 @@ final class MobileMixStudio {
 
     @ObservationIgnored private let store: MixSessionStore
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private var pendingImports: [URL] = []
+    /// Files waiting to import, each with the lane it was dropped on. New lanes go below that lane, or at the end.
+    @ObservationIgnored private var pendingImports: [(url: URL, after: UUID?)] = []
     private var undoStack: [MixSession] = []
     private var redoStack: [MixSession] = []
     @ObservationIgnored private var adjustmentStart: MixSession?
@@ -45,7 +46,7 @@ final class MobileMixStudio {
             },
             pause: { [weak self] in
                 guard let self, isPlaying else { return false }
-                playback.pause()
+                pause()
                 return true
             },
             toggle: { [weak self] in
@@ -80,27 +81,44 @@ final class MobileMixStudio {
 
     func add(_ url: URL) { importFiles([url]) }
 
-    func importFiles(_ urls: [URL]) {
-        pendingImports.append(contentsOf: urls)
+    func importFiles(_ urls: [URL], after lane: UUID? = nil) {
+        pendingImports += urls.map { ($0, lane) }
         importQueuedAudio()
+    }
+
+    /// Inserts each group of imported lanes below the lane it targets, keeping drop order when several groups
+    /// target the same lane. Groups without a target, or whose lane has gone, are appended.
+    static func placing(_ groups: [(after: UUID?, tracks: [MixTrack])], in tracks: [MixTrack]) -> [MixTrack] {
+        var result = tracks
+        var lastInserted: [UUID: UUID] = [:]
+        for group in groups {
+            guard let last = group.tracks.last else { continue }
+            if let lane = group.after, let index = result.firstIndex(where: { $0.id == (lastInserted[lane] ?? lane) }) {
+                result.insert(contentsOf: group.tracks, at: index + 1)
+                lastInserted[lane] = last.id
+            } else {
+                result += group.tracks
+            }
+        }
+        return result
     }
 
     private func importQueuedAudio() {
         guard !busy, !pendingImports.isEmpty else { return }
         let store = self.store
         let id = session.id
-        let urls = pendingImports
+        let requests = pendingImports
         pendingImports.removeAll()
         run("Importing audio…") {
-            let (tracks, failures) = try await Self.background {
-                var imported: [MixTrack] = []
+            let (groups, failures) = try await Self.background {
+                var imported: [(after: UUID?, tracks: [MixTrack])] = []
                 var failures: [String] = []
                 do {
-                    for url in urls {
+                    for (url, after) in requests {
                         do {
                             try Task.checkCancellation()
                             let title = Self.title(url.deletingPathExtension().lastPathComponent)
-                            imported += try store.importAudio(url, into: id, name: title)
+                            imported.append((after, try store.importAudio(url, into: id, name: title)))
                         } catch is CancellationError {
                             throw CancellationError()
                         } catch {
@@ -109,17 +127,18 @@ final class MobileMixStudio {
                     }
                     return (imported, failures)
                 } catch {
-                    store.discardImportedAudio(imported, in: id)
+                    store.discardImportedAudio(imported.flatMap(\.tracks), in: id)
                     throw error
                 }
             }
+            let tracks = groups.flatMap(\.tracks)
             var adopted = false
             defer { if !adopted { store.discardImportedAudio(tracks, in: id) } }
             try Task.checkCancellation()
             if let first = tracks.first {
                 var mix = self.session
                 if mix.tracks.isEmpty, mix.title == MixSession().title { mix.title = first.name }
-                mix.tracks += tracks
+                mix.tracks = Self.placing(groups, in: mix.tracks)
                 try self.commit(mix)
                 self.selectedID = first.id
                 adopted = true
@@ -387,6 +406,11 @@ final class MobileMixStudio {
             try audio.setActive(true)
             playback.play(session, from: position, through: end, inMono: inMono, comparison: comparison)
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Keeps the playhead and the system's paused Now Playing entry, for example through a call.
+    func pause() {
+        playback.pause()
     }
 
     func stop() {

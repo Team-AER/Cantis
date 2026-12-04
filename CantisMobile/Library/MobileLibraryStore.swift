@@ -184,6 +184,16 @@ actor MobileLibraryStore {
         try? files.removeItem(at: discarded)
     }
 
+    /// Removes a take's folder (audio, brief and report) and its favorite mark. One rename takes it out of
+    /// history at once, since history lists only folders named by a take's identifier.
+    func deleteTake(_ id: UUID, in folder: URL) throws {
+        let discarded = folder.deletingLastPathComponent()
+            .appending(path: ".deleting-" + id.uuidString, directoryHint: .isDirectory)
+        try files.moveItem(at: folder, to: discarded)
+        try? files.removeItem(at: discarded)
+        try setFavorite(id, isFavorite: false)
+    }
+
     nonisolated func recordingURL(_ recording: MobilePersonalRecording) -> URL {
         recordingDirectory(recording.id).appending(path: "Audio", directoryHint: .isDirectory)
             .appending(component: recording.originalName, directoryHint: .notDirectory)

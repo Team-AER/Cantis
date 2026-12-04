@@ -104,7 +104,7 @@ struct MobileModelsView: View {
                 }
                 MobileSetupStep(number: 2, total: 3, title: "Copy it into Cantis", detail: copyStep)
                 MobileSetupStep(number: 3, total: 3, title: "Let Cantis check it",
-                                detail: "Tap Check installed files. If the folder is somewhere else in Files, choose it with Import SFT folder and Cantis copies and verifies it.")
+                                detail: "Tap Check installed files. If the folder is somewhere else in Files, tap Add the Detailed model and choose the folder. Cantis copies it and checks it.")
             }
             packAction(.sft)
             Divider().overlay(StudioPalette.rule)
@@ -116,7 +116,7 @@ struct MobileModelsView: View {
 
     private var copyStep: String {
         guard let location = MobileSetupFacts.filesLocation else {
-            return "Put the folder in Cantis’s Documents folder, or choose it with Import SFT folder."
+            return "Put the folder in Cantis’s Documents folder, or tap Add the Detailed model and choose the folder."
         }
         return "Connect this \(device) to the Mac and drag the folder onto Cantis in the \(device)’s Files list in Finder. Or put it in the Files app under \(location)."
     }
@@ -233,7 +233,7 @@ struct MobileModelsView: View {
             storage(for: .turbo)
             if !readyPacks.contains(.turbo) {
                 Text(sftReady
-                     ? "Prepare a folder named Turbo the same way and copy it next to SFT, or import it here."
+                     ? "Prepare a folder named Turbo the same way and copy it next to SFT, or tap Add the Fast model and choose the folder."
                      : "Install the Detailed model first.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -269,8 +269,10 @@ struct MobileModelsView: View {
                 feedback = nil
                 choosingFolder = true
             } label: {
-                Label("Import \(pack.rawValue) folder", systemImage: "folder")
+                Label("Add the \(pack.plainName)", systemImage: "folder")
             }
+            .accessibilityHint("Choose the \(pack.rawValue) folder in Files. Cantis copies it and checks it.")
+            .accessibilityIdentifier("models-import-\(pack.rawValue)")
             .buttonStyle(MobileStudioButtonStyle(pack == .sft ? .primary : .secondary))
             .disabled(installer.isInstalling || studio.active != nil || (pack == .turbo && !sftReady))
         }
