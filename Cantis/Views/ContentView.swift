@@ -99,8 +99,9 @@ struct ContentView: View {
         .task {
             guard !didBootstrap else { return }
             didBootstrap = true
-            // Debug UI inspection never downloads weights or loads the engine.
-            guard !CantisApp.isLayoutAudit else { return }
+            // Debug UI inspection never downloads weights or loads the engine, and never reconciles
+            // the real Generated folder against its temporary track library.
+            guard !CantisApp.usesTemporaryStorage else { return }
 
             let presetService = PresetService(context: modelContext)
             try? presetService.bootstrapFromBundleIfNeeded()
@@ -126,7 +127,7 @@ struct ContentView: View {
     }
 
     private func presentLowMemoryWarningIfNeeded() {
-        guard !CantisApp.isLayoutAudit, AppConstants.isUnderspecMachine,
+        guard !CantisApp.usesTemporaryStorage, AppConstants.isUnderspecMachine,
               !UserDefaults.standard.bool(forKey: Self.lowRAMWarningDismissedKey) else { return }
         showLowRAMWarning = true
     }

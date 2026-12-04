@@ -22,7 +22,8 @@ struct HistoryItemView: View {
                     Text(track.prompt).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if let sound = track.soundName {
-                    Label(sound, systemImage: "opticaldisc").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Label([sound, track.soundVersionName].compactMap(\.self).joined(separator: " · "), systemImage: "opticaldisc")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)

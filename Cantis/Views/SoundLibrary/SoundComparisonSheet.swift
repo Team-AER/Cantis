@@ -1,34 +1,47 @@
 import AVFAudio
 import SwiftUI
 
+/// One side of a comparison: the model on its own, or a version of the sound.
+enum ComparisonChoice: Hashable {
+    case original
+    case version(UUID)
+}
+
 struct SoundComparisonSheet: View {
     let project: SoundProject
-    let adapterURL: URL
-    let onUse: (String) -> Bool
+    let versionURL: (UUID) -> URL
+    let onUse: (SoundVersion, String) -> Bool
+    let willAudition: () -> Void
     @Environment(SettingsViewModel.self) private var settings
     @Environment(NativeInferenceEngine.self) private var engine
-    let willAudition: () -> Void
     @Environment(PlayerViewModel.self) private var musicPlayer
     @Environment(SoundTrainingService.self) private var trainer
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var caption: String
     @State private var seedText = "42"
+    @State private var first: ComparisonChoice
+    @State private var second: ComparisonChoice
+    /// The pair that was rendered, which the musician may have changed since.
+    @State private var rendered: (first: ComparisonChoice, second: ComparisonChoice)?
     @State private var rendering: Task<Void, Never>?
     @State private var cancelling = false
-    @State private var renderingTake = SoundTrainingService.ListeningTake.original
+    @State private var renderingIndex = 0
     @State private var stageDescription = ""
     @State private var transport = SoundComparisonPlayer()
     @State private var outputFolder: URL?
     @State private var levelsMatched = false
     @State private var error: String?
 
-    init(project: SoundProject, adapterURL: URL, draftPrompt: String, willAudition: @escaping () -> Void, onUse: @escaping (String) -> Bool) {
+    init(project: SoundProject, version: SoundVersion?, draftPrompt: String, versionURL: @escaping (UUID) -> URL,
+         willAudition: @escaping () -> Void, onUse: @escaping (SoundVersion, String) -> Bool) {
         self.project = project
-        self.adapterURL = adapterURL
+        self.versionURL = versionURL
         self.willAudition = willAudition
         self.onUse = onUse
         _caption = State(initialValue: Self.suggestedPrompt(for: project, draft: draftPrompt))
+        _first = State(initialValue: .original)
+        _second = State(initialValue: (version ?? project.activeVersion).map { .version($0.id) } ?? .original)
     }
 
     static func suggestedPrompt(for project: SoundProject, draft: String) -> String {
@@ -48,6 +61,24 @@ struct SoundComparisonSheet: View {
         return Int(value)
     }
 
+    private func title(_ choice: ComparisonChoice) -> String {
+        switch choice {
+        case .original: settings.advancedStudio ? "Turbo" : "Original"
+        case .version(let id): project.version(id)?.name ?? "Missing version"
+        }
+    }
+
+    private func version(_ choice: ComparisonChoice?) -> SoundVersion? {
+        guard case .version(let id) = choice else { return nil }
+        return project.version(id)
+    }
+
+    private func take(_ choice: ComparisonChoice) -> SoundTrainingService.ListeningTake {
+        guard let version = version(choice) else { return .original }
+        return .init(title: version.name, sound: .init(id: project.id, name: project.name, url: versionURL(version.id),
+                                                       versionID: version.id, versionName: version.name))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
@@ -57,13 +88,13 @@ struct SoundComparisonSheet: View {
                     Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
-            if transport.ready {
+            if transport.ready, let rendered {
                 Text(caption).font(.body).textSelection(.enabled)
-                Text(levelsMatched ? "Playback levels are matched. Switch sounds to compare the same moment." : "One preview is too quiet to match. Switch sounds to compare the same moment.")
+                Text(levelsMatched ? "Playback levels are matched. Switch takes to compare the same moment." : "One preview is too quiet to match. Switch takes to compare the same moment.")
                     .font(.callout).foregroundStyle(.secondary)
                 Picker("Take", selection: Binding(get: { transport.tuned }, set: { transport.select(tuned: $0) })) {
-                    Text(settings.advancedStudio ? "A · Turbo" : "A · Original").tag(false)
-                    Text("B · \(project.name)").tag(true)
+                    Text("A · \(title(rendered.first))").tag(false)
+                    Text("B · \(title(rendered.second))").tag(true)
                 }.pickerStyle(.segmented)
                 HStack(spacing: 12) {
                     Button(transport.playing ? "Pause" : "Play", systemImage: transport.playing ? "pause.fill" : "play.fill") {
@@ -81,16 +112,28 @@ struct SoundComparisonSheet: View {
                 }
                 Divider()
                 HStack {
-                    Button(settings.advancedStudio ? "Change prompt or seed" : "Change description") { clearOutputs() }.buttonStyle(.link)
+                    Button(settings.advancedStudio ? "Change takes, prompt or seed" : "Change takes or description") { clearOutputs() }.buttonStyle(.link)
                     Spacer()
-                    Button(usesTurbo ? "Use in draft" : "Use Turbo in draft", systemImage: "waveform") {
-                        if !onUse(caption) { error = "The music model is busy. Try again when it finishes." }
+                    if let chosen = version(transport.tuned ? rendered.second : rendered.first) ?? version(rendered.second) ?? version(rendered.first) {
+                        Button(usesTurbo ? "Use \(chosen.name) in draft" : "Use Turbo with \(chosen.name)", systemImage: "waveform") {
+                            if !onUse(chosen, caption) { error = "The music model is busy. Try again when it finishes." }
+                        }
+                        .buttonStyle(.studioPrimary).disabled(!engine.canBeginModelOperation)
                     }
-                    .buttonStyle(.borderedProminent).disabled(!engine.canBeginModelOperation)
                 }
             } else {
-                Text("Hear two 10-second versions of one idea, first with the original sound and then with “\(project.name)”.")
+                Text("Hear one 10-second idea twice with the same seed, once with each take.")
                     .font(.callout).foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 14) {
+                    takeChooser("A", selection: $first)
+                    Text("and").font(.callout).foregroundStyle(.secondary)
+                    takeChooser("B", selection: $second)
+                    Spacer(minLength: 0)
+                }
+                .disabled(rendering != nil)
+                if first == second {
+                    Text("Choose two different takes.").font(.caption).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 7) {
                     Text("Describe the preview").font(.subheadline.weight(.medium))
                     TextField("Comparison prompt", text: $caption, axis: .vertical)
@@ -107,7 +150,7 @@ struct SoundComparisonSheet: View {
                     HStack {
                         ProgressView().controlSize(.small)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(renderingTake == .original ? "Preview 1 of 2 · Original" : "Preview 2 of 2 · " + project.name)
+                            Text("Preview \(renderingIndex + 1) of 2 · \(title(renderingIndex == 0 ? first : second))")
                                 .font(.callout.weight(.medium))
                             Text(cancelling ? "Stopping the comparison…" : stageDescription)
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -119,13 +162,14 @@ struct SoundComparisonSheet: View {
                     }
                 } else {
                     Button("Render both takes", systemImage: "waveform") { render() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(seed == nil || caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !engine.canBeginModelOperation)
+                        .buttonStyle(.studioPrimary)
+                        .disabled(seed == nil || first == second || caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  || !engine.canBeginModelOperation)
                 }
             }
-            if let error { Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+            if let error { Text(error).font(.callout).foregroundStyle(StudioPalette.pink).textSelection(.enabled) }
         }
-        .padding(24).frame(width: 490)
+        .padding(24).frame(width: 520)
         .interactiveDismissDisabled(rendering != nil)
         .onChange(of: musicPlayer.volume) { _, volume in transport.volume = volume }
         .onDisappear {
@@ -134,18 +178,41 @@ struct SoundComparisonSheet: View {
         }
     }
 
+    /// A take's sleeve beside a menu of the original and every version.
+    private func takeChooser(_ letter: String, selection: Binding<ComparisonChoice>) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                if let version = version(selection.wrappedValue) {
+                    SoundVersionSleeve(soundName: project.name, number: version.number)
+                } else {
+                    PressedVinyl().aspectRatio(1, contentMode: .fit).padding(.trailing, 8)
+                }
+            }
+            .frame(width: 34 * SoundVersionSleeve.aspect, height: 34, alignment: .leading)
+            Picker("Take \(letter)", selection: selection) {
+                Text(title(.original)).tag(ComparisonChoice.original)
+                if !project.versions.isEmpty { Divider() }
+                ForEach(project.versions) { version in
+                    Text(version.name).tag(ComparisonChoice.version(version.id))
+                }
+            }
+            .pickerStyle(.menu).labelsHidden().fixedSize()
+            .accessibilityLabel("Take \(letter)")
+        }
+    }
+
     private func render() {
-        guard let seed, rendering == nil else { return }
+        guard let seed, rendering == nil, first != second else { return }
         error = nil
         cancelling = false
-        renderingTake = .original
+        renderingIndex = 0
         stageDescription = "Preparing audio…"
+        let pair = (first: first, second: second)
         rendering = Task {
             defer { rendering = nil }
             do {
-                let pair = try await trainer.compare(projectID: project.id, name: project.name, adapterURL: adapterURL,
-                                                     caption: caption, seed: seed) { take, stage in
-                    renderingTake = take
+                let files = try await trainer.compare(take(pair.first), take(pair.second), caption: caption, seed: seed) { index, stage in
+                    renderingIndex = index
                     switch stage {
                     case .preparing: stageDescription = "Preparing the preview…"
                     case .step(let current, let total): stageDescription = "Composing · pass \(current) of \(total)"
@@ -154,9 +221,9 @@ struct SoundComparisonSheet: View {
                     case .completed: stageDescription = "Preview ready."
                     }
                 }
-                let folder = pair.base.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+                let folder = files.first.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
                 let temporary = FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath()
-                guard pair.tuned.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath() == folder,
+                guard files.second.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath() == folder,
                       folder.deletingLastPathComponent().path == temporary.path,
                       folder.lastPathComponent.hasPrefix("Cantis-Comparison-"),
                       UUID(uuidString: String(folder.lastPathComponent.dropFirst("Cantis-Comparison-".count))) != nil
@@ -164,11 +231,12 @@ struct SoundComparisonSheet: View {
                 outputFolder = folder
                 try Task.checkCancellation()
                 stageDescription = "Matching playback levels…"
-                let listening = try await ComparisonPlaybackLevels.prepare(original: pair.base, personal: pair.tuned, in: folder)
+                let listening = try await ComparisonPlaybackLevels.prepare(original: files.first, personal: files.second, in: folder)
                 try Task.checkCancellation()
                 try transport.load(base: listening.original, tuned: listening.personal)
                 transport.volume = musicPlayer.volume
                 levelsMatched = listening.matched
+                rendered = pair
             } catch {
                 clearOutputs()
                 if !Task.isCancelled { self.error = error.localizedDescription }
@@ -180,6 +248,7 @@ struct SoundComparisonSheet: View {
         transport.unload()
         if let outputFolder { try? FileManager.default.removeItem(at: outputFolder) }
         outputFolder = nil
+        rendered = nil
     }
 }
 

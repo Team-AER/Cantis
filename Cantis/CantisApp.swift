@@ -61,11 +61,13 @@ struct CantisApp: App {
 
     init() {
         ErrorMonitoring.start()
-        let settings = SettingsViewModel()
-        let engine = NativeInferenceEngine(settings: settings)
-        let mixRoot = Self.isLayoutAudit
-            ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Mix-Audit-\(UUID())")
-            : nil
+        let settings = Self.isSoundDemo ? SettingsViewModel(defaults: Self.demoDefaults) : SettingsViewModel()
+        // A debug session that must leave the real library alone gets temporary stores. Add any new
+        // store created here to the same `usesTemporaryStorage` choice.
+        let engine = Self.usesTemporaryStorage
+            ? NativeInferenceEngine(settings: settings, modelDirectory: Self.temporaryFolder("Models"))
+            : NativeInferenceEngine(settings: settings)
+        let mixRoot = Self.usesTemporaryStorage ? Self.temporaryFolder("Mix") : nil
         let editor = MusicEditorViewModel(store: MixSessionStore(root: mixRoot))
         let player = PlayerViewModel()
         let sidebar = SidebarViewModel()
@@ -78,11 +80,14 @@ struct CantisApp: App {
         _playerViewModel = State(initialValue: player)
         _sidebarViewModel = State(initialValue: sidebar)
         _soundTraining = State(initialValue: SoundTrainingService(engine: engine))
-        soundLibrary = Self.isLayoutAudit
-            ? SoundLibraryStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Audit-\(UUID())"))
-            : SoundLibraryStore()
-        _recordings = State(initialValue: RecordingLibraryViewModel(store: Self.isLayoutAudit
-            ? RecordingLibraryStore(root: FileManager.default.temporaryDirectory.appending(path: "Cantis-Recordings-Audit-\(UUID())"))
+        if let demo = Self.demoSoundsRoot {
+            soundLibrary = SoundLibraryStore(root: demo)
+            sidebar.selectedSection = .soundLibrary
+        } else {
+            soundLibrary = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.temporaryFolder("Sounds")) : SoundLibraryStore()
+        }
+        _recordings = State(initialValue: RecordingLibraryViewModel(store: Self.usesTemporaryStorage
+            ? RecordingLibraryStore(root: Self.temporaryFolder("Recordings"))
             : RecordingLibraryStore()))
         _engine = State(initialValue: engine)
         let draft = GenerationViewModel(engine: engine)
@@ -94,7 +99,7 @@ struct CantisApp: App {
                 for: GeneratedTrack.self,
                 Preset.self,
                 Tag.self,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.isLayoutAudit)
+                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.usesTemporaryStorage)
             )
             editor.trackTitle = { HistoryService(context: container.mainContext).track(forAudioAt: $0)?.title }
             modelContainer = container
@@ -119,6 +124,47 @@ struct CantisApp: App {
         #endif
     }
 
+    /// Debug sessions that keep every store, the track library and launch-time maintenance away from
+    /// the musician's real files: the layout audit and the sound demo.
+    static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo }
+
+    /// A fresh folder for one debug session's store.
+    private static func temporaryFolder(_ name: String) -> URL {
+        // The demo's folders share its prefix, so quitting or the next demo launch removes them.
+        FileManager.default.temporaryDirectory.appending(path: "Cantis-\(isSoundDemo ? "Demo-Sounds" : "Audit")-\(name)-\(UUID())",
+                                                         directoryHint: .isDirectory)
+    }
+
+    /// `--ui-demo-sounds` (Debug only) seeds a temporary sound library. See `DemoSounds`.
+    static var isSoundDemo: Bool {
+        #if DEBUG
+        DemoSounds.isEnabled
+        #else
+        false
+        #endif
+    }
+
+    /// Settings and `@AppStorage` for a debug session, apart from the real ones.
+    private static let demoDefaults: UserDefaults = {
+        #if DEBUG
+        DemoSounds.defaults
+        #else
+        .standard
+        #endif
+    }()
+
+    /// The seeded demo library, or nil outside the demo.
+    private static var demoSoundsRoot: URL? {
+        #if DEBUG
+        guard DemoSounds.isEnabled else { return nil }
+        do { try DemoSounds.seed() }
+        catch { AppLogger.shared.error("Couldn’t seed the demo sound library: \(error)", category: .app) }
+        return DemoSounds.root
+        #else
+        nil
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup(id: Self.studioWindowID) {
             if let modelContainer {
@@ -133,6 +179,8 @@ struct CantisApp: App {
                     .environment(settingsViewModel)
                     .environment(engine)
                     .environment(soundTraining)
+                    .environment(\.soundLibrary, soundLibrary)
+                    .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                     .modelContainer(modelContainer)
                     .onAppear {
                         appDelegate.onTerminate = {
@@ -140,6 +188,9 @@ struct CantisApp: App {
                             editor.stopPlayback()
                             playerViewModel.playerService.shutdown()
                             engine.shutdown()
+                            #if DEBUG
+                            if Self.isSoundDemo { DemoSounds.cleanUp() }
+                            #endif
                         }
                     }
             } else {

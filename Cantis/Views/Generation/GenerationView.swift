@@ -28,21 +28,7 @@ struct GenerationView: View {
             ComposeIntroduction()
             Divider()
             if let sound = engine.draftSound {
-                HStack(spacing: 12) {
-                    RecordSleeve(name: sound.name, tags: []).frame(width: 42, height: 42)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Personal sound").font(.caption).foregroundStyle(.secondary)
-                        Text(sound.name).font(.headline).lineLimit(2)
-                    }
-                    Spacer()
-                    Button("Remove from draft") { try? engine.selectSound(nil) }
-                        .buttonStyle(.borderless).font(.callout)
-                        .disabled(!engine.canBeginModelOperation)
-                }
-                .padding(12)
-                .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
-                .accessibilityElement(children: .contain)
+                DraftSoundCard(sound: sound)
             }
             CompositionBrief(action: action, showSetup: showSetup)
             generationFeedback

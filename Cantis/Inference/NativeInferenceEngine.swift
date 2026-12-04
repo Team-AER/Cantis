@@ -68,10 +68,13 @@ final class NativeInferenceEngine {
     }
     private var activeRenderCount = 0
     private var activeLoadCount = 0
-    struct DraftSound: Sendable {
+    /// A personal sound pinned to one version's file, so a later training run never changes what a draft uses.
+    struct DraftSound: Sendable, Hashable {
         let id: UUID
         let name: String
         let url: URL
+        var versionID: UUID? = nil
+        var versionName: String? = nil
     }
     private(set) var draftSound: DraftSound?
 
@@ -90,14 +93,15 @@ final class NativeInferenceEngine {
 
     /// Reserve the model until the private files are gone, then release the renderer
     /// only if it was bound to the deleted adapter. A failed deletion keeps the draft.
-    func retireSound(_ id: UUID, after removal: () async throws -> Void) async throws {
+    /// With a version, only that version's files go and only a draft using it is released.
+    func retireSound(_ id: UUID, version: UUID? = nil, after removal: () async throws -> Void) async throws {
         guard canBeginModelOperation else {
             throw NativeEngineError.generationFailed("Finish the current model operation before deleting a sound.")
         }
         modelWork = .soundDeletion
         defer { modelWork = nil }
         try await removal()
-        if draftSound?.id == id {
+        if draftSound?.id == id, version == nil || draftSound?.versionID == version {
             draftSound = nil
             unloadModels()
         }

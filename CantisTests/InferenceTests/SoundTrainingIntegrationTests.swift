@@ -16,21 +16,25 @@ final class SoundTrainingIntegrationTests: XCTestCase {
             try? FileManager.default.removeItem(at: destination)
         }
         let clip = SoundTrainingClip(url: audio, caption: "A sustained clean tone")
-        let result = try await SoundTrainingRun.run(clips: [clip], base: base, output: destination, steps: 1) { _, _ in }
+        let outcome = try await SoundTrainingRun.run(clips: [clip], base: base, output: destination, steps: 1) { _, _ in }
+        let result = outcome.url
+        XCTAssertEqual(result, destination.appendingPathComponent("Versions/\(outcome.jobID.uuidString).safetensors"))
+        XCTAssertEqual(outcome.losses.count, 1)
         let size = try result.resourceValues(forKeys: [.fileSizeKey]).fileSize
         XCTAssertGreaterThan(size ?? 0, 1_000)
         if #available(macOS 27, *), MusicRenderer.packageRoot(for: base, variant: .turbo, builtin: false) != nil {
             let engine = NativeInferenceEngine(turboPreviewDirectory: base)
             let service = SoundTrainingService(engine: engine)
-            var completedTakes: [SoundTrainingService.ListeningTake] = []
-            let takes = try await service.compare(projectID: UUID(), name: "Test sound", adapterURL: result,
-                                                  caption: clip.caption, seed: 42) { take, stage in
+            var completedTakes: [Int] = []
+            let personal = SoundTrainingService.ListeningTake(
+                title: "Version 1", sound: .init(id: UUID(), name: "Test sound", url: result, versionID: outcome.jobID, versionName: "Version 1"))
+            let takes = try await service.compare(.original, personal, caption: clip.caption, seed: 42) { take, stage in
                 if case .completed = stage { completedTakes.append(take) }
             }
-            XCTAssertEqual(completedTakes, [.original, .personal])
-            defer { try? FileManager.default.removeItem(at: takes.base.deletingLastPathComponent()) }
-            let original = try Data(contentsOf: takes.base)
-            let personalized = try Data(contentsOf: takes.tuned)
+            XCTAssertEqual(completedTakes, [0, 1])
+            defer { try? FileManager.default.removeItem(at: takes.first.deletingLastPathComponent()) }
+            let original = try Data(contentsOf: takes.first)
+            let personalized = try Data(contentsOf: takes.second)
             XCTAssertEqual(original.count, 10 * 48_000 * 2 * 2 + 44)
             XCTAssertEqual(original.count, personalized.count)
             XCTAssertNotEqual(original, personalized)
@@ -87,7 +91,12 @@ final class SoundTrainingIntegrationTests: XCTestCase {
         let obsolete = cache.appendingPathComponent(String(repeating: "a", count: 64) + ".safetensors")
         try Data().write(to: obsolete)
         let saved = try await SoundTrainingRun.run(clips: [clip], base: base, output: output, steps: 2, resume: true) { _, _ in }
-        XCTAssertEqual(try SafetensorsReader(url: saved).metadata["steps"], "2")
+        XCTAssertEqual(try SafetensorsReader(url: saved.url).metadata["steps"], "2")
+        // The resumed version keeps the loss of the update made before the pause.
+        XCTAssertEqual(saved.losses.count, 2)
+        XCTAssertNotNil(try SafetensorsReader(url: saved.url).metadata[SoundVersionArchive.Key.finalLoss])
+        // A new run publishes a new version and leaves the earlier file alone.
+        XCTAssertEqual(try Data(contentsOf: adapter), previous)
         XCTAssertFalse(FileManager.default.fileExists(atPath: obsolete.path))
         XCTAssertNil(SoundTrainingRun.resumeInfo(in: output))
         // Simulate process exit after the adapter rename and before removal of the old marker.
