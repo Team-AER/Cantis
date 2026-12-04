@@ -29,18 +29,18 @@ struct ParameterControlsView: View {
                 helped("Higher values give more varied takes") {
                     SliderControl(label: "Variation", value: $draft.variance, range: 0...1, unit: "")
                 }
-                helped("More steps add detail and take longer") {
+                helped("More steps take longer and add detail.") {
                     SliderControl(label: "Steps", value: Binding(
                         get: { Double(draft.numSteps) },
                         set: { draft.numSteps = Int($0.rounded()) }
                     ), range: 1...Double(variant.maxNumSteps), unit: "", step: 1)
                 }
                 if variant.respectsCFG {
-                    helped("How closely to follow the brief") {
+                    helped("How closely to follow the brief.") {
                         SliderControl(label: "Guidance", value: $draft.cfgScale, range: 1...20, unit: "")
                     }
                 }
-                helped("Higher values spend more steps on the overall shape") {
+                helped("Higher values spend more steps on overall structure.") {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Schedule shift").font(.callout)
                         Picker("Schedule shift", selection: $draft.scheduleShift) {
@@ -70,7 +70,7 @@ struct ParameterControlsView: View {
                         .accessibilityLabel("Choose a random seed")
                         .help("Choose a random seed")
                     }
-                    helper("Reuse a number to repeat a take")
+                    helper("Same seed and brief give the same take. Leave empty for a new one each time.")
                 }
             }
         }
