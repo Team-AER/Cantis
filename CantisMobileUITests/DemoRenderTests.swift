@@ -128,7 +128,8 @@ final class DemoRenderTests: XCTestCase {
 
         // ⌘↩ generates from Compose.
         let title = writeBrief(in: app)
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: .command)
+        // XCUIKeyboardKey.return ("\r") with ⌘ never reaches the app from XCUITest, on iPhone or iPad; "\n" types Return.
+        app.typeKey("\n", modifierFlags: .command)
         XCTAssertTrue(app.buttons["Cancel render"].waitForExistence(timeout: 5), "⌘↩ should start Generate.")
         let pill = app.buttons["render-result"]
         XCTAssertTrue(pill.waitForExistence(timeout: 30))
