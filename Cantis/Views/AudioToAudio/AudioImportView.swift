@@ -2,9 +2,11 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Required clip inputs for the current studio draft.
+/// Required clip inputs for the current studio draft. Every clip chosen here is kept in
+/// Library's recordings, and recordings already there can be chosen directly.
 struct AudioImportView: View {
     @Environment(GenerationViewModel.self) private var viewModel
+    @Environment(RecordingLibraryViewModel.self) private var recordings
     @State private var importingSource = false
     @State private var importingRefer = false
     @State private var showReference = false
@@ -25,7 +27,7 @@ struct AudioImportView: View {
             if viewModel.mode.requiresSourceAudio {
                 audioSlot(
                     title: "Source audio",
-                    url: Bindable(viewModel).sourceAudioURL,
+                    url: kept(Bindable(viewModel).sourceAudioURL),
                     importing: $importingSource,
                     helper: "Your new track will follow the length of this clip."
                 )
@@ -41,7 +43,7 @@ struct AudioImportView: View {
     }
 
     private var referenceSlot: some View {
-        audioSlot(title: "Reference clip", url: Bindable(viewModel).referAudioURL, importing: $importingRefer,
+        audioSlot(title: "Reference clip", url: kept(Bindable(viewModel).referAudioURL), importing: $importingRefer,
                   helper: "Choose a recording with the tone or texture you want.")
     }
 
@@ -64,6 +66,7 @@ struct AudioImportView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
+                libraryMenu(title: title, url: url)
             }
             if let resolved = url.wrappedValue {
                 Label(resolved.lastPathComponent, systemImage: "waveform")
@@ -86,6 +89,42 @@ struct AudioImportView: View {
         ) { result in
             if case let .success(urls) = result, let first = urls.first {
                 url.wrappedValue = first
+            }
+        }
+    }
+
+    /// Recordings the musician brought in earlier, newest first.
+    private func libraryMenu(title: String, url: Binding<URL?>) -> some View {
+        Menu("From Library…") {
+            let choices = recordings.available
+            if choices.isEmpty {
+                Text("No recordings yet")
+            }
+            ForEach(choices) { recording in
+                let duration = Duration.seconds(recording.duration).formatted(.time(pattern: .minuteSecond))
+                let date = recording.createdAt.formatted(date: .abbreviated, time: recordings.showsTime.contains(recording.id) ? .shortened : .omitted)
+                Button("\(recording.title) · \(date) · \(duration)") { url.wrappedValue = recordings.url(for: recording) }
+            }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel("Choose \(title.lowercased()) from Library")
+        .help("Choose one of your recordings")
+        .task { await recordings.reload() }
+    }
+
+    /// Saves a newly chosen clip to the recordings, then points the draft at the library's copy
+    /// unless the musician has changed the clip in the meantime.
+    private func kept(_ url: Binding<URL?>) -> Binding<URL?> {
+        Binding {
+            url.wrappedValue
+        } set: { chosen in
+            url.wrappedValue = chosen
+            guard let chosen, !recordings.store.holds(chosen) else { return }
+            Task {
+                if let copy = await recordings.keep(chosen), url.wrappedValue == chosen { url.wrappedValue = copy }
             }
         }
     }
