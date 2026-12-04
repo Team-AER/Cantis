@@ -111,7 +111,7 @@ struct SoundTrainingPanel: View {
 
     @ViewBuilder private func pressedStatus(_ version: SoundVersion) -> some View {
         Label("\(version.name) pressed", systemImage: "checkmark.circle").font(.headline)
-        Text("It’s on the shelf below and is now the active version.")
+        Text("It joins the shelf below as the active version. Drafts keep the version they use.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
