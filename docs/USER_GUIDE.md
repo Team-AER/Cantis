@@ -22,7 +22,7 @@ On first launch, the welcome tour opens on a two-minute piano sonata. It stays s
 
 When you want to generate music, choose **Download** on either tour page. The download continues while you edit or after you close the tour. SFT is the starting model. A first installation needs about 6.32 GB of weights, including the shared audio and text files. If another built-in model is already installed, SFT adds about 4.79 GB. If prompted, choose **Install Core AI pack…** and select the matching pack folder. Allow space for the pack, temporary downloads and your tracks. Once setup finishes you can generate offline.
 
-The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and **Mix** (⌘4). Hover a tab for its name and shortcut; in a narrow window the tabs show icons only. Player (⌥⌘P) and Settings (⌘,) sit at the trailing end of the toolbar. Settings opens in its own window. **Compose** holds the brief, the starting-point menu and any source clip. Until a music model is installed its main action reads **Download model** with the download size; afterward it reads **Generate**, which changes to **Cancel** during generation.
+The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and **Mix** (⌘4). Hover a tab for its name and shortcut; in a narrow window the tabs show icons only, and the player docks as a strip below the page instead of beside it. Player (⌥⌘P) and Settings (⌘,) sit at the trailing end of the toolbar. Settings opens in its own window. **Compose** holds the brief, the starting-point menu and any source clip. Until a music model is installed its main action reads **Download model** with the download size; afterward it reads **Generate**, which changes to **Cancel** during generation.
 
 ## Create a track
 

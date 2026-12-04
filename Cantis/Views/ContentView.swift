@@ -22,6 +22,9 @@ struct ContentView: View {
     @State private var showModelSetup = false
     private let minPanelWidth: CGFloat = 280
     private let playerDividerWidth: CGFloat = 12
+    /// Below this width the player docks as a strip under the page instead of beside it.
+    private let playerStripBreakpoint: CGFloat = 900
+    private let playerStripHeight: CGFloat = 232
 
     private static let lowRAMWarningDismissedKey = "warning.lowRAMDismissed"
 
@@ -126,11 +129,11 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var playerPanel: some View {
+    private func playerPanel(docked: Bool) -> some View {
         if let selectedTrack = historyViewModel.selectedTrack {
-            PlayerView(track: selectedTrack) { addToMix($0) }
+            PlayerView(track: selectedTrack, docked: docked) { addToMix($0) }
         } else {
-            ArrangementStageView()
+            ArrangementStageView(docked: docked)
         }
     }
 
@@ -225,7 +228,9 @@ struct ContentView: View {
 
     private var workspace: some View {
         GeometryReader { proxy in
-            HStack(spacing: 0) {
+            let docked = proxy.size.width < playerStripBreakpoint
+            let layout = docked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            layout {
                 Group {
                     switch sidebarViewModel.selectedSection ?? .generate {
                     case .generate, .audioToAudio:
@@ -241,13 +246,23 @@ struct ContentView: View {
                         SoundLibraryView(store: soundLibrary)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {
-                    resizeDivider(totalWidth: proxy.size.width)
-                    playerPanel
-                        .frame(width: resolvedPlayerWidth(totalWidth: proxy.size.width))
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    if docked {
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(height: 1)
+                            .accessibilityHidden(true)
+                        playerPanel(docked: true)
+                            .frame(height: playerStripHeight)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        resizeDivider(totalWidth: proxy.size.width)
+                        playerPanel(docked: false)
+                            .frame(width: resolvedPlayerWidth(totalWidth: proxy.size.width))
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
             }
         }
