@@ -962,7 +962,6 @@ struct MobileComposeView: View {
                                 hint: "Loads this take’s brief.") { run in
                 loadBrief { studio.reuse(run) }
             }
-            .disabled(rendering)
         }
     }
 
