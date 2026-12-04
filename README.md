@@ -14,12 +14,13 @@ Model weights download from Hugging Face during setup or when you add models. In
 
 ## Studio features
 
-- **Prompt, tags, and lyrics:** describe a style, choose genre/instrument/mood tags, and write structured lyrics with a language hint.
+- **Compose:** describe a style, choose genre/instrument/mood tags, and write structured lyrics with a language hint.
 - **Four generation modes:** text-to-music, cover, repaint, and extract. Cover uses source audio and an optional reference clip; repaint uses source audio and a time-range mask; extract uses reference audio.
-- **Creative controls:** duration, seed, sampling steps, schedule shift, and CFG scale on SFT/Base models. Cantis starts with SFT at 60 steps for detailed tracks. Choose Turbo for quick eight-step sketches or Base for more variation.
-- **Music editor.** Layer generated tracks and imported recordings on a timeline. Trim, cut, split channels, separate sounds, and mix with live volume, pan, mute, and solo. Export a stereo mix or time-aligned tracks.
+- **Creative controls:** duration, seed, steps, schedule shift, and guidance on SFT/Base models. Cantis starts with SFT at 60 steps for detailed tracks. Choose Turbo for quick eight-step sketches or Base for more variation.
+- **Mix:** layer generated tracks and imported recordings on a timeline. Trim, cut, split channels, separate sounds, and mix with live volume, pan, mute, and solo. Export a stereo mix or time-aligned tracks.
 - **Listen and inspect:** playback, waveform visualization, and a live FFT spectrum analyzer.
-- **Keep your work:** searchable history, favorites, saved presets, and a reusable tag library.
+- **Library:** search your takes, favorite them, and reuse saved presets and a tag library.
+- **Sounds:** train a personal sound from your own recordings and compare it with the original model.
 - **Export audio:** WAV, AAC, and ALAC (`.m4a` for the latter two). MP3 and FLAC are excluded from the supported-format picker.
 - **Manage models:** in-app downloads for Turbo, SFT, and Base; compatible custom Hugging Face model repositories; low-memory settings and a built-in log viewer.
 

@@ -105,8 +105,8 @@ struct GenerationView: View {
     }
 }
 
-/// The Compose masthead. Its artwork follows the draft, so loading a preset
-/// changes the sleeve.
+/// The Compose masthead. The title stays put across starting points; the
+/// line beneath it and the artwork follow the draft.
 private struct ComposeIntroduction: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(GenerationViewModel.self) private var draft
@@ -114,7 +114,7 @@ private struct ComposeIntroduction: View {
     private var usesAudio: Bool { draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio }
 
     var body: some View {
-        StudioMasthead(lead: usesAudio ? "Audio" : "Compose", accent: "studio.") {
+        StudioMasthead(lead: "Compose", accent: "studio.") {
             Text(usesAudio
                  ? "Choose a clip to reinterpret, edit, or use as a reference."
                  : "Start with a description or a preset. Add lyrics if you like.")

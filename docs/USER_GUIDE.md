@@ -42,7 +42,7 @@ Model results vary; compare settings with a fixed seed when exploring a control.
 | Change part of a clip (Repaint) | Source audio and a selected time range | Regenerate a region using the repaint mask |
 | Match a clip’s sound (Extract) | Reference audio | Generate using the extract conditioning path |
 
-Choose the mode from the starting-point menu on **Compose**, then import or drag an audio file into the audio controls and supply the inputs required by the selected mode. The page title changes to **Audio studio.** while a clip mode is selected. Imported files are read on-device. **Text → Music (LM hints)** is reserved and currently unimplemented.
+Choose the mode from the starting-point menu on **Compose**, then import or drag an audio file into the audio controls and supply the inputs required by the selected mode. Imported files are read on-device. **Text → Music (LM hints)** is reserved and currently unimplemented.
 
 ## Edit and mix music
 
