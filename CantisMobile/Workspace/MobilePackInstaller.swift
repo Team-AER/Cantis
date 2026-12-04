@@ -7,6 +7,14 @@ enum MobilePack: String, CaseIterable, Identifiable, Sendable {
     case sft = "SFT", turbo = "Turbo"
     var id: Self { self }
 
+    /// Approximate size of a prepared folder, as documented in tools/coreai/README.md.
+    var approximateBytes: Int64 {
+        switch self {
+        case .sft: 9_500_000_000
+        case .turbo: 6_400_000_000
+        }
+    }
+
     struct Stage {
         let directory: String
         let program: String
@@ -41,9 +49,15 @@ enum MobilePack: String, CaseIterable, Identifiable, Sendable {
 
 @MainActor @Observable
 final class MobilePackInstaller {
+    enum Outcome: Equatable {
+        case installed, cancelled, failed
+    }
+
     private(set) var pack: MobilePack?
     private(set) var phase: String?
     private(set) var message: String?
+    /// How the most recent import ended. Cleared when another import starts.
+    private(set) var outcome: Outcome?
     var isInstalling: Bool { task != nil }
     private var task: Task<Void, Never>?
 
@@ -52,6 +66,7 @@ final class MobilePackInstaller {
         self.pack = pack
         phase = "Reading folder"
         message = nil
+        outcome = nil
         task = Task {
             defer {
                 phase = nil
@@ -63,10 +78,13 @@ final class MobilePackInstaller {
                     await MainActor.run { self.phase = text }
                 }
                 message = "\(pack.rawValue) is installed."
+                outcome = .installed
             } catch is CancellationError {
                 message = "Installation cancelled."
+                outcome = .cancelled
             } catch {
                 message = error.localizedDescription
+                outcome = .failed
             }
         }
     }
