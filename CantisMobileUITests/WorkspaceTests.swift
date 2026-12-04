@@ -197,12 +197,17 @@ final class WorkspaceTests: XCTestCase {
         let demo = app.buttons["Try the piano recording"]
         XCTAssertTrue(demo.waitForExistence(timeout: 5))
         demo.tap()
-        XCTAssertTrue(app.buttons["Play mix"].waitForExistence(timeout: 30))
+        // Wait for the lane itself: on iPad a "Play mix" control exists while the recording is still importing,
+        // and Undo is unavailable until the import finishes.
+        let lane = app.buttons.matching(NSPredicate(
+            format: "identifier == 'mix-selected-track' OR identifier BEGINSWITH 'mix-track-'")).firstMatch
+        XCTAssertTrue(lane.waitForExistence(timeout: 30))
         // The Undo Mix Edit menu command, not a toolbar button, so it also works where Undo is only in a menu.
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(demo.waitForExistence(timeout: 5), "⌘Z should remove the lane that was just added.")
+        XCTAssertFalse(lane.exists)
         app.typeKey("z", modifierFlags: [.command, .shift])
-        XCTAssertTrue(app.buttons["Play mix"].waitForExistence(timeout: 5), "⇧⌘Z should bring the lane back.")
+        XCTAssertTrue(lane.waitForExistence(timeout: 5), "⇧⌘Z should bring the lane back.")
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
