@@ -243,7 +243,11 @@ final class GenerationViewModel {
 
         log.info("Starting \(mode.rawValue) generation for \(duration) seconds", category: .generation)
 
+        #if DEBUG
+        let stream = DemoRender.isEnabled ? DemoRender.stream(for: request) : engine.generate(request: request)
+        #else
         let stream = engine.generate(request: request)
+        #endif
 
         let sound = request.mode == .instrumentLayer ? nil : engine.draftSound
         generationTask = Task {
