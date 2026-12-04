@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// Value mapping for `StudioSlider`. Kept free of views so stepping, detent snapping and fill can be tested.
 struct StudioSliderScale: Equatable, Sendable {
@@ -110,6 +113,74 @@ struct StudioSliderScale: Equatable, Sendable {
     }
 }
 
+#if os(macOS)
+/// Resolves clicks on a Mac level slider that resets on double-click. A click that does not move waits out the
+/// double-click interval before it sets the value, so a double-click is one edit from the value before it to the
+/// reset value and the level never jumps to where the first click landed.
+struct StudioSliderClicks: Equatable, Sendable {
+    enum Step: Equatable, Sendable {
+        case none
+        /// The pointer moved far enough to drag: the value follows it from here.
+        case follow
+        /// The second press of a double-click.
+        case reset
+    }
+
+    /// Movement, in points, that turns a press into a drag.
+    static let slop = 2.0
+
+    private enum Phase: Equatable, Sendable {
+        case idle
+        case pressed
+        case following
+        /// The second press of a double-click, which ignores the rest of its movement.
+        case resetting
+        /// A click released without moving, waiting to learn whether a second click follows.
+        case waiting(releasedAt: Double)
+    }
+
+    private var phase = Phase.idle
+
+    mutating func press(at time: Double, interval: Double) -> Step {
+        if case .waiting(let released) = phase, time - released <= interval {
+            phase = .resetting
+            return .reset
+        }
+        phase = .pressed
+        return .none
+    }
+
+    mutating func move(by distance: Double) -> Step {
+        switch phase {
+        case .following:
+            return .follow
+        case .pressed where distance >= Self.slop:
+            phase = .following
+            return .follow
+        default:
+            return .none
+        }
+    }
+
+    /// Returns true when the released click now waits to set its value.
+    mutating func release(at time: Double) -> Bool {
+        guard phase == .pressed else {
+            phase = .idle
+            return false
+        }
+        phase = .waiting(releasedAt: time)
+        return true
+    }
+
+    /// Returns true, once, when a waiting click has outlasted the double-click interval and should set its value.
+    mutating func lapse(at time: Double, interval: Double) -> Bool {
+        guard case .waiting(let released) = phase, time - released > interval else { return false }
+        phase = .idle
+        return true
+    }
+}
+#endif
+
 /// The studio's printed slider: a hairline track, an optional single detent tick and a thin thumb.
 /// `.time` draws the pink playback cursor used wherever the value is a position in audio.
 struct StudioSlider: View {
@@ -132,12 +203,19 @@ struct StudioSlider: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .body) private var thumbHeight: CGFloat = StudioSlider.baseThumbHeight
     @State private var drag: DragState?
+    #if os(macOS)
+    @State private var clicks = StudioSliderClicks()
+    /// Where a click that is waiting out the double-click interval will set the value.
+    @State private var waitingClick: (x: CGFloat, width: CGFloat)?
+    #endif
     @State private var detentHits = 0
     /// Resets when the gesture ends or is cancelled, so an interrupted drag still closes its edit.
     @GestureState private var touching = false
 
     private struct DragState {
         var startX: CGFloat = 0
+        var lastX: CGFloat = 0
+        var width: CGFloat = 0
         var adjusting = false
         var ignored = false
     }
@@ -195,10 +273,6 @@ struct StudioSlider: View {
             track(in: bounds.size)
                 .contentShape(Rectangle())
                 .simultaneousGesture(dragGesture(width: bounds.size.width))
-                #if os(macOS)
-                // A click already grabs the level, so the reset must recognise alongside that drag.
-                .simultaneousGesture(TapGesture(count: 2).onEnded(reset), including: resets ? .all : .subviews)
-                #endif
         }
         .frame(height: height ?? max(Self.minimumHeight, thumbHeight + 8))
         .frame(minWidth: 44)
@@ -289,6 +363,12 @@ struct StudioSlider: View {
             .updating($touching) { _, touching, _ in touching = true }
             .onChanged { gesture in
                 guard isEnabled, width > 0 else { return }
+                #if os(macOS)
+                if resets {
+                    clickResettable(gesture, width: width)
+                    return
+                }
+                #endif
                 var state = drag ?? DragState()
                 let dx = abs(gesture.translation.width)
                 let dy = abs(gesture.translation.height)
@@ -320,7 +400,57 @@ struct StudioSlider: View {
         guard let state = drag else { return }
         drag = nil
         if state.adjusting { onEditingChanged(false) }
+        #if os(macOS)
+        if resets, clicks.release(at: Self.now) {
+            waitingClick = (state.lastX, state.width)
+            Task {
+                try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval + 0.01))
+                setWaitingClickIfLapsed()
+            }
+        }
+        #endif
     }
+
+    #if os(macOS)
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// A resettable Mac level: a press sets nothing until it moves or proves to be a single click.
+    private func clickResettable(_ gesture: DragGesture.Value, width: CGFloat) {
+        let interval = NSEvent.doubleClickInterval
+        var state = drag ?? DragState()
+        state.width = width
+        state.lastX = gesture.location.x
+        if drag == nil {
+            // A press after the interval lapsed sets the earlier click first, as its own edit.
+            setWaitingClickIfLapsed()
+            if clicks.press(at: Self.now, interval: interval) == .reset {
+                waitingClick = nil
+                drag = state
+                reset()
+                return
+            }
+        }
+        let distance = hypot(gesture.translation.width, gesture.translation.height)
+        if clicks.move(by: Double(distance)) == .follow {
+            waitingClick = nil
+            if !state.adjusting {
+                state.adjusting = true
+                onEditingChanged(true)
+            }
+            drag = state
+            set(scale.dragValue(atFraction: screen(Double(gesture.location.x / width)), trackLength: Double(width), from: value))
+        } else {
+            drag = state
+        }
+    }
+
+    private func setWaitingClickIfLapsed() {
+        guard let click = waitingClick, click.width > 0, clicks.lapse(at: Self.now, interval: NSEvent.doubleClickInterval)
+        else { return }
+        waitingClick = nil
+        commit(scale.dragValue(atFraction: screen(Double(click.x / click.width)), trackLength: Double(click.width), from: value))
+    }
+    #endif
 
     private func set(_ next: Double) {
         guard next != value else { return }
@@ -337,15 +467,9 @@ struct StudioSlider: View {
 
     private var resets: Bool { resetValue != nil && style == .level }
 
-    /// The second click of a double-click lands mid-drag on a Mac, so the reset finishes that edit at the reset value
-    /// rather than leaving the level where the click put it.
     private func reset() {
         guard isEnabled, let resetValue else { return }
-        if drag?.adjusting == true {
-            set(scale.clamped(resetValue))
-        } else {
-            commit(scale.clamped(resetValue))
-        }
+        commit(scale.clamped(resetValue))
     }
 }
 
