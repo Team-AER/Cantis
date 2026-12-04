@@ -99,7 +99,8 @@ struct MobileRenderHero: View {
                 }
                 .overlay { shape.strokeBorder(StudioPalette.rule, lineWidth: 0.75) }
             RecordSleeve(name: name, tags: tags)
-                .opacity(reduceMotion ? printed * ink : ink)
+                // Nothing of the print shows before the render has advanced, not even an anti-aliased edge.
+                .opacity(printed < 0.002 ? 0 : reduceMotion ? printed * ink : ink)
                 .mask {
                     if reduceMotion { Rectangle() } else { MobilePrintEdge(printed: printed, style: .mask) }
                 }

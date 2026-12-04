@@ -57,9 +57,13 @@ struct MobileComposeView: View {
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
     private static let masthead = "compose-masthead"
+    private static let stageTop = "compose-stage"
     private var compact: Bool { width != .regular }
     private var isAudio: Bool { studio.draft.mode != .text2music }
     private var rendering: Bool { studio.active != nil }
+    /// Where a render page opens. At accessibility sizes the masthead alone nearly fills a phone, so the page
+    /// opens at the progress, keeping Cancel on screen.
+    private var renderAnchor: String { typeSize.isAccessibilitySize ? Self.stageTop : Self.masthead }
     /// The take the render page shows: the one rendering, or one that has just ended.
     private var stageRun: RenderMeasurement? { studio.active ?? ending }
     private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
@@ -114,6 +118,7 @@ struct MobileComposeView: View {
                         }
                         .animation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.35),
                                    value: stageRun == nil)
+                        .id(Self.stageTop)
                     }
                     .padding(.top, topPadding)
                     .padding(.bottom, 32)
@@ -124,11 +129,11 @@ struct MobileComposeView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .studioScrollEdge("Compose", revealAfter: topPadding + mastheadHeight * 0.8)
                 .onAppear {
-                    if rendering { scroll.scrollTo(Self.masthead, anchor: .top) }
+                    if rendering { scroll.scrollTo(renderAnchor, anchor: .top) }
                 }
                 .onChange(of: studio.active?.id) { old, id in
                     inlineActionVisible = true
-                    if id != nil { scroll.scrollTo(Self.masthead, anchor: .top) }
+                    if id != nil { scroll.scrollTo(renderAnchor, anchor: .top) }
                     renderChanged(from: old, to: id)
                 }
             }
@@ -914,7 +919,9 @@ struct MobileComposeView: View {
         let spacing: CGFloat = compact ? 22 : 26
         // The masthead, the rule and the stack's spacing sit above the page, and its bottom margin below.
         let room = CGSize(width: rowWidth, height: geometry.size.height - topPadding - mastheadHeight - 2 * spacing - 0.5 - 32)
-        let wide = !compact && !typeSize.isAccessibilitySize && (rowWidth >= 686 || foldLine != nil) && rowWidth >= 560
+        // The pressing sits beside the words wherever the form uses two columns, and on a half-open hinge.
+        let wide = (usesColumns(geometry.size) || (foldLine != nil && !compact && !typeSize.isAccessibilitySize))
+            && rowWidth >= 560
         let rowMinX = frame.minX + (frame.width - min(frame.width, 1080)) / 2 + 28
         let folded = MobileFold.leadingWidth(foldLine: foldLine, rowMinX: rowMinX, rowWidth: rowWidth, gutter: 30,
                                              minimumLeading: 260, minimumTrailing: 240)
