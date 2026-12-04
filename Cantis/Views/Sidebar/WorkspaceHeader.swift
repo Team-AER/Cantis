@@ -6,9 +6,14 @@ struct WorkspaceToolbar: ToolbarContent {
     let windowWidth: CGFloat
 
     private var sharesTrailingRoom: Bool { playback != nil && !tasks.isEmpty }
-    private var extraWidth: CGFloat { max(0, windowWidth - AppConstants.minimumWindowWidth) }
-    private var playbackWidth: CGFloat { sharesTrailingRoom ? min(246, 202 + extraWidth * 0.28) : 234 }
-    private var progressWidth: CGFloat { sharesTrailingRoom ? min(150, 125 + extraWidth * 0.11) : 147 }
+    /// The widths below were tuned at this window width. Narrower windows only
+    /// shorten the playback title, so both pills and icon tabs still fit at 720 pt.
+    private static let sizingAnchor: CGFloat = 820
+    private var extraWidth: CGFloat { windowWidth - Self.sizingAnchor }
+    private var playbackWidth: CGFloat {
+        sharesTrailingRoom ? min(246, max(184, 202 + extraWidth * 0.28)) : 234
+    }
+    private var progressWidth: CGFloat { sharesTrailingRoom ? min(150, 125 + max(0, extraWidth) * 0.11) : 147 }
     private let actionWidth: CGFloat = 32
 
     private var tabDensity: WorkspaceTabDensity {
