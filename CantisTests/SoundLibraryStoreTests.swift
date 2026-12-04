@@ -461,6 +461,16 @@ final class SoundVersionStoreTests: XCTestCase {
                           try SoundTrainingRun.recipe(keys: keys, learningRate: 1e-4, startingVersionID: nil))
     }
 
+    func testLearningRatesReadAsWordsAndLowerCaseScientific() {
+        XCTAssertEqual(SoundTrainingRecipe.learningRates.map { SoundTrainingRecipe.rateText($0.value) }, ["5e-5", "1e-4", "2e-4", "4e-4"])
+        XCTAssertEqual(SoundTrainingRecipe.rateName(1e-4), "Balanced")
+        XCTAssertEqual(SoundTrainingRecipe.rateName(3e-3), "Custom")
+        XCTAssertEqual(LossSparkline.sharedRange([
+            SoundVersion(id: UUID(), name: "A", createdAt: .now, steps: 1, learningRate: 1e-4, rank: 8, alpha: 16, lossCurve: [0.5, 0.3]),
+            SoundVersion(id: UUID(), name: "B", createdAt: .now, steps: 1, learningRate: 1e-4, rank: 8, alpha: 16, lossCurve: [0.4, 0.2]),
+        ]), 0.2...0.5)
+    }
+
     func testLossSummaryKeepsAnEvenCurveAndASteadyFinalLoss() {
         let losses = (0..<100).map { Float(1 - Double($0) / 100) }
         let summary = SoundVersion.summarize(losses)

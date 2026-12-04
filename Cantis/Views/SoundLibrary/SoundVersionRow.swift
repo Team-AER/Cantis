@@ -21,6 +21,8 @@ struct SoundVersionRow: View {
     let parentName: String?
     let isActive: Bool
     let inDraft: Bool
+    /// The loss scale every row of this sound shares.
+    let lossRange: ClosedRange<Double>?
     let canListen: Bool
     let editable: Bool
     let arrival: SoundShelfArrival
@@ -30,8 +32,9 @@ struct SoundVersionRow: View {
 
     @Environment(SettingsViewModel.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
 
-    static let sleeveHeight: CGFloat = 46
+    static let sleeveHeight: CGFloat = 58
 
     var body: some View {
         let advanced = settings.advancedStudio
@@ -58,14 +61,14 @@ struct SoundVersionRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if advanced, version.lossCurve.count > 1 {
                 VStack(alignment: .trailing, spacing: 2) {
-                    LossSparkline(values: version.lossCurve).frame(width: 72, height: 20)
+                    LossSparkline(values: version.lossCurve, range: lossRange).frame(width: 72, height: 20)
                     if let loss = version.finalLoss {
                         Text("loss \(loss, format: .number.precision(.fractionLength(3)))")
                             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
                 }
-                .help("Training loss over the run. Lower usually means a closer match to your recordings.")
+                .help(LossSparkline.help)
             }
             if !inDraft {
                 Button("Use in draft", systemImage: "waveform") { actions.use(version) }
@@ -86,6 +89,7 @@ struct SoundVersionRow: View {
                 .fill(StudioPalette.ink.opacity(arrival.isFresh(version.id) ? 0.13 : 0))
         }
         .contentShape(.rect)
+        .onHover { hovered = $0 }
         .contextMenu { menu(advanced: advanced) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityTitle)
@@ -102,7 +106,8 @@ struct SoundVersionRow: View {
                     .background(RoundedRectangle(cornerRadius: 3).fill(.white.opacity(0.02)))
                     .frame(width: Self.sleeveHeight, height: Self.sleeveHeight)
             } else {
-                SoundVersionSleeve(soundName: soundName, number: version.number)
+                SoundVersionSleeve(soundName: soundName, number: version.number, active: isActive,
+                                   hovered: hovered, turning: inDraft)
             }
         }
         .frame(width: Self.sleeveHeight * SoundVersionSleeve.aspect, height: Self.sleeveHeight, alignment: .leading)
@@ -115,9 +120,7 @@ struct SoundVersionRow: View {
         var parts = [version.createdAt.formatted(date: .abbreviated, time: .omitted)]
         parts.append(version.steps > 0 ? "\(version.steps.formatted()) \(version.steps == 1 ? "update" : "updates")" : "Imported")
         if advanced {
-            if version.steps > 0 {
-                parts.append("\(SoundTrainingRecipe.rateName(version.learningRate)) \(SoundTrainingRecipe.rateText(version.learningRate))")
-            }
+            if version.steps > 0 { parts.append("\(SoundTrainingRecipe.rateName(version.learningRate).lowercased()) rate") }
             if let parentName { parts.append("from \(parentName)") }
             if version.origin == .imported, version.steps > 0 { parts.append("Imported") }
         }

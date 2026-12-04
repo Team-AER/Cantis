@@ -404,7 +404,9 @@ struct SoundLibraryView: View {
     private func startTraining(_ project: SoundProject, resume: Bool = false) {
         guard canEdit(project.id), !training.isBusy, engine.canBeginModelOperation else { return }
         let advanced = settings.advancedStudio
-        let name = advanced ? plan.versionName.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let typed = plan.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The default name is the library's to give, so a version keeps its number if another arrives first.
+        let name = advanced && typed != project.nextVersionName ? typed : ""
         let start = advanced ? project.version(plan.startingFromID) : nil
         let request = SoundTrainingService.Request(
             projectID: project.id, soundName: project.name,

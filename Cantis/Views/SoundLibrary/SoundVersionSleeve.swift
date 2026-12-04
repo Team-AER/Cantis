@@ -1,73 +1,192 @@
 import SwiftUI
 
-/// One pressing of a personal sound: the sound's sleeve with its record peeking out. Every version
-/// shares the sleeve print, because it is the same record. The record's label and the numbered
-/// sticker take a colour from the press number, so neighbouring versions never look alike.
-struct SoundVersionSleeve: View {
-    /// Width over height. The sleeve is square and the record shows beyond its right edge.
-    static let aspect: CGFloat = 1.3
+/// The colourway of one pressing. The press number picks it, so neighbouring versions never match:
+/// the jacket print takes a treatment, an obi strip runs down its spine, and the record's label,
+/// the strip and the number sticker share one ink.
+struct SoundVersionColourway {
+    enum Treatment { case duotone, original, mono, night }
 
+    let ink: Color
+    let text: Color
+    let treatment: Treatment
+
+    init(number: Int) {
+        switch (max(1, number) - 1) % 4 {
+        case 0: (ink, text, treatment) = (StudioPalette.pink, .white, .duotone)
+        case 1: (ink, text, treatment) = (StudioPalette.cobalt, .white, .original)
+        case 2: (ink, text, treatment) = (.white.opacity(0.9), StudioPalette.backdrop, .mono)
+        default: (ink, text, treatment) = (StudioPalette.ink, StudioPalette.backdrop, .night)
+        }
+    }
+}
+
+/// A version's jacket: the sound's own print in the version's colourway, with an obi strip and
+/// its number. Number 0 is the sound before any version, the plain print.
+struct SoundVersionJacket: View {
     let soundName: String
     let number: Int
 
     var body: some View {
         GeometryReader { proxy in
-            let side = min(proxy.size.height, proxy.size.width / Self.aspect)
-            let label = Self.label(for: number)
-            ZStack(alignment: .leading) {
-                PressedVinyl()
-                    .overlay {
-                        // The label is a third of the record, as `PressedVinyl` draws it.
-                        Circle().fill(label.ink).padding(side * 0.94 / 3)
-                            .overlay { Circle().fill(StudioPalette.backdrop).padding(side * 0.94 * 0.487) }
+            let side = min(proxy.size.width, proxy.size.height)
+            let colourway = SoundVersionColourway(number: number)
+            let corner = side * 0.055
+            treated(RecordSleeve(name: soundName, tags: []), colourway.treatment)
+                .frame(width: side, height: side)
+                .overlay(alignment: .leading) {
+                    if number > 0 {
+                        Rectangle().fill(colourway.ink)
+                            .frame(width: side * 0.12)
+                            .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.35)).frame(width: 0.6) }
                     }
-                    .frame(width: side * 0.94, height: side * 0.94)
-                    .offset(x: side * (Self.aspect - 0.94))
-                RecordSleeve(name: soundName, tags: [])
-                    .frame(width: side, height: side)
-                    .shadow(color: .black.opacity(0.45), radius: 2, x: 2, y: 2)
-                    .overlay(alignment: .bottomLeading) {
+                }
+                .clipShape(.rect(cornerRadius: corner))
+                .overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
+                .overlay(alignment: .bottomTrailing) {
+                    if number > 0 {
                         Text(number, format: .number)
                             .font(.caption2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(label.text)
+                            .foregroundStyle(colourway.text)
                             .minimumScaleFactor(0.5)
-                            .frame(width: side * 0.36, height: side * 0.36)
-                            .background(Circle().fill(label.ink))
+                            .frame(width: side * 0.3, height: side * 0.3)
+                            .background(Circle().fill(colourway.ink))
                             .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.6) }
-                            .offset(x: -side * 0.06, y: side * 0.06)
-                            .opacity(number > 0 ? 1 : 0)
+                            .padding(side * 0.06)
                     }
+                }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func treated(_ sleeve: RecordSleeve, _ treatment: SoundVersionColourway.Treatment) -> some View {
+        switch treatment {
+        case .original: sleeve
+        case .mono: sleeve.saturation(0).contrast(1.08)
+        case .night: sleeve.saturation(0.35).brightness(-0.14)
+        case .duotone:
+            // Keep the print's light and shade and take the pink's hue, as a two-ink reprint would.
+            sleeve
+                .overlay { Rectangle().fill(StudioPalette.pink).blendMode(.color) }
+                .compositingGroup()
+        }
+    }
+}
+
+/// A version's record: the pressed vinyl with the version's label ink and a printed mark that
+/// shows it turning.
+struct SoundVersionRecord: View {
+    let number: Int
+    var angle: Double = 0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let ink = number > 0 ? SoundVersionColourway(number: number).ink : StudioPalette.pink
+            PressedVinyl()
+                .overlay {
+                    // The label is the inner third of the record, as `PressedVinyl` draws it.
+                    ZStack {
+                        Circle().fill(ink)
+                        Canvas { context, size in
+                            let s = min(size.width, size.height)
+                            var arc = Path()
+                            arc.addArc(center: CGPoint(x: s / 2, y: s / 2), radius: s * 0.38,
+                                       startAngle: .degrees(-150), endAngle: .degrees(-40), clockwise: false)
+                            context.stroke(arc, with: .color(.white.opacity(0.85)), style: StrokeStyle(lineWidth: max(0.8, s * 0.04), lineCap: .round))
+                        }
+                        .rotationEffect(.degrees(angle))
+                        Circle().fill(StudioPalette.backdrop).padding(side * 0.153)
+                    }
+                    .padding(side / 3)
+                }
+                .frame(width: side, height: side)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+/// One pressing on the shelf: the version's jacket with its record out to the right, far enough
+/// that the label ink reads. The active version's record sits further out; hovering slides any
+/// record out a little, as jackets do in Library and Compose; the draft's version turns slowly.
+struct SoundVersionSleeve: View {
+    /// Width over height, room for the active record when hovered.
+    static let aspect: CGFloat = 1.68
+    /// Record centre from the jacket's leading edge, in jacket widths.
+    static let restingCentre: CGFloat = 1.0
+    static let activeCentre: CGFloat = 1.16
+    static let hoverLift: CGFloat = 0.06
+    static let recordDiameter: CGFloat = 0.9
+    /// A slow 10 rpm for the version a draft uses, a third of the render's full speed.
+    static let draftDegreesPerSecond = 60.0
+
+    let soundName: String
+    let number: Int
+    var active = false
+    var hovered = false
+    var turning = false
+    /// Overrides the record's centre and size, for a sleeve still leaving the press.
+    var recordCentre: CGFloat? = nil
+    var recordSize: CGFloat? = nil
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.height, proxy.size.width / Self.aspect)
+            let diameter = side * (recordSize ?? Self.recordDiameter)
+            let centre = recordCentre ?? ((active ? Self.activeCentre : Self.restingCentre) + (hovered ? Self.hoverLift : 0))
+            ZStack(alignment: .leading) {
+                record
+                    .frame(width: diameter, height: diameter)
+                    .offset(x: side * centre - diameter / 2)
+                SoundVersionJacket(soundName: soundName, number: number)
+                    .frame(width: side, height: side)
+                    .shadow(color: .black.opacity(0.45), radius: 2, x: 2, y: 2)
             }
             .frame(width: side * Self.aspect, height: side, alignment: .leading)
+            .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.08), value: active)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
         }
         .aspectRatio(Self.aspect, contentMode: .fit)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 
-    /// Four label inks from the studio palette, in press order.
-    static func label(for number: Int) -> (ink: Color, text: Color) {
-        switch (max(1, number) - 1) % 4 {
-        case 0: (StudioPalette.pink, .white)
-        case 1: (StudioPalette.cobalt, .white)
-        case 2: (.white.opacity(0.9), StudioPalette.backdrop)
-        default: (StudioPalette.ink, StudioPalette.backdrop)
+    @ViewBuilder private var record: some View {
+        if turning && !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: scenePhase == .background)) { context in
+                SoundVersionRecord(number: number,
+                                   angle: context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6) * Self.draftDegreesPerSecond)
+            }
+        } else {
+            SoundVersionRecord(number: number)
         }
     }
 }
 
 /// A training run's loss, drawn as one falling line. The last point is marked in the label pink.
+/// Rows of one sound share `range`, so their curves compare at a glance.
 struct LossSparkline: View {
     let values: [Double]
+    var range: ClosedRange<Double>? = nil
+
+    static let help = "Training loss — lower is closer to your recordings"
 
     var body: some View {
         Canvas { context, size in
-            guard values.count > 1, let low = values.min(), let high = values.max() else { return }
+            guard values.count > 1, let low = range?.lowerBound ?? values.min(), let high = range?.upperBound ?? values.max() else { return }
             let span = max(high - low, 1e-9)
             let inset: CGFloat = 2
             func point(_ index: Int) -> CGPoint {
-                CGPoint(x: inset + (size.width - 2 * inset) * CGFloat(index) / CGFloat(values.count - 1),
-                        y: inset + (size.height - 2 * inset) * CGFloat(1 - (values[index] - low) / span))
+                let level = min(max((values[index] - low) / span, 0), 1)
+                return CGPoint(x: inset + (size.width - 2 * inset) * CGFloat(index) / CGFloat(values.count - 1),
+                               y: inset + (size.height - 2 * inset) * CGFloat(1 - level))
             }
             var baseline = Path()
             baseline.move(to: CGPoint(x: 0, y: size.height - 0.5))
@@ -80,9 +199,11 @@ struct LossSparkline: View {
             let end = point(values.count - 1)
             context.fill(Path(ellipseIn: CGRect(x: end.x - 2, y: end.y - 2, width: 4, height: 4)), with: .color(StudioPalette.pink))
         }
+        .help(Self.help)
         .accessibilityElement()
         .accessibilityLabel("Training loss")
         .accessibilityValue(Self.summary(values))
+        .accessibilityHint("Lower is closer to your recordings")
     }
 
     static func summary(_ values: [Double]) -> String {
@@ -90,10 +211,18 @@ struct LossSparkline: View {
         let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(3))
         return "From \(first.formatted(format)) to \(last.formatted(format))"
     }
+
+    /// One scale for every curve of a sound.
+    static func sharedRange(_ versions: [SoundVersion]) -> ClosedRange<Double>? {
+        let all = versions.flatMap(\.lossCurve)
+        guard let low = all.min(), let high = all.max(), high > low else { return nil }
+        return low...high
+    }
 }
 
-/// A new version's sleeve leaving the press for its slot on the shelf. It starts over the pressing's
-/// jacket at the jacket's size and tilt, rises a little and settles square in the row.
+/// A new version's sleeve leaving the press for its slot on the shelf. It starts exactly over the
+/// press's jacket and record, at their size and tilt, rises a little and settles square in the row
+/// with its record out as the active version.
 struct SleeveFlight: View, Animatable {
     nonisolated var progress: Double
     let from: CGRect
@@ -101,6 +230,10 @@ struct SleeveFlight: View, Animatable {
     let to: CGRect
     let soundName: String
     let number: Int
+
+    /// Where the press holds its record, in jacket widths from the jacket's leading edge.
+    static let pressRecordCentre: CGFloat = 1.07
+    static let pressRecordSize: CGFloat = 1.0
 
     nonisolated var animatableData: Double {
         get { progress }
@@ -110,19 +243,24 @@ struct SleeveFlight: View, Animatable {
     var body: some View {
         let p = min(max(progress, 0), 1.08)
         let arc = sin(Double.pi * min(p, 1))
-        // Align the sleeve, not the record beside it, with the jacket it leaves.
         let startScale = to.height > 0 ? from.height / to.height : 1
+        // Align the jacket, not the whole sleeve, with the press's jacket.
         let start = CGPoint(x: from.midX + (SoundVersionSleeve.aspect - 1) * from.height / 2, y: from.midY)
         let x = start.x + (to.midX - start.x) * p
         let y = start.y + (to.midY - start.y) * p - 18 * arc
-        SoundVersionSleeve(soundName: soundName, number: number)
-            .frame(width: to.width, height: to.height)
-            .scaleEffect(startScale + (1 - startScale) * p)
-            .rotationEffect(.degrees(fromRotation * (1 - p)))
-            .shadow(color: .black.opacity(0.35 + 0.2 * arc), radius: 3 + 6 * arc, x: 3, y: 3 + 4 * arc)
-            .opacity(min(1, p * 8))
-            .position(x: x, y: y)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let mix = CGFloat(min(p, 1))
+        SoundVersionSleeve(
+            soundName: soundName, number: number,
+            recordCentre: Self.pressRecordCentre + (SoundVersionSleeve.activeCentre - Self.pressRecordCentre) * mix,
+            recordSize: Self.pressRecordSize + (SoundVersionSleeve.recordDiameter - Self.pressRecordSize) * mix
+        )
+        .frame(width: to.width, height: to.height)
+        .scaleEffect(startScale + (1 - startScale) * p)
+        // Turn about the jacket's centre, as the press tilts it.
+        .rotationEffect(.degrees(fromRotation * (1 - p)), anchor: UnitPoint(x: 0.5 / SoundVersionSleeve.aspect, y: 0.5))
+        .shadow(color: .black.opacity(0.35 + 0.2 * arc), radius: 3 + 6 * arc, x: 3, y: 3 + 4 * arc)
+        .position(x: x, y: y)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

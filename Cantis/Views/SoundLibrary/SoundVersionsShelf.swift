@@ -24,6 +24,7 @@ struct SoundVersionsShelf: View {
         let versions = shelved
         let active = arrival.activeID(in: project)
         let draftVersion = engine.draftSound?.id == project.id ? engine.draftSound?.versionID : nil
+        let lossRange = LossSparkline.sharedRange(project.versions)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("Versions").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -60,7 +61,7 @@ struct SoundVersionsShelf: View {
                             SoundVersionRow(
                                 soundName: project.name, version: version,
                                 parentName: project.version(version.parentID)?.name,
-                                isActive: active == version.id, inDraft: draftVersion == version.id,
+                                isActive: active == version.id, inDraft: draftVersion == version.id, lossRange: lossRange,
                                 canListen: canListen && engine.canBeginModelOperation, editable: editable,
                                 arrival: arrival, marks: marks, actions: actions,
                                 requestDelete: { deletion = version }

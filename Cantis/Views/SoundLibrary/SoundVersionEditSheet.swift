@@ -92,6 +92,10 @@ struct SoundVersionEditSheet: View {
                         if version.lossCurve.count > 1 { LossSparkline(values: version.lossCurve).frame(width: 140, height: 28) }
                     }
                 }
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    Text(LossSparkline.help).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .font(.callout)

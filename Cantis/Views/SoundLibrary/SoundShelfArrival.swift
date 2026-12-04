@@ -94,7 +94,8 @@ final class SoundShelfArrival {
         guard await wait(0.75) else { return }
         withAnimation(.spring(duration: 0.32, bounce: 0.08)) { stage = .landed }
         announce(version)
-        guard await wait(1.4) else { return }
+        // Hold the landed shelf and the panel's "pressed" line long enough to read.
+        guard await wait(1.8) else { return }
         withAnimation(.easeOut(duration: 0.6)) { finish() }
     }
 

@@ -23,12 +23,12 @@ struct DraftSoundCard: View {
         HStack(spacing: 12) {
             Group {
                 if let version {
-                    SoundVersionSleeve(soundName: sound.name, number: version.number)
+                    SoundVersionSleeve(soundName: sound.name, number: version.number, active: true, turning: true)
                 } else {
                     RecordSleeve(name: sound.name, tags: [])
                 }
             }
-            .frame(width: 55, height: 42, alignment: .leading)
+            .frame(width: 42 * SoundVersionSleeve.aspect, height: 42, alignment: .leading)
             .id(sound.versionID)
             .transition(.opacity)
             VStack(alignment: .leading, spacing: 2) {

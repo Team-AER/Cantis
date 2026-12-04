@@ -18,9 +18,10 @@ final class SoundTrainingPlan {
     }
 }
 
-/// Training reads as pressing a record: the sound's jacket and record sit at the left and, while
-/// Cantis learns, the record slips out and turns faster as the run advances, as a render does in
-/// Compose. A finished run spins down and prints the sleeve before the version leaves for the shelf.
+/// Training reads as pressing a record: the active version's jacket and record sit at the left.
+/// While Cantis learns, the jacket fades to blank and the record slips out and turns faster as the
+/// run advances, as a render does in Compose. A finished run spins down and prints the new
+/// version's jacket, which then leaves for the shelf.
 struct SoundTrainingPanel: View {
     let project: SoundProject
     let store: SoundLibraryStore
@@ -50,7 +51,8 @@ struct SoundTrainingPanel: View {
         let phase: Phase = running ? .running : pressed != nil ? .pressed : checkpoint != nil ? .paused : .idle
         if phase != .idle || !project.clips.isEmpty || !project.versions.isEmpty {
             HStack(alignment: .center, spacing: 22) {
-                StudioPressing(title: project.name, progress: running ? min(peak, 0.99) : pressed != nil ? 1 : nil)
+                SoundPress(soundName: project.name, number: pressNumber(running: running, pressed: pressed),
+                           phase: pressPhase(running: running, pressed: pressed), progress: min(peak, 0.99))
                     .frame(width: 196, height: 112)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SoundShelfArrival.space)) } action: { frame in
                         arrival.source = Self.jacket(in: frame)
@@ -71,13 +73,25 @@ struct SoundTrainingPanel: View {
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(StudioPalette.rule) }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: phase)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: phase)
             .onChange(of: running, initial: true) { _, now in if now { peak = 0 } }
             .onChange(of: training.fraction) { _, value in if let value { peak = max(peak, value) } }
         }
     }
 
-    /// Where `StudioPressing` rests its jacket when it isn't expanded.
+    private func pressPhase(running: Bool, pressed: SoundVersion?) -> SoundPress.Phase {
+        if running { return .running }
+        guard pressed != nil else { return .idle }
+        return arrival.stage == .flight || arrival.stage == .landed ? .away : .pressed
+    }
+
+    private func pressNumber(running: Bool, pressed: SoundVersion?) -> Int {
+        if running { return project.nextVersionNumber }
+        if let pressed { return pressed.number }
+        return project.activeVersion?.number ?? 0
+    }
+
+    /// Where the press rests its jacket.
     static func jacket(in frame: CGRect) -> CGRect {
         let side = min(frame.height * 0.83, frame.width * 0.53)
         return CGRect(x: frame.midX - side * 0.24 - side / 2, y: frame.midY - side / 2, width: side, height: side)
@@ -109,10 +123,15 @@ struct SoundTrainingPanel: View {
         }
     }
 
+    /// Held from the finish until the sleeve has landed and settled, then the panel returns to idle.
     @ViewBuilder private func pressedStatus(_ version: SoundVersion) -> some View {
+        let landed = arrival.stage == .landed
         Label("\(version.name) pressed", systemImage: "checkmark.circle").font(.headline)
-        Text("It joins the shelf below as the active version. Drafts keep the version they use.")
+        Text(landed ? "On the shelf below, now the active version. Drafts keep the version they use."
+                    : "Printing its sleeve and placing it on the shelf…")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: landed)
     }
 
     @ViewBuilder private func pausedStatus(_ checkpoint: SoundTrainingRun.ResumeInfo) -> some View {
@@ -163,7 +182,8 @@ struct SoundTrainingPanel: View {
 
     private var versionTitle: String {
         let name = plan.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return settings.advancedStudio && !name.isEmpty ? "“\(name)”" : project.nextVersionName
+        guard settings.advancedStudio, !name.isEmpty, name != project.nextVersionName else { return project.nextVersionName }
+        return "“\(name)”"
     }
 
     @ViewBuilder private func footnote(_ phase: Phase) -> some View {
@@ -200,36 +220,40 @@ private struct SoundTrainingKnobs: View {
     let project: SoundProject
     @Bindable var plan: SoundTrainingPlan
 
+    /// Every control in the right-hand column shares this width, so the form reads as one column.
+    private static let controlWidth: CGFloat = 190
+
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-            GridRow {
-                Text("Name").foregroundStyle(.secondary)
-                TextField("Version name", text: $plan.versionName, prompt: Text(project.nextVersionName))
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+            GridRow(alignment: .firstTextBaseline) {
+                label("Name")
+                TextField("Version name", text: $plan.versionName)
+                    .textFieldStyle(.roundedBorder).frame(width: Self.controlWidth)
                     .accessibilityLabel("Name for the new version")
             }
-            GridRow {
-                Text("Updates").foregroundStyle(.secondary)
-                HStack(spacing: 7) {
+            GridRow(alignment: .firstTextBaseline) {
+                label("Updates")
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     TextField("Training updates", value: $plan.steps, format: .number.grouping(.never))
-                        .textFieldStyle(.roundedBorder).frame(width: 62).accessibilityLabel("Number of training updates")
+                        .textFieldStyle(.roundedBorder).frame(width: 64).accessibilityLabel("Number of training updates")
                     Stepper("Training updates", value: $plan.steps, in: SoundTrainingRecipe.stepRange).labelsHidden()
-                    if !plan.hasValidSteps { Text("Choose 1–1,000 updates.").font(.caption).foregroundStyle(.secondary) }
+                    Text(plan.hasValidSteps ? "of up to 1,000" : "Choose 1–1,000")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            GridRow {
-                Text("Learning rate").foregroundStyle(.secondary)
+            GridRow(alignment: .firstTextBaseline) {
+                label("Learning rate")
                 Picker("Learning rate", selection: $plan.learningRate) {
                     ForEach(SoundTrainingRecipe.learningRates) { rate in
                         Text("\(rate.name) · \(SoundTrainingRecipe.rateText(rate.value))").tag(rate.value)
                     }
                 }
-                .labelsHidden().pickerStyle(.menu).fixedSize()
+                .labelsHidden().pickerStyle(.menu).frame(width: Self.controlWidth, alignment: .leading)
                 .help("Higher rates learn faster from few updates but can overshoot the sound")
             }
             if !project.versions.isEmpty {
-                GridRow {
-                    Text("Start from").foregroundStyle(.secondary)
+                GridRow(alignment: .firstTextBaseline) {
+                    label("Start from")
                     Picker("Start from", selection: $plan.startingFromID) {
                         Text("A fresh adapter").tag(UUID?.none)
                         Divider()
@@ -237,15 +261,24 @@ private struct SoundTrainingKnobs: View {
                             Text("Continue \(version.name)").tag(UUID?.some(version.id))
                         }
                     }
-                    .labelsHidden().pickerStyle(.menu).fixedSize()
+                    .labelsHidden().pickerStyle(.menu).frame(width: Self.controlWidth, alignment: .leading)
                     .help("Continuing keeps what a version learned and trains it further on the current recordings")
                 }
             }
         }
         .font(.callout)
+        .onAppear { if plan.versionName.isEmpty { plan.versionName = project.nextVersionName } }
+        .onChange(of: project.nextVersionNumber) { old, new in
+            let name = plan.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty || name == SoundVersion.defaultName(old) { plan.versionName = SoundVersion.defaultName(new) }
+        }
         .onChange(of: project.versions.map(\.id)) { _, ids in
             if let start = plan.startingFromID, !ids.contains(start) { plan.startingFromID = nil }
         }
+    }
+
+    private func label(_ title: String) -> some View {
+        Text(title).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
     }
 }
 

@@ -31,12 +31,12 @@ struct SoundLibraryList: View {
                     HStack(spacing: 14) {
                         Group {
                             if let version = project.activeVersion {
-                                SoundVersionSleeve(soundName: project.name, number: version.number)
+                                SoundVersionSleeve(soundName: project.name, number: version.number, active: true)
                             } else {
                                 RecordSleeve(name: project.name, tags: [])
                             }
                         }
-                        .frame(width: 58, height: 44, alignment: .leading)
+                        .frame(width: 44 * SoundVersionSleeve.aspect, height: 44, alignment: .leading)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(project.name).font(.headline).lineLimit(2)
                             Text("^[\(project.clips.count) recording](inflect: true) · \(status(project))")

@@ -142,8 +142,13 @@ enum SoundTrainingRecipe {
         learningRates.first { abs($0.value - value) < value * 1e-3 }?.name ?? "Custom"
     }
 
+    /// Lower-case scientific notation, as "1e-4", for Advanced details.
     static func rateText(_ value: Double) -> String {
-        value.formatted(.number.notation(.scientific).precision(.significantDigits(1...2)))
+        guard value.isFinite, value > 0 else { return "0" }
+        let exponent = Int(floor(log10(value)))
+        let mantissa = (value / pow(10, Double(exponent)) * 10).rounded() / 10
+        let digits = mantissa == mantissa.rounded() ? String(Int(mantissa)) : String(mantissa)
+        return "\(digits)e\(exponent)"
     }
 }
 

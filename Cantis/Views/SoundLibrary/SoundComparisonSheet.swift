@@ -188,7 +188,7 @@ struct SoundComparisonSheet: View {
                     PressedVinyl().aspectRatio(1, contentMode: .fit).padding(.trailing, 8)
                 }
             }
-            .frame(width: 44, height: 34, alignment: .leading)
+            .frame(width: 34 * SoundVersionSleeve.aspect, height: 34, alignment: .leading)
             Picker("Take \(letter)", selection: selection) {
                 Text(title(.original)).tag(ComparisonChoice.original)
                 if !project.versions.isEmpty { Divider() }
