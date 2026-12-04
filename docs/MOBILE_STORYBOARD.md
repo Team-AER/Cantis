@@ -37,7 +37,7 @@ A musician writes a 15-second felt-piano brief, listens to the take and places i
 
 ![Three proposed iPhone screens showing a felt-piano brief, the Library at sampling step 24 of 60, and the finished take paused at six seconds](mobile-storyboard/concept/iphone-session.png)
 
-1. **Write.** Open Compose. The engraved sleeve sits beside *Music studio.* The brief, 15s/30s choice and Generate share one region. Presets opens starter and saved briefs. Style & lyrics and Advanced expand in place. If the SFT pack is missing, the action opens Models and keeps the draft.
+1. **Write.** Open Compose. The engraved sleeve sits beside *Compose studio.* The brief, 15s/30s choice and Generate share one region. Presets opens starter and saved briefs. Style & lyrics and Advanced expand in place. If the Detailed model is missing, the action opens Models and keeps the draft.
 2. **Render.** Tap Generate, then browse Library. A single activity strip follows the render above the tabs. It names the stage and shows a percentage when the renderer reports progress. Tapping it returns to the brief, progress and Cancel. At completion the strip offers the finished take. An interruption leaves a readable record and a way to reuse the brief.
 3. **Listen.** Open *Felt piano*. The sleeve, title and waveform identify the take. Drag the pink playhead or use the accessible scrubber. Add to Mix, Reuse brief and Export audio act on this recording. The star and original brief remain available in take details. Browsing during generation and playback after completion are distinct states.
 
@@ -45,9 +45,9 @@ A musician writes a 15-second felt-piano brief, listens to the take and places i
 
 ![Three proposed phone screens showing a selected four-second repaint range, a personal recording selected as a reference, and the prepared SFT folder import](mobile-storyboard/concept/iphone-audio-recordings-models.png)
 
-- **Audio studio.** Choose Change part of a clip. Take the source from Library or Files. Each mode family keeps its own brief, so the music brief does not reappear under Describe the change, and only one next step shows at a time: the recording first, then the model. Shade 0:04 to 0:08 on the source waveform and give both endpoints an editable value. Redraw uses the selected range. Reimagine a clip and Match a clip’s sound use the same layout with their respective source and reference selectors.
-- **Sound library.** Switch from Takes to Recordings. Import Room tone.wav from Files. Use as reference takes the recording into Compose, while Add to Mix makes a lane. In an empty collection, keep the import action under the same title. A search with zero matches offers Clear search.
-- **Studio models.** Show the SFT pack first, with the supported 15s/30s lengths and its approximate 9.5 GB disk requirement. Import, validation, cancellation and retry stay in that row. Optional Turbo comes after SFT. Playback and editing remain accessible during initial setup.
+- **Compose, from audio.** Choose Change part of a clip. The masthead reads *Audio studio.* Take the source from Library or Files. Each mode family keeps its own brief, so the music brief does not reappear under Describe the change, and only one next step shows at a time: the recording first, then the model. Shade 0:04 to 0:08 on the source waveform and give both endpoints an editable value. Redraw uses the selected range. Reimagine a clip and Match a clip’s sound use the same layout with their respective source and reference selectors.
+- **Library.** Under *Track library.*, switch from Takes to Recordings. Import Room tone.wav from Files. Use as reference takes the recording into Compose, while Add to Mix makes a lane. In an empty collection, keep the import action under the same title. A search with zero matches offers Clear search.
+- **Models.** Under *Studio models.*, show the Detailed model (SFT) first, with the supported 15s/30s lengths and its approximate 9.5 GB disk requirement. Import, validation, cancellation and retry stay in that row. The optional Fast model (Turbo) comes after it. Playback and editing remain accessible during initial setup.
 
 ## Compose and audition on iPad
 
@@ -63,7 +63,7 @@ In a wide window the sidebar, collection and player can coexist. Selecting a tak
 
 ![Proposed iPad editor showing two aligned waveforms, a shared playhead and the selected piano lane’s gain and pan](mobile-storyboard/concept/ipad-editor.png)
 
-**iPad.** Add the piano take and room recording to a mix. Keep both lanes on one time ruler. The selected lane’s gain and pan sit below them. Trim & position, Split at playhead and Reimagine stay adjacent to the lane they affect. Mix Check offers a preview, Apply and Undo. Export offers a stereo mix or aligned tracks.
+**iPad.** Open Mix, whose masthead reads *Mix editor.*, and add the piano take and room recording. Keep both lanes on one time ruler. The selected lane’s gain and pan sit below them. Trim & position, Split at playhead and Reimagine stay adjacent to the lane they affect. Mix Check offers a preview, Apply and Undo. Export offers a stereo mix or aligned tracks.
 
 ![Proposed compact editor with the same two lanes visible above the selected track’s lower sheet](mobile-storyboard/concept/iphone-editor.png)
 
