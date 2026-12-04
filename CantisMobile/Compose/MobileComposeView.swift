@@ -50,7 +50,8 @@ struct MobileComposeView: View {
     @State private var restedEnding: UUID?
     /// The pressing's sleeve has been handed to the take-ready pill.
     @State private var handedOff = false
-    @State private var pressingSleeve = CGRect.zero
+    /// Where the pressing's sleeve is, read only when it is handed over, so following it never redraws the page.
+    @State private var pressingSleeve = MobileSleeveFrame()
     @State private var pressedTakes = 0
     @State private var onScreen = false
 
@@ -931,7 +932,7 @@ struct MobileComposeView: View {
                                  outcome: ended ? run.status : nil, cancelling: studio.cancelling, room: room,
                                  wide: wide, foldedHeroWidth: folded, sleeveHidden: handedOff,
                                  cancel: { studio.cancel() }, settled: { pressingRested(run.id) },
-                                 onSleeveFrame: { pressingSleeve = $0 })
+                                 onSleeveFrame: { [pressingSleeve] in pressingSleeve.rect = $0 })
     }
 
     /// A render that ends while its page is on screen stays there while the pressing comes to rest.
@@ -962,7 +963,7 @@ struct MobileComposeView: View {
     /// pill in instead.
     private func closeEnding() {
         guard let run = ending else { return }
-        let sleeve = pressingSleeve
+        let sleeve = pressingSleeve.rect
         if run.status == .complete, !reduceMotion, onScreen, !sleeve.isEmpty, !sleeve.isInfinite, !sleeve.isNull {
             sleeveSession?.handoff = MobileSleeveHandoff(id: run.id, title: run.libraryTitle, tags: run.libraryTags,
                                                          origin: sleeve)
@@ -1232,6 +1233,11 @@ struct MobileJacketButtonStyle: ButtonStyle {
 
 /// Reports whether the inline primary button is fully inside the visible page,
 /// below the scroll-edge bar and above the tab bar, status pills and keyboard.
+/// A frame kept outside SwiftUI's observation, for geometry that is only read in response to an event.
+@MainActor private final class MobileSleeveFrame {
+    var rect = CGRect.zero
+}
+
 private struct InlineActionTracker: ViewModifier {
     let viewport: String
     @Binding var visible: Bool
