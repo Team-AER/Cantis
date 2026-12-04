@@ -110,9 +110,7 @@ private struct GeneralSettingsPane: View {
     /// The tour is a sheet on the studio window, so that window comes forward
     /// (or opens) before the tour starts and Settings closes.
     private func replayTour() {
-        let studio = NSApp.windows.first {
-            $0.identifier?.rawValue.hasPrefix(CantisApp.studioWindowID) == true && ($0.isVisible || $0.isMiniaturized)
-        }
+        let studio = Self.studioWindow { $0.isVisible || $0.isMiniaturized }
         if let studio {
             if studio.isMiniaturized { studio.deminiaturize(nil) }
             studio.makeKeyAndOrderFront(nil)
@@ -120,12 +118,21 @@ private struct GeneralSettingsPane: View {
             openWindow(id: CantisApp.studioWindowID)
         }
         engine.isOnboarding = true
-        // Close Settings only after the studio window exists, or the app would
-        // quit with its last window.
+        // Close Settings only once a studio window is on screen, or the app would quit with its last window.
+        // If none appears, Settings stays open.
         Task { @MainActor in
-            await Task.yield()
-            dismiss()
+            for _ in 0..<40 {
+                if Self.studioWindow(where: \.isVisible) != nil {
+                    dismiss()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
+    }
+
+    private static func studioWindow(where matches: (NSWindow) -> Bool) -> NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(CantisApp.studioWindowID) == true && matches($0) }
     }
 }
 
