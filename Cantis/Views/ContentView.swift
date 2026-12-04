@@ -239,6 +239,9 @@ struct ContentView: View {
         }
     }
 
+    /// The page on screen. Compose's two starting points share one page.
+    private var page: SidebarSection { (sidebarViewModel.selectedSection ?? .generate).destination }
+
     private var workspace: some View {
         GeometryReader { proxy in
             let docked = proxy.size.width < playerStripBreakpoint
@@ -260,6 +263,10 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab.
+                .id(page)
+                .transition(.opacity)
+                .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
 
                 if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {
                     if docked {
