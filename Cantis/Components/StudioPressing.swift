@@ -129,8 +129,10 @@ struct StudioPressing: View {
                     // Nothing of the print shows before the render has advanced, not even an anti-aliased edge.
                     // Reduce Motion develops the print in place instead of running it across.
                     .opacity(printed < 0.002 ? 0 : (reduceMotion ? printed : 1) * ink)
+                    // One mask throughout, so the print completing never cross-fades two masks and dims the art.
+                    // At 1 the edge covers the whole jacket.
                     .mask {
-                        if reduceMotion || printed >= 1 {
+                        if reduceMotion {
                             Rectangle()
                         } else {
                             PressingPrintEdge(printed: printed, style: .mask)
