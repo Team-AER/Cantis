@@ -73,7 +73,7 @@ final class GenerationViewModel {
 
     var missingInput: String? {
         if let hint = engine.busyHint { return hint }
-        if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Describe your music to get started." }
+        if (typingBrief ?? prompt).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Describe your music to get started." }
         if mode.requiresSourceAudio && sourceAudioURL == nil { return "Choose a source clip." }
         if mode.requiresReferAudio && referAudioURL == nil { return "Choose a reference clip." }
         if mode.requiresSourceAudio && sourceDuration == nil { return "Choose a readable audio file." }
@@ -98,7 +98,7 @@ final class GenerationViewModel {
             return
         }
         typingBrief = text
-        writeTypedPrompt("")
+        writeTypedPrompt(String(characters[0]))
         briefTyping = Task { [weak self] in
             let clock = ContinuousClock()
             let start = clock.now

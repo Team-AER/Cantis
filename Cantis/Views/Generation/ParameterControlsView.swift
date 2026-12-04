@@ -26,9 +26,6 @@ struct ParameterControlsView: View {
             if !isLayer { MusicModelPicker() }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 205), spacing: 24, alignment: .leading)],
                       alignment: .leading, spacing: 18) {
-                helped("Higher values give more varied takes") {
-                    SliderControl(label: "Variation", value: $draft.variance, range: 0...1, unit: "")
-                }
                 helped("More steps take longer and add detail.") {
                     SliderControl(label: "Steps", value: Binding(
                         get: { Double(draft.numSteps) },

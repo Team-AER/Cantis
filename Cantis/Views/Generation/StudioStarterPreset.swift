@@ -70,10 +70,11 @@ struct StudioStarterPreset: Identifiable, Equatable {
     var styles: String { tags.prefix(2).map(\.capitalized).joined(separator: " · ") }
     var length: String { Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) }
 
+    /// A brief that is still typing in counts as written.
     @MainActor
     func matches(_ draft: GenerationViewModel) -> Bool {
-        draft.prompt == prompt && draft.lyrics == lyricTemplate && draft.tags == tags
-            && draft.duration == duration && draft.variance == variance
+        (draft.typingBrief ?? draft.prompt) == prompt && draft.lyrics == lyricTemplate && draft.tags == tags
+            && draft.duration == duration
     }
 
     @MainActor

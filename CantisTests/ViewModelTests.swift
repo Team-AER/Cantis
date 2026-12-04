@@ -56,8 +56,9 @@ final class ViewModelTests: XCTestCase {
     func testPresetBriefTypesOnAndFinishesWithTheWholeBrief() async throws {
         let draft = GenerationViewModel(engine: NativeInferenceEngine())
         draft.typeBrief("Warm tape piano", over: .milliseconds(120))
-        XCTAssertEqual(draft.prompt, "")
+        XCTAssertEqual(draft.prompt, "W")
         XCTAssertEqual(draft.typingBrief, "Warm tape piano")
+        XCTAssertNil(draft.missingInput, "The brief being typed counts, so Generate stays available.")
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(draft.prompt, "Warm tape piano")
         XCTAssertNil(draft.typingBrief)
