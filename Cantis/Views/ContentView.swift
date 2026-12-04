@@ -13,6 +13,8 @@ struct ContentView: View {
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openSettings) private var openSettings
+    @Environment(RecordingLibraryViewModel.self) private var recordings
     @AppStorage("studio.pianoWelcomeSeen") private var pianoWelcomeSeen = false
     @State private var didBootstrap = false
     @State private var showLowRAMWarning = false
@@ -103,7 +105,10 @@ struct ContentView: View {
             withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebarViewModel.showPlayer = true }
         }
         #if DEBUG
-        .task { await DemoRender.drive(generationViewModel, sidebar: sidebarViewModel, in: modelContext) }
+        .task {
+            await DemoDriver.drive(draft: generationViewModel, sidebar: sidebarViewModel, history: historyViewModel,
+                                   recordings: recordings, context: modelContext, openSettings: openSettings)
+        }
         #endif
         .task {
             guard !didBootstrap else { return }

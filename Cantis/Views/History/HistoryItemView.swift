@@ -15,7 +15,7 @@ struct HistoryItemView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
                     .font(.headline)
-                    .lineLimit(2, reservesSpace: true)
+                    .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 4) {
                     if track.isFavorite {

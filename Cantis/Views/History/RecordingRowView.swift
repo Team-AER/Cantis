@@ -47,7 +47,7 @@ struct RecordingRowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(recording.title)
                     .font(.headline)
-                    .lineLimit(2, reservesSpace: true)
+                    .lineLimit(2)
                     .truncationMode(.middle)
                 Group {
                     if !available {

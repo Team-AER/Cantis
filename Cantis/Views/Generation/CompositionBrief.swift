@@ -4,6 +4,9 @@ struct CompositionBrief: View {
     let action: StudioAction
     var redraw = false
     let showSetup: () -> Void
+    /// What the render is doing, set on the Length row between the chips and Generate so a render starting or
+    /// ending never adds a row.
+    var status: AnyView? = nil
 
     @Environment(GenerationViewModel.self) private var draft
 
@@ -31,14 +34,18 @@ struct CompositionBrief: View {
                 AudioImportView()
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    lengthControl
-                    Spacer(minLength: 0)
+                HStack(alignment: .center, spacing: 18) {
+                    // The chips keep their one-line layout; the status takes what is left.
+                    lengthControl.fixedSize(horizontal: true, vertical: false)
+                    statusSlot(minimum: 120)
                     renderAction
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     lengthControl
-                    renderAction.frame(maxWidth: .infinity, alignment: .trailing)
+                    HStack(alignment: .center, spacing: 18) {
+                        statusSlot(minimum: 0)
+                        renderAction
+                    }
                 }
             }
             if !draft.mode.requiresSourceAudio && draft.duration > 240 {
@@ -46,6 +53,14 @@ struct CompositionBrief: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// The status takes the room between the chips and the action, or is a spacer when there is none.
+    private func statusSlot(minimum: CGFloat) -> some View {
+        Group {
+            if let status { status } else { Color.clear.frame(height: 1) }
+        }
+        .frame(minWidth: status == nil ? 0 : minimum, maxWidth: .infinity, alignment: .leading)
     }
 
     private var renderAction: some View {

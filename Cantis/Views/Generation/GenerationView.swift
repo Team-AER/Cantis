@@ -10,6 +10,8 @@ struct GenerationView: View {
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tagText = ""
+    /// A saved take has settled into the player, so its status can go.
+    @State private var takeSettled = false
     @State private var lyricsExpanded = false
 
     var body: some View {
@@ -31,9 +33,11 @@ struct GenerationView: View {
             if let sound = engine.draftSound {
                 DraftSoundCard(sound: sound)
             }
-            VStack(alignment: .leading, spacing: 14) {
-                CompositionBrief(action: action, showSetup: showSetup)
-                statusRow
+            CompositionBrief(action: action, showSetup: showSetup, status: AnyView(status))
+            if let modelError {
+                Label(modelError, systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             PresetListView()
             TagEditorView(tags: viewModel.tags, draftTag: $tagText, onAddTag: viewModel.addTag, onRemoveTag: viewModel.removeTag)
@@ -63,39 +67,41 @@ struct GenerationView: View {
         .animation(reduceMotion ? nil : StudioMotion.quick, value: settings.advancedStudio)
     }
 
-    /// The render's phase, percentage and bar, or a note when nothing renders. The row keeps one height in every
-    /// state, so a render starting or ending never moves the presets, tags or lyrics below it.
-    private var statusRow: some View {
-        ZStack(alignment: .topLeading) {
-            StudioRenderStatus(phase: renderPhase, fraction: viewModel.progress)
+    /// The render's phase, percentage and bar on the Length row, or a short note when nothing renders. It sits in
+    /// the room between the chips and Generate, so a render starting or ending never moves the page below it.
+    private var status: some View {
+        ZStack(alignment: .leading) {
+            StudioRenderStatus(phase: renderPhase, fraction: viewModel.progress, inline: true)
             note
                 .transition(.opacity)
         }
-        .frame(maxWidth: .infinity, minHeight: Self.statusHeight, alignment: .topLeading)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: noteID)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("generation-progress-counter")
+        // A saved take's "Take ready" stays only until the pressing settles and the take opens in the player.
+        .task(id: viewModel.state) {
+            takeSettled = false
+            guard viewModel.state == .completed else { return }
+            try? await Task.sleep(for: reduceMotion ? .milliseconds(600) : StudioPressing.handoff)
+            if !Task.isCancelled { takeSettled = true }
+        }
     }
 
     private var modelError: String? {
         if case .error(let message) = engine.modelState { message } else { nil }
     }
 
-    /// One callout line, the gap and the bar.
-    private static let statusHeight: CGFloat = 28
-
     private var renderPhase: String? {
         guard modelError == nil else { return nil }
         switch viewModel.state {
         case .preparing, .generating: return viewModel.progressMessage
-        case .completed: return "Take ready"
+        case .completed: return takeSettled ? nil : "Take ready"
         case .idle, .failed: return nil
         }
     }
 
     /// Identifies which note shows, so notes cross-fade rather than snap.
     private var noteID: String {
-        if let message = modelError { return "model:" + message }
         switch viewModel.state {
         case .failed(let message): return "failed:" + message
         case .idle where engine.modelState.isReady: return "hint:" + (viewModel.missingInput ?? "")
@@ -104,23 +110,20 @@ struct GenerationView: View {
     }
 
     @ViewBuilder private var note: some View {
-        if let message = modelError {
-            Label(message, systemImage: "exclamationmark.circle")
-                .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if case .failed(let message) = viewModel.state {
-            HStack(alignment: .firstTextBaseline) {
+        if modelError == nil, case .failed(let message) = viewModel.state {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Label(message, systemImage: "exclamationmark.circle")
                     .foregroundStyle(StudioPalette.pink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer()
+                    .lineLimit(2)
+                    .help(message)
+                Spacer(minLength: 0)
                 Button("Dismiss") { viewModel.state = .idle }
                     .buttonStyle(.borderless)
                     .foregroundStyle(StudioPalette.ink)
             }
-            .font(.callout)
-        } else if viewModel.state == .idle, engine.modelState.isReady, let hint = viewModel.missingInput {
-            Label(hint, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+            .font(.caption)
+        } else if modelError == nil, viewModel.state == .idle, engine.modelState.isReady, let hint = viewModel.missingInput {
+            Label(hint, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
     }
 }
