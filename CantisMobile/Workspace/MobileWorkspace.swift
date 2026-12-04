@@ -25,7 +25,7 @@ enum MobileSidebarChoice: String {
     /// Below this width Mix needs the room, so the automatic sidebar folds to icons there.
     static let mixCollapseWidth: CGFloat = 1100
 
-    /// `folded` is true while a half-open hinge creases the window. The automatic sidebar then folds to icons
+    /// `folded` is true while an unfolded hinge creases the window. The automatic sidebar then folds to icons
     /// on every page, so each half of the screen holds one column of the page.
     func isCollapsed(in section: MobileSection, width: CGFloat, folded: Bool = false) -> Bool {
         switch self {
@@ -103,9 +103,12 @@ struct MobileWorkspace: View {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
     }
 
-    /// Where a half-open hinge creases the window, in global coordinates. Only the sidebar layout follows it;
-    /// a phone layout is already one column.
-    private var foldLine: CGFloat? { isWide ? MobileFold.foldLine(halfOpen: halfOpen, windowSize: windowSize) : nil }
+    /// Where an unfolded hinge creases the window, in global coordinates, half open or held flat. Only the sidebar
+    /// layout follows it; a phone layout is already one column. Held flat the crease is faint, but a control or a
+    /// jacket lying across it still reads as broken, so the open screen keeps the same two halves as the half-open one.
+    private var foldLine: CGFloat? {
+        isWide ? MobileFold.foldLine(creased: halfOpen || unfolded, windowSize: windowSize) : nil
+    }
 
     private var sidebarCollapsed: Bool {
         sidebarChoice.isCollapsed(in: selection, width: width, folded: foldLine != nil)

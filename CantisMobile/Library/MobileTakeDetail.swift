@@ -18,6 +18,7 @@ struct MobileTakeDetail: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mobileHingeLine) private var hingeLine
     @AccessibilityFocusState private var titleFocused: Bool
     @ScaledMetric(relativeTo: .title) private var compactTitle = 34.0
     @ScaledMetric(relativeTo: .largeTitle) private var regularTitle = 46.0
@@ -30,6 +31,18 @@ struct MobileTakeDetail: View {
     @State private var arrived = false
     /// Whether the page faded in when it first appeared. A page already on screen when asked to fade stays put.
     @State private var enteredFading: Bool?
+    /// The page's frame in global coordinates, to find where an unfolded hinge crosses it.
+    @State private var pageFrame = CGRect.zero
+
+    /// Where an unfolded iPhone Duo's hinge splits the page, as the leading half's width, or nil when no hinge
+    /// crosses it with room for a half on either side. Split, the page reads as a spread: the jacket and its
+    /// record on one side, the take's words, player and actions on the other, so the crease runs between them.
+    private var hingeSplit: CGFloat? {
+        guard !typeSize.isAccessibilitySize, let hingeLine, pageFrame.width > 0 else { return nil }
+        let leading = hingeLine - pageFrame.minX
+        guard leading >= 240, pageFrame.maxX - hingeLine >= 300 else { return nil }
+        return leading
+    }
 
     private var isFavorite: Bool { favorites.contains(run.id) }
     private var playbackEnabled: Bool { studio.active == nil }
@@ -39,23 +52,20 @@ struct MobileTakeDetail: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 23) {
-                title
-                if hasPlayableAudio {
-                    MobilePreviewControls(player: player, url: run.audio, nominalDuration: Double(run.preset.rawValue),
-                                          playbackEnabled: playbackEnabled)
+        Group {
+            if let split = hingeSplit {
+                HStack(spacing: 0) {
+                    jacket(wide: false)
+                        .padding(.horizontal, 24)
+                        .frame(width: split)
+                        .frame(maxHeight: .infinity)
+                    details(jacket: false, wide: false)
                 }
-                if run.status != .complete || !hasPlayableAudio {
-                    Label(recoveryMessage, systemImage: run.status == .complete ? "exclamationmark.circle" : run.status.librarySymbol)
-                        .foregroundStyle(.secondary)
-                }
-                actions
+            } else {
+                details(jacket: true, wide: wide)
             }
-            .padding(.horizontal, wide ? 28 : 20)
-            .padding(.top, wide ? 28 : 10)
-            .padding(.bottom, 24)
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pageFrame = $0 }
         .opacity((enteredFading ?? fadesIn) && !arrived ? 0 : 1)
         .background(StudioPalette.backdrop)
         .onAppear {
@@ -88,11 +98,37 @@ struct MobileTakeDetail: View {
         }
     }
 
-    private var title: some View {
+    private func jacket(wide: Bool) -> some View {
+        ListeningJacket(name: run.libraryTitle, tags: run.libraryTags, wide: wide,
+                        hidden: sleeveInFlight, onFrame: onSleeveFrame)
+    }
+
+    private func details(jacket showsJacket: Bool, wide: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 23) {
+                title(jacket: showsJacket, wide: wide)
+                if hasPlayableAudio {
+                    MobilePreviewControls(player: player, url: run.audio, nominalDuration: Double(run.preset.rawValue),
+                                          playbackEnabled: playbackEnabled)
+                }
+                if run.status != .complete || !hasPlayableAudio {
+                    Label(recoveryMessage, systemImage: run.status == .complete ? "exclamationmark.circle" : run.status.librarySymbol)
+                        .foregroundStyle(.secondary)
+                }
+                actions
+            }
+            // Beside the jacket, across the hinge, the words start a gutter's width from the crease.
+            .padding(.leading, showsJacket ? (wide ? 28 : 20) : 24)
+            .padding(.trailing, wide ? 28 : 20)
+            .padding(.top, wide || !showsJacket ? 28 : 10)
+            .padding(.bottom, 24)
+        }
+    }
+
+    private func title(jacket showsJacket: Bool, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !typeSize.isAccessibilitySize {
-                ListeningJacket(name: run.libraryTitle, tags: run.libraryTags, wide: wide,
-                                hidden: sleeveInFlight, onFrame: onSleeveFrame)
+            if showsJacket && !typeSize.isAccessibilitySize {
+                jacket(wide: wide)
             }
             HStack {
                 Text(run.started, format: .dateTime.month(.wide).day().year())

@@ -1,8 +1,8 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Where a half-open hinge creases this window, as an x position in global coordinates, or nil when
-    /// nothing folds across it. Two-column pages put their gutter on it, so the crease never runs through
+    /// Where an unfolded hinge creases this window, half open or held flat, as an x position in global coordinates,
+    /// or nil when nothing folds across it. Two-column pages put their gutter on it, so the crease never runs through
     /// a control and each half of a book-held iPhone Duo reads as a page of its own.
     @Entry var mobileFoldLine: CGFloat?
     /// Where the hinge runs down this window whenever the device is unfolded, held flat or half open, as an x
@@ -30,11 +30,10 @@ enum MobileFold {
         return leading
     }
 
-    /// The crease of a window `size` wide and tall, given the hinge's state. Only a half-open hinge that runs
-    /// top to bottom counts: held flat, the crease is barely visible and the regular layout reads best, and a
-    /// window taller than it is wide has been turned so the hinge lies across it.
-    static func foldLine(halfOpen: Bool, windowSize: CGSize) -> CGFloat? {
-        guard halfOpen, windowSize.width > windowSize.height else { return nil }
+    /// The crease of a window `size` wide and tall, given whether the hinge creases it. Only a hinge that runs top
+    /// to bottom counts: a window taller than it is wide has been turned so the hinge lies across it.
+    static func foldLine(creased: Bool, windowSize: CGSize) -> CGFloat? {
+        guard creased, windowSize.width > windowSize.height else { return nil }
         return windowSize.width / 2
     }
 

@@ -327,11 +327,18 @@ struct MobileLibraryView: View {
                 .id("library-header")
                 let searchable = !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) || !query.isEmpty
                 if sizeClass == .regular && !typeSize.isAccessibilitySize {
-                    // With room to spare, the switch hugs its segments and search runs on beside it.
-                    HStack(spacing: 12) {
+                    // With room to spare, the switch hugs its segments and search runs on beside it. Across an
+                    // unfolded hinge the switch keeps to the leading side and search starts past the crease, on
+                    // the same gutter as the grid below.
+                    let split = MobileFold.leadingWidth(foldLine: hingeLine, rowMinX: controlRow.minX,
+                                                        rowWidth: controlRow.width, gutter: 32,
+                                                        minimumLeading: 200, minimumTrailing: 200)
+                    HStack(spacing: split == nil ? 12 : 32) {
                         collectionPicker
+                            .frame(width: split, alignment: .leading)
                         if searchable { searchField } else { Spacer(minLength: 0) }
                     }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { controlRow = $0 }
                     .padding(.bottom, 14)
                 } else {
                     collectionPicker.padding(.bottom, 14)
@@ -496,6 +503,9 @@ struct MobileLibraryView: View {
                 emptySearch
             } else {
                 MobileLibraryEmptyRecordings(canImport: canImport) { showingImporter = true }
+                    // Across an unfolded hinge the invitation keeps to the leading half, so its sentence and
+                    // ghost rows never run over the crease.
+                    .frame(maxWidth: foldedColumnWidth, alignment: .leading)
             }
         } else {
             Divider().overlay(StudioPalette.rule)
@@ -508,17 +518,27 @@ struct MobileLibraryView: View {
         }
     }
 
+    /// The width of the page's leading half when an unfolded hinge splits the wide control row, or nil.
+    private var foldedColumnWidth: CGFloat? {
+        guard let hingeLine, controlRow.width > 0 else { return nil }
+        let width = hingeLine - controlRow.minX - 16
+        return width >= 280 && width < controlRow.width ? width : nil
+    }
+
     /// How a grid cell or row comes and goes as the collection changes.
     private var cellTransition: AnyTransition {
         reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity)
     }
 
-    /// Sleeves fill the row: larger in the wide layout, where the row is long. Across an unfolded iPhone Duo the
-    /// columns are sized so a gutter runs down the hinge rather than a jacket.
+    /// Sleeves fill the row: larger in the wide layout, where the row is long. A wide collection kept to one half
+    /// of an unfolded iPhone Duo, beside its player, is too short a row for two large sleeves, so it takes the
+    /// smaller ones and keeps a pair rather than one lone jacket. Across an unfolded iPhone Duo the columns are
+    /// sized so a gutter runs down the hinge rather than a jacket.
     private func sleeveColumns(wide: Bool) -> [GridItem] {
         guard !typeSize.isAccessibilitySize else { return [GridItem(.flexible())] }
-        let minimum: CGFloat = wide ? 170 : 135
-        let maximum: CGFloat = wide ? 240 : 205
+        let large = wide && gridRow.maxX - gridRow.minX >= 2 * 170 + 16
+        let minimum: CGFloat = large ? 170 : 135
+        let maximum: CGFloat = large ? 240 : 205
         if let columns = MobileFold.hingeColumns(hinge: hingeLine, rowMinX: gridRow.minX, rowMaxX: gridRow.maxX,
                                                   minimum: minimum, maximum: maximum, spacing: 16, hingeGutter: 32) {
             return columns.map { GridItem(.fixed($0.width), spacing: $0.spacing, alignment: .top) }

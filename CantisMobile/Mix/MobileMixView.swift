@@ -49,6 +49,8 @@ struct MobileMixView: View {
     @State private var resumeAfterScrub = false
     @State private var inspectorRequested = false
     @State private var inspectorExpanded = false
+    /// Where the empty mix's page starts, in global coordinates, so an unfolded hinge can split it.
+    @State private var emptyMinX: CGFloat = 0
     @State private var showingMixer = false
     @State private var dropTargeted = false
     @State private var drops = 0
@@ -257,7 +259,12 @@ struct MobileMixView: View {
             // the Mixer's position scrubber joins the row where it fits and otherwise takes a line below it.
             if let hinge {
                 foldedToolbar(leading: hinge, gutter: gutter)
-                if showingMixer { positionSlider.disabled(mix.busy) }
+                if showingMixer {
+                    // The scrubber stays under the transport, in the leading half, rather than running over the crease.
+                    positionSlider.disabled(mix.busy)
+                        .frame(width: hinge)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 regularToolbar
             }
@@ -268,7 +275,8 @@ struct MobileMixView: View {
             ZStack(alignment: .top) {
                 if showingMixer {
                     ScrollView {
-                        MobileMixMixer(mix: mix, select: selectMixerTrack)
+                        MobileMixMixer(mix: mix, select: selectMixerTrack,
+                                       hingeSplit: hinge.map { (leading: $0, gutter: gutter) })
                             .padding(.bottom, 28)
                     }
                     .transition(MobileMixMotion.swap(reduceMotion))
@@ -332,8 +340,12 @@ struct MobileMixView: View {
                 importAudio
             }
             .disabled(mix.busy)
+            // Across an unfolded hinge the invitation and its lanes keep to the leading half, so no sentence or
+            // lane runs over the crease; the masthead still spans the page above them.
+            .frame(maxWidth: foldLine.map { $0 - emptyMinX - 20 }.flatMap { $0 >= 300 ? $0 : nil }, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { emptyMinX = $0 }
     }
 
     /// A new selection cross-fades the track's controls in place: the column itself does not move.

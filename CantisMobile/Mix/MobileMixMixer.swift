@@ -3,8 +3,15 @@ import SwiftUI
 struct MobileMixMixer: View {
     let mix: MobileMixStudio
     let select: (MixTrack) -> Void
+    /// Across an unfolded hinge, the leading half's width and the gutter on the crease: strips then stand two to a
+    /// row, one in each half, so no fader or pan control runs over the fold.
+    var hingeSplit: (leading: CGFloat, gutter: CGFloat)? = nil
 
     private var columns: [GridItem] {
+        if let hingeSplit {
+            return [GridItem(.fixed(hingeSplit.leading), spacing: hingeSplit.gutter, alignment: .top),
+                    GridItem(.flexible(), alignment: .top)]
+        }
         let channel = GridItem(.flexible(), spacing: 14, alignment: .top)
         if mix.session.tracks.count <= 2 {
             return Array(repeating: channel, count: max(1, mix.session.tracks.count))
