@@ -226,8 +226,8 @@ struct StudioPressing: View {
 }
 
 /// The record's rotation: a speed and the angle it had when that speed was set, so the turntable can change speed
-/// with progress without jumping, and coast to rest when the render ends.
-private struct Platter {
+/// with progress without jumping, and coast to rest when the render ends. Shared with the iPhone and iPad render page.
+struct Platter {
     static let spinDown = 0.6
     private static let fullSpeed = 100.0 / 3
 
@@ -276,7 +276,7 @@ private struct Platter {
 }
 
 /// The printed marks on a record's label, which show it turning.
-private struct VinylLabelMark: View {
+struct VinylLabelMark: View {
     var body: some View {
         Canvas { context, size in
             let side = min(size.width, size.height)

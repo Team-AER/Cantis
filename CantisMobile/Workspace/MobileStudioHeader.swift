@@ -54,4 +54,19 @@ struct MobileStudioHeader<Details: View, Artwork: View>: View {
 @MainActor @Observable
 final class MobileSleeveSession {
     var hasPresented = false
+    /// The take Compose is pressing on screen. Until Compose hands its sleeve over, Compose's take-ready pill waits.
+    var pressing: UUID?
+    /// A pressed take's sleeve on its way from Compose's pressing into the take-ready pill.
+    var handoff: MobileSleeveHandoff?
+}
+
+/// A finished take's sleeve leaving Compose's pressing for the take-ready pill, in global coordinates. The
+/// destination is known once the pill has been laid out.
+struct MobileSleeveHandoff: Equatable {
+    let id: UUID
+    let title: String
+    let tags: [String]
+    let origin: CGRect
+    var destination: CGRect?
+    var landed = false
 }
