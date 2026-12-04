@@ -12,6 +12,19 @@ private enum MobileSection: String, CaseIterable, Identifiable {
         case .models: "cube"
         }
     }
+
+    /// Destinations in the tab bar. Models is reached from the Compose masthead on a phone,
+    /// and from the foot of the sidebar when there is room for one.
+    static func tabs(wide: Bool) -> [Self] { wide ? allCases : [.compose, .library, .mix] }
+
+    var shortcut: KeyEquivalent? {
+        switch self {
+        case .compose: "1"
+        case .library: "2"
+        case .mix: "3"
+        case .models: nil
+        }
+    }
 }
 
 struct MobileWorkspace: View {
@@ -27,6 +40,9 @@ struct MobileWorkspace: View {
     @State private var sleeveSession = MobileSleeveSession()
     @State private var composeWaveforms = MobileComposeWaveforms()
     @State private var notice: String?
+    @State private var isWide = false
+    @State private var showingModels = false
+    @State private var composePresenting = false
 
     private var activity: MobileRenderActivity? {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
@@ -38,7 +54,7 @@ struct MobileWorkspace: View {
             HStack(spacing: 0) {
                 if wide { sidebar }
                 TabView(selection: $selection) {
-                    ForEach(MobileSection.allCases) { section in
+                    ForEach(MobileSection.tabs(wide: wide)) { section in
                         Tab(section.rawValue, systemImage: section.symbol, value: section) {
                             Group {
                                 if section == .library {
@@ -53,6 +69,22 @@ struct MobileWorkspace: View {
                 }
                 .tabViewStyle(.tabBarOnly)
             }
+            .onChange(of: wide, initial: true) { _, wide in
+                isWide = wide
+                if wide, showingModels {
+                    showingModels = false
+                    selection = .models
+                } else if !wide, selection == .models {
+                    selection = .compose
+                    showingModels = true
+                }
+            }
+        }
+        .background { keyboardShortcuts }
+        .sheet(isPresented: $showingModels) { modelsSheet }
+        .sensoryFeedback(.start, trigger: studio.active?.id) { _, id in id != nil }
+        .sensoryFeedback(.success, trigger: studio.latestResultID) { _, id in
+            id != nil && studio.history.first { $0.id == id }?.status == .complete
         }
         .environment(sleeveSession)
         .background(StudioPalette.backdrop.ignoresSafeArea())
@@ -127,8 +159,60 @@ struct MobileWorkspace: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .contentShape(.hoverEffect, Capsule())
+        .hoverEffect(.highlight)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("workspace-nav-\(section.rawValue)")
+    }
+
+    /// On a phone Models opens over the current page. With a sidebar it is a destination of its own.
+    private func openModels() {
+        if isWide { selection = .models } else { showingModels = true }
+    }
+
+    private var modelsSheet: some View {
+        MobileModelsView(studio: studio, installer: installer)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button("Done") { showingModels = false }
+                        .buttonStyle(MobileStudioButtonStyle(.secondary))
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("models-done")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+            }
+            .environment(\.horizontalSizeClass, .compact)
+            .environment(sleeveSession)
+            .presentationDragIndicator(.visible)
+            .presentationBackground(StudioPalette.backdrop)
+            .tint(StudioPalette.ink)
+            .preferredColorScheme(.dark)
+    }
+
+    /// Hardware keyboard: ⌘1–⌘3 switch destinations and ⌘, opens Models. Compose owns ⌘↩.
+    /// Both stand aside while Compose or the workspace is presenting, so a sheet cannot be stranded.
+    private var keyboardShortcuts: some View {
+        let presenting = composePresenting || notice != nil
+        return ZStack {
+            ForEach(MobileSection.tabs(wide: false)) { section in
+                if let key = section.shortcut {
+                    Button(section.rawValue) {
+                        showingModels = false
+                        selection = section
+                    }
+                    .keyboardShortcut(key, modifiers: .command)
+                }
+            }
+            Button("Models") { openModels() }
+                .keyboardShortcut(",", modifiers: .command)
+        }
+        .disabled(presenting)
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func openInMix(_ url: URL) {
@@ -153,7 +237,8 @@ struct MobileWorkspace: View {
     @ViewBuilder private func workspace(_ section: MobileSection) -> some View {
         switch section {
         case .compose:
-            MobileComposeView(studio: studio, waveforms: composeWaveforms) { selection = .models }
+            MobileComposeView(studio: studio, waveforms: composeWaveforms, presenting: $composePresenting,
+                              openModels: openModels)
                 .disabled(mix.busy || installer.isInstalling)
         case .library:
             MobileLibraryView(studio: studio, player: player, requestedTake: $requestedTake,
@@ -180,6 +265,13 @@ struct MobileWorkspace: View {
     @ViewBuilder private func status(for section: MobileSection) -> some View {
         if section != .compose, let activity {
             MobileRenderStrip(activity: activity) { selection = .compose }
+        } else if section == .compose && (mix.busy || installer.isInstalling) {
+            // Compose is disabled while either runs, so this is its only way back to the work in progress.
+            Button(mix.busy ? "View mix operation" : "View model installation") {
+                if mix.busy { selection = .mix } else { openModels() }
+            }
+            .buttonStyle(MobileStudioButtonStyle(.secondary))
+            .padding(.vertical, 4)
         } else if let id = studio.latestResultID, let result = studio.history.first(where: { $0.id == id }) {
             MobileStatusPill {
                 HStack(spacing: 4) {
@@ -206,12 +298,6 @@ struct MobileWorkspace: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
             }
-        } else if section == .compose && (mix.busy || installer.isInstalling) {
-            Button(mix.busy ? "View mix operation" : "View model installation") {
-                selection = mix.busy ? .mix : .models
-            }
-            .buttonStyle(MobileStudioButtonStyle(.secondary))
-            .padding(.vertical, 4)
         } else if section != .mix && mix.isPlaying {
             MobileStatusPill {
                 HStack {

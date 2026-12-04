@@ -16,6 +16,11 @@ final class WorkspaceTests: XCTestCase {
         let check = app.buttons["Check installed files"]
         reveal(check, in: app)
         check.tap()
+        let done = app.buttons["models-done"]
+        if done.exists {
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5), "The Models sheet should close before the tab bar is used.")
+        }
         navigate("Library", in: app)
         XCTAssertTrue(app.buttons["Recordings"].waitForExistence(timeout: 5))
         navigate("Mix", in: app)
@@ -34,6 +39,48 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertLessThan(brief.frame.maxY, done.frame.maxY)
         done.tap()
         XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    func testCompactTabBarHasThreeDestinations() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
+        guard !app.buttons["workspace-nav-Models"].exists else { return }
+        XCTAssertFalse(app.tabBars.buttons["Models"].exists)
+        // The model status stands in for Models only when it does not repeat the Set up model button.
+        let status = app.buttons["compose-model-status"]
+        let setup = app.buttons["Set up model"]
+        XCTAssertTrue(status.exists || setup.exists)
+        if setup.exists { XCTAssertFalse(status.exists) }
+    }
+
+    func testOpenAdvancedKeepsTheNextStepOnScreen() {
+        let app = XCUIApplication()
+        app.launch()
+        let advanced = app.buttons["Advanced"]
+        reveal(advanced, in: app)
+        advanced.tap()
+        let style = app.buttons["Style & lyrics"]
+        reveal(style, in: app)
+        style.tap()
+        let primary = app.buttons.matching(NSPredicate(format: "label IN %@", ["Generate music", "Set up model", "Redraw", "Reimagine", "Match sound"]))
+        let dock = app.descendants(matching: .any)["compose-dock"]
+        func assertOnePrimary(_ context: String) {
+            // The rule: the dock shows unless the inline button is fully visible; while it shows the inline one is inert.
+            let hittable = (0..<primary.count).map { primary.element(boundBy: $0) }.filter(\.isHittable)
+            XCTAssertEqual(hittable.count, 1, "Exactly one primary action should be reachable \(context).")
+            if dock.exists { XCTAssertEqual(primary.count, 1, "The inline action should be inert while the dock shows \(context).") }
+        }
+        let guidance = app.sliders["Guidance"]
+        reveal(guidance, in: app)
+        assertOnePrimary("with Advanced open")
+        for _ in 0..<3 {
+            app.swipeDown()
+            assertOnePrimary("while scrolling back")
+        }
+        for _ in 0..<5 { app.swipeDown() }
+        assertOnePrimary("at the top of the page")
+        XCTAssertFalse(dock.exists, "The dock should leave once the inline action is fully visible.")
     }
 
     func testTappingStarterArtworkAppliesItsBrief() {
@@ -143,6 +190,22 @@ final class WorkspaceTests: XCTestCase {
     private func navigate(_ title: String, in app: XCUIApplication) {
         let side = app.buttons["workspace-nav-" + title]
         if side.exists && side.isHittable { side.tap(); return }
+        if title == "Models" {
+            // A phone reaches Models from the model status in the Compose masthead once a model is installed,
+            // and from the primary Set up model button before that.
+            navigate("Compose", in: app)
+            let status = app.buttons["compose-model-status"]
+            let setup = app.buttons["Set up model"].firstMatch
+            XCTAssertTrue(status.waitForExistence(timeout: 5) || setup.waitForExistence(timeout: 5))
+            if status.exists {
+                status.tap()
+            } else {
+                reveal(setup, in: app)
+                setup.tap()
+            }
+            XCTAssertTrue(app.descendants(matching: .any)["models-workspace"].firstMatch.waitForExistence(timeout: 5))
+            return
+        }
         let tab = app.tabBars.buttons[title]
         if tab.exists { tab.tap(); return }
         let sidebar = app.collectionViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch

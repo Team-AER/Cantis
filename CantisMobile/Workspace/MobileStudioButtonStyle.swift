@@ -24,6 +24,9 @@ struct MobileStudioButtonStyle: ButtonStyle {
                 }
             }
             .contentShape(Capsule())
+            .contentShape(.hoverEffect, Capsule())
+            // Pointer highlight on iPad; touch input is unaffected.
+            .hoverEffect(.highlight, isEnabled: isEnabled)
             .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)
     }
 }
@@ -51,6 +54,8 @@ struct MobileStudioSegmentStyle: ButtonStyle {
             .frame(minWidth: 44, minHeight: 44)
             .background(selected ? StudioPalette.cobalt : .clear, in: Capsule())
             .contentShape(Capsule())
+            .contentShape(.hoverEffect, Capsule())
+            .hoverEffect(.highlight)
             .opacity(configuration.isPressed ? 0.75 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
     }

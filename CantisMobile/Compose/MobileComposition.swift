@@ -1,11 +1,19 @@
 import Foundation
 
 struct MobileComposition: Codable, Sendable {
+    /// The brief for the current mode family. The other family's brief waits in `inactiveBrief`.
     var prompt = ""
     var tagsText = ""
     var lyrics = ""
     var duration: MobilePreset = .short
-    var mode: GenerationMode = .text2music
+    var mode: GenerationMode = .text2music {
+        didSet {
+            // A music brief does not describe an edit to a clip, so each family keeps its own text.
+            if oldValue.usesAudio != mode.usesAudio { swap(&prompt, &inactiveBrief) }
+        }
+    }
+    /// The brief of the mode family that is not selected: the audio brief while writing from words, and the reverse.
+    var inactiveBrief = ""
     var source: MobileAudioInput?
     var reference: MobileAudioInput?
     var coverReference: MobileAudioInput?
@@ -20,10 +28,28 @@ struct MobileComposition: Codable, Sendable {
     var repaintInjectionRatio = 0.5
 
     var tags: [String] {
-        tagsText.split(whereSeparator: { $0 == "," || $0.isNewline })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        // Repeats are dropped, ignoring case, so every tag is unique.
+        get { Self.tagEntries(in: tagsText) }
+        // Written in the same comma-separated form the starter presets use.
+        set { tagsText = newValue.joined(separator: ", ") }
     }
+
+    /// Unique tags in comma- or line-separated text, in order of first appearance.
+    static func tagEntries(in text: String) -> [String] {
+        var seen = Set<String>()
+        return text.split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    mutating func addTags(from text: String) {
+        let added = Self.tagEntries(in: text)
+        guard !added.isEmpty else { return }
+        tags = Self.tagEntries(in: (tags + added).joined(separator: ","))
+    }
+
+    var wordsBrief: String { mode.usesAudio ? inactiveBrief : prompt }
+    var audioBrief: String { mode.usesAudio ? prompt : inactiveBrief }
 
     var selectedAudio: MobileAudioInput? {
         if mode.requiresReferAudio { return reference }
@@ -123,6 +149,40 @@ struct MobileComposition: Codable, Sendable {
         guard let value = Double(normalized), value.isFinite else { return nil }
         return value
     }
+}
+
+extension MobileComposition {
+    /// Drafts, saved presets and take reports written by earlier builds lack newer keys.
+    /// Every key falls back to the value a new draft starts with.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = MobileComposition()
+        prompt = try values.decodeIfPresent(String.self, forKey: .prompt) ?? defaults.prompt
+        tagsText = try values.decodeIfPresent(String.self, forKey: .tagsText) ?? defaults.tagsText
+        lyrics = try values.decodeIfPresent(String.self, forKey: .lyrics) ?? defaults.lyrics
+        duration = try values.decodeIfPresent(MobilePreset.self, forKey: .duration) ?? defaults.duration
+        // Assigned in an initializer, so the brief swap in `mode`'s observer does not run.
+        mode = try values.decodeIfPresent(GenerationMode.self, forKey: .mode) ?? defaults.mode
+        inactiveBrief = try values.decodeIfPresent(String.self, forKey: .inactiveBrief) ?? defaults.inactiveBrief
+        source = try values.decodeIfPresent(MobileAudioInput.self, forKey: .source)
+        reference = try values.decodeIfPresent(MobileAudioInput.self, forKey: .reference)
+        coverReference = try values.decodeIfPresent(MobileAudioInput.self, forKey: .coverReference)
+        repaintStart = try values.decodeIfPresent(String.self, forKey: .repaintStart) ?? defaults.repaintStart
+        repaintEnd = try values.decodeIfPresent(String.self, forKey: .repaintEnd) ?? defaults.repaintEnd
+        seedText = try values.decodeIfPresent(String.self, forKey: .seedText) ?? defaults.seedText
+        profile = try values.decodeIfPresent(MobileRenderProfile.self, forKey: .profile) ?? defaults.profile
+        compute = try values.decodeIfPresent(MobileDecoderCompute.self, forKey: .compute) ?? defaults.compute
+        scheduleShift = try values.decodeIfPresent(Int.self, forKey: .scheduleShift) ?? defaults.scheduleShift
+        guidance = try values.decodeIfPresent(Double.self, forKey: .guidance) ?? defaults.guidance
+        repaintFadeFrames = try values.decodeIfPresent(Int.self, forKey: .repaintFadeFrames) ?? defaults.repaintFadeFrames
+        repaintInjectionRatio = try values.decodeIfPresent(Double.self, forKey: .repaintInjectionRatio)
+            ?? defaults.repaintInjectionRatio
+    }
+}
+
+extension GenerationMode {
+    /// Modes that start from a recording rather than from words alone.
+    var usesAudio: Bool { requiresSourceAudio || requiresReferAudio }
 }
 
 enum MobileRepaintEndpoint {

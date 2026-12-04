@@ -54,6 +54,114 @@ final class MobileStudioTests: XCTestCase {
         XCTAssertEqual(reopened.draft.reference?.url, copy)
     }
 
+    func testEarlierDraftsDecodeAndEachModeFamilyKeepsItsBrief() throws {
+        // A draft saved before the audio brief and default-decoding were added.
+        let legacy = Data("""
+        {"prompt":"Felt piano","tagsText":"lofi, jazz","lyrics":"","duration":30,"mode":"text2music",
+         "repaintStart":"0","repaintEnd":"5","seedText":"","profile":"sft","compute":"gpu",
+         "scheduleShift":1,"guidance":15,"repaintFadeFrames":10,"repaintInjectionRatio":0.5}
+        """.utf8)
+        var draft = try JSONDecoder().decode(MobileComposition.self, from: legacy)
+        XCTAssertEqual(draft.prompt, "Felt piano")
+        XCTAssertEqual(draft.inactiveBrief, "")
+        XCTAssertEqual(draft.tags, ["lofi", "jazz"])
+
+        let sparse = try JSONDecoder().decode(MobileComposition.self, from: Data(#"{"prompt":"Pads"}"#.utf8))
+        XCTAssertEqual(sparse.prompt, "Pads")
+        XCTAssertEqual(sparse.duration, .short)
+        XCTAssertEqual(sparse.profile, .sft)
+
+        draft.mode = .repaint
+        XCTAssertEqual(draft.prompt, "")
+        XCTAssertEqual(draft.wordsBrief, "Felt piano")
+        draft.prompt = "Bring the drums forward"
+        draft.mode = .cover
+        XCTAssertEqual(draft.prompt, "Bring the drums forward")
+        draft.mode = .text2music
+        XCTAssertEqual(draft.prompt, "Felt piano")
+        XCTAssertEqual(draft.audioBrief, "Bring the drums forward")
+
+        let reopened = try JSONDecoder().decode(MobileComposition.self, from: JSONEncoder().encode(draft))
+        XCTAssertEqual(reopened.mode, .text2music)
+        XCTAssertEqual(reopened.prompt, "Felt piano")
+        XCTAssertEqual(reopened.audioBrief, "Bring the drums forward")
+
+        draft.tags = ["electronic", "synth"]
+        XCTAssertEqual(draft.tagsText, "electronic, synth")
+    }
+
+    func testPresetsAndReuseKeepTheOtherFamilysBrief() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let studio = MobileStudio(defaults: defaults)
+        studio.draft.prompt = "Felt piano"
+        studio.draft.mode = .repaint
+        studio.draft.prompt = "Bring the drums forward"
+
+        var stale = MobileComposition()
+        stale.prompt = "Neon synthwave"
+        stale.inactiveBrief = "An old edit"
+        studio.loadPreset(MobileNamedPreset(name: "Neon", composition: stale))
+        XCTAssertEqual(studio.draft.mode, .text2music)
+        XCTAssertEqual(studio.draft.prompt, "Neon synthwave")
+        XCTAssertEqual(studio.draft.audioBrief, "Bring the drums forward")
+
+        var cover = MobileComposition()
+        cover.mode = .cover
+        cover.prompt = "Make it a waltz"
+        cover.inactiveBrief = "Old words"
+        let run = RenderMeasurement(id: UUID(), started: .now, preset: .short, prompt: "Make it a waltz", lyrics: "",
+                                    seed: 7, profile: .sft, steps: 60, guidanceScale: 15, decoderCompute: .gpu,
+                                    pairedGuidance: true, composition: cover)
+        studio.reuse(run)
+        XCTAssertEqual(studio.draft.prompt, "Make it a waltz")
+        XCTAssertEqual(studio.draft.wordsBrief, "Neon synthwave")
+        XCTAssertEqual(studio.draft.seedText, "7")
+    }
+
+    func testPendingTagCountsTowardTheBriefAndDuplicatesCollapse() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let studio = MobileStudio(defaults: defaults)
+        studio.draft = MobileComposition()
+        XCTAssertEqual(studio.validationIssue, "Describe your music or add a style tag.")
+        studio.pendingTag = "synth"
+        XCTAssertNil(studio.validationIssue)
+        studio.commitPendingTag()
+        XCTAssertEqual(studio.pendingTag, "")
+        XCTAssertEqual(studio.draft.tags, ["synth"])
+
+        studio.draft.tagsText = "Lofi, jazz, lofi,, Jazz"
+        XCTAssertEqual(studio.draft.tags, ["Lofi", "jazz"])
+        studio.pendingTag = "JAZZ, piano"
+        studio.commitPendingTag()
+        XCTAssertEqual(studio.draft.tagsText, "Lofi, jazz, piano")
+    }
+
+    func testLibraryRecordingFillsTheSourceWithoutAnotherImport() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "Room tone.caf")
+        try writeTone(to: file)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = MobileLibraryStore(root: directory.appending(path: "library"))
+        let recording = try await library.importRecording(from: file)
+        let studio = MobileStudio(defaults: defaults, libraryStore: library)
+        studio.draft.mode = .repaint
+        XCTAssertEqual(MobileComposeAction(studio: studio).missingAudio, true)
+        XCTAssertEqual(MobileComposeAction(studio: studio).needsSetup, false)
+        try studio.useRecording(recording, in: .source)
+        XCTAssertEqual(studio.draft.source?.url, library.recordingURL(recording))
+        XCTAssertEqual(MobileComposeAction(studio: studio).missingAudio, false)
+        let count = await library.contents().recordings.count
+        XCTAssertEqual(count, 1)
+    }
+
     private func writeTone(to url: URL) throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let file = try AVAudioFile(forWriting: url, settings: format.settings)
