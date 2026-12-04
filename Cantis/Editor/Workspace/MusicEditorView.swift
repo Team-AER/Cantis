@@ -78,8 +78,9 @@ struct MusicEditorView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard !model.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-            model.importFiles(urls)
+            let audio = AudioDrop.audioFiles(urls)
+            guard !model.busy, !audio.isEmpty else { return false }
+            model.importFiles(audio)
             return true
         } isTargeted: { isTargeted = $0 }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
@@ -350,6 +351,18 @@ struct MusicEditorView: View {
             }
             .coordinateSpace(.named(trackReorderSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
+            .onDrop(of: [.fileURL], delegate: LaneDropDelegate(enabled: !model.busy, hover: { location in
+                let target = location.flatMap { insertion(at: $0, moving: []) }
+                if target != trackInsertion { trackInsertion = target }
+            }, drop: { urls, location in
+                let audio = AudioDrop.audioFiles(urls)
+                guard !audio.isEmpty else { return }
+                let target = insertion(at: location, moving: [])
+                let index = target.flatMap { target in
+                    trackIDs.firstIndex(of: target.trackID).map { $0 + (target.edge == .bottom ? 1 : 0) }
+                }
+                model.importFiles(audio, at: index)
+            }))
         }.disabled(model.busy)
     }
 
@@ -661,6 +674,44 @@ private enum EditorSheet: Identifiable {
         case .renameTrack(let track): "rename" + track.id.uuidString
         case .timing(let track): "timing" + track.id.uuidString
         case .separate(let track): "separate" + track.id.uuidString
+        }
+    }
+}
+
+/// Audio dropped on the lanes lands between them: the hovered half of a lane shows the
+/// insertion line, and a drop below the last lane adds to the end.
+private struct LaneDropDelegate: DropDelegate {
+    let enabled: Bool
+    let hover: (CGPoint?) -> Void
+    let drop: ([URL], CGPoint) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { enabled && info.hasItemsConforming(to: [.fileURL]) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        hover(info.location)
+        return DropProposal(operation: .copy)
+    }
+
+    func dropExited(info: DropInfo) { hover(nil) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        hover(nil)
+        let providers = info.itemProviders(for: [.fileURL])
+        guard enabled, !providers.isEmpty else { return false }
+        let location = info.location
+        Task { @MainActor in
+            var urls: [URL] = []
+            for provider in providers {
+                if let url = await Self.fileURL(from: provider) { urls.append(url) }
+            }
+            drop(urls, location)
+        }
+        return true
+    }
+
+    @MainActor private static func fileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
         }
     }
 }
