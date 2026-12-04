@@ -1,4 +1,5 @@
 import AVFAudio
+import CryptoKit
 import Foundation
 
 struct MobilePersonalRecording: Codable, Identifiable, Sendable {
@@ -74,7 +75,19 @@ actor MobileLibraryStore {
         }
     }
 
+    /// The outcome of an import. `reused` is true when the library already held a byte-identical file.
+    struct ImportResult: Sendable {
+        let recording: MobilePersonalRecording
+        let reused: Bool
+    }
+
     func importRecording(from source: URL) throws -> MobilePersonalRecording {
+        try importRecordingReusingDuplicates(from: source).recording
+    }
+
+    /// Copies the file into the library unless a recording with the same bytes is already there,
+    /// in which case the existing recording is returned and nothing is added.
+    func importRecordingReusingDuplicates(from source: URL) throws -> ImportResult {
         try Task.checkCancellation()
         let originalName = source.lastPathComponent
         guard Self.validFilename(originalName) else { throw RecordingError.invalidAudio }
@@ -90,13 +103,65 @@ actor MobileLibraryStore {
         let copy = audioFolder.appending(component: originalName, directoryHint: .notDirectory)
         try copyAudio(from: source, to: copy)
 
+        let fingerprint = try Self.fingerprint(of: copy)
+        if let existing = try duplicate(of: fingerprint) {
+            return ImportResult(recording: existing, reused: true)
+        }
         let duration = try Self.audioDuration(copy)
         let recording = MobilePersonalRecording(id: id, originalName: originalName,
                                                 createdAt: .now, duration: duration)
         try JSONEncoder().encode(recording).write(to: staging.appending(path: "recording.json"), options: .atomic)
+        try? Data(fingerprint.digest.utf8).write(to: staging.appending(path: Self.digestFile), options: .atomic)
         try Task.checkCancellation()
         try files.moveItem(at: staging, to: destination)
-        return recording
+        return ImportResult(recording: recording, reused: false)
+    }
+
+    /// Where a recording's sleeve waveform is cached. Deleting the recording removes it too.
+    nonisolated func waveformCacheURL(_ recording: MobilePersonalRecording) -> URL {
+        recordingDirectory(recording.id).appending(path: "waveform.peaks", directoryHint: .notDirectory)
+    }
+
+    private struct Fingerprint {
+        let size: Int
+        let digest: String
+    }
+
+    private static let digestFile = "audio.sha256"
+
+    /// Size is compared first so only same-length files are hashed. Recordings imported before
+    /// digests were stored get theirs computed once and saved beside the audio.
+    private func duplicate(of fingerprint: Fingerprint) throws -> MobilePersonalRecording? {
+        for recording in contents().recordings {
+            try Task.checkCancellation()
+            let audio = recordingURL(recording)
+            guard let size = try? audio.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == fingerprint.size else { continue }
+            let cache = recordingDirectory(recording.id).appending(path: Self.digestFile, directoryHint: .notDirectory)
+            let digest: String
+            if let data = try? Data(contentsOf: cache), let saved = String(data: data, encoding: .utf8), saved.count == 64 {
+                digest = saved
+            } else {
+                guard let computed = try? Self.fingerprint(of: audio).digest else { continue }
+                try? Data(computed.utf8).write(to: cache, options: .atomic)
+                digest = computed
+            }
+            if digest == fingerprint.digest { return recording }
+        }
+        return nil
+    }
+
+    private static func fingerprint(of url: URL) throws -> Fingerprint {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        var size = 0
+        while true {
+            try Task.checkCancellation()
+            guard let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty else { break }
+            size += data.count
+            hash.update(data: data)
+        }
+        return Fingerprint(size: size, digest: hash.finalize().map { String(format: "%02x", $0) }.joined())
     }
 
     func deleteRecording(_ id: UUID) throws {
