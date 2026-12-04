@@ -282,6 +282,8 @@ final class GenerationViewModel {
                         )
                         track.soundID = sound?.id
                         track.soundName = sound?.name
+                        track.soundVersionID = sound?.versionID
+                        track.soundVersionName = sound?.versionName
                         try historyService.insert(track)
                         await Task.yield()
                         lastTrack = track

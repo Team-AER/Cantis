@@ -18,6 +18,8 @@ final class GeneratedTrack {
     var format: String
     var soundID: UUID?
     var soundName: String?
+    var soundVersionID: UUID?
+    var soundVersionName: String?
     var isFavorite: Bool
     var createdAt: Date
 

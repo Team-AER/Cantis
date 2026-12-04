@@ -207,3 +207,267 @@ extension SoundLibraryStoreTests {
         XCTAssertFalse(player.ready)
     }
 }
+
+// MARK: - Versions
+
+@MainActor
+final class SoundVersionStoreTests: XCTestCase {
+    private var root: URL!
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-versions-\(UUID())", isDirectory: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// A safetensors file with a valid adapter header and one placeholder factor.
+    private func writeAdapter(to url: URL, metadata extra: [String: String] = [:]) throws {
+        var metadata = ["format": "cantis-turbo-lora-v1", "baseIdentity": "test", "rank": "8", "alpha": "16.0",
+                        "steps": "40", "learningRate": "0.0001"]
+        metadata.merge(extra) { _, new in new }
+        let header: [String: Any] = [
+            "__metadata__": metadata,
+            "decoder.layers.0.selfAttn.qProj.loraA": ["dtype": "F32", "shape": [1, 1], "data_offsets": [0, 4]],
+        ]
+        var json = try JSONSerialization.data(withJSONObject: header)
+        json.append(contentsOf: [UInt8](repeating: 0x20, count: (8 - json.count % 8) % 8))
+        var data = Data()
+        withUnsafeBytes(of: UInt64(json.count).littleEndian) { data.append(contentsOf: $0) }
+        data.append(json)
+        withUnsafeBytes(of: Float(0.5).bitPattern.littleEndian) { data.append(contentsOf: $0) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url)
+    }
+
+    private func pressedVersion(in store: SoundLibraryStore, project: UUID, name: String = "", steps: Int = 40) throws -> SoundVersion {
+        let id = UUID()
+        try writeAdapter(to: store.versionURL(id, in: project), metadata: ["trainingJobID": id.uuidString])
+        return SoundVersion(id: id, name: name, createdAt: .now, steps: steps, learningRate: 1e-4, rank: 8, alpha: 16,
+                            clips: [.init(id: UUID(), name: "take.wav", caption: "Soft keys")],
+                            finalLoss: 0.25, lossCurve: [0.5, 0.4, 0.3])
+    }
+
+    func testProjectSavedBeforeVersionsStillOpens() async throws {
+        let store = SoundLibraryStore(root: root)
+        let id = UUID()
+        let folder = store.directory(id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let legacy = #"{"id":"\#(id.uuidString)","name":"Old piano","clips":[],"updatedAt":700000000}"#
+        try Data(legacy.utf8).write(to: folder.appendingPathComponent("project.json"))
+        let project = try await store.project(id)
+        XCTAssertEqual(project.name, "Old piano")
+        XCTAssertTrue(project.versions.isEmpty)
+        XCTAssertNil(project.activeVersionID)
+        XCTAssertEqual(project.nextVersionName, "Version 1")
+        let listing = try await store.list()
+        XCTAssertEqual(listing.projects.map(\.id), [id])
+        XCTAssertTrue(listing.issues.isEmpty)
+    }
+
+    func testSingleAdapterBecomesVersionOneOnceAndFinishesItsJob() async throws {
+        let store = SoundLibraryStore(root: root)
+        let sound = try await store.create(name: "Tape keys")
+        let jobID = UUID()
+        let adapters = store.adapterDirectory(sound.id)
+        let legacy = adapters.appendingPathComponent("adapter.safetensors")
+        try writeAdapter(to: legacy, metadata: ["trainingJobID": jobID.uuidString, "steps": "120", "learningRate": "0.0002"])
+        // A job marker left by a process that stopped after publishing the adapter.
+        try FileManager.default.createDirectory(at: adapters.appendingPathComponent("Training"), withIntermediateDirectories: true)
+        let marker = SoundTrainingWorkspace.Job(id: jobID, recipe: "r", totalSteps: 120, seed: 1, completedSteps: 115)
+        try JSONEncoder().encode(marker).write(to: adapters.appendingPathComponent("Training/job.json"))
+        XCTAssertNil(SoundTrainingRun.resumeInfo(in: adapters))
+
+        let first = try await store.list()
+        let migrated = try XCTUnwrap(first.projects.first)
+        XCTAssertTrue(first.issues.isEmpty)
+        XCTAssertEqual(migrated.versions.count, 1)
+        let version = try XCTUnwrap(migrated.versions.first)
+        XCTAssertEqual(version.id, jobID)
+        XCTAssertEqual(version.name, "Version 1")
+        XCTAssertEqual(version.number, 1)
+        XCTAssertEqual(version.steps, 120)
+        XCTAssertEqual(version.learningRate, 2e-4, accuracy: 1e-9)
+        XCTAssertEqual(version.origin, .migrated)
+        XCTAssertEqual(migrated.activeVersionID, jobID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.versionURL(jobID, in: sound.id).path))
+        // The moved file still marks the job as finished.
+        XCTAssertNil(SoundTrainingRun.resumeInfo(in: adapters))
+
+        let second = try await SoundLibraryStore(root: root).list()
+        XCTAssertEqual(second.projects.first?.versions.map(\.id), [jobID])
+        XCTAssertEqual(second.projects.first?.nextVersionName, "Version 2")
+    }
+
+    func testVersionFileWithoutManifestEntryIsAdoptedWithItsRecord() async throws {
+        let store = SoundLibraryStore(root: root)
+        let sound = try await store.create(name: "Drums")
+        let id = UUID()
+        let clips = SoundVersionArchive.annotations(name: "Dusty", parentID: nil, clips: [.init(id: UUID(), name: "a.wav", caption: "Brushes")])
+        try writeAdapter(to: store.versionURL(id, in: sound.id),
+                         metadata: clips.merging(SoundVersionArchive.lossAnnotations([0.6, 0.5, 0.4, 0.3])) { _, new in new })
+        let junk = store.versionsDirectory(sound.id).appendingPathComponent("\(UUID()).safetensors")
+        try Data("junk".utf8).write(to: junk)
+
+        let listing = try await store.list()
+        let project = try XCTUnwrap(listing.projects.first)
+        XCTAssertEqual(project.versions.map(\.id), [id])
+        let version = try XCTUnwrap(project.versions.first)
+        XCTAssertEqual(version.name, "Dusty")
+        XCTAssertEqual(version.clips.first?.caption, "Brushes")
+        XCTAssertEqual(version.lossCurve.count, 4)
+        XCTAssertEqual(version.finalLoss ?? 0, 0.3, accuracy: 1e-6)
+        XCTAssertEqual(listing.issues.count, 1, "An unreadable file is reported and left in place.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: junk.path))
+        let again = try await store.list()
+        XCTAssertEqual(again.projects.first?.versions.count, 1)
+    }
+
+    func testCommitRenameNoteActivateAndDeleteVersions() async throws {
+        let store = SoundLibraryStore(root: root)
+        let sound = try await store.create(name: "Keys")
+        let one = try await store.commitVersion(pressedVersion(in: store, project: sound.id), to: sound.id)
+        let two = try await store.commitVersion(pressedVersion(in: store, project: sound.id, name: " Warm room "), to: sound.id)
+        let three = try await store.commitVersion(pressedVersion(in: store, project: sound.id), to: sound.id)
+        XCTAssertEqual([one.name, two.name, three.name], ["Version 1", "Warm room", "Version 3"])
+        XCTAssertEqual([one.number, two.number, three.number], [1, 2, 3])
+        var project = try await store.project(sound.id)
+        XCTAssertEqual(project.versions.map(\.id), [three.id, two.id, one.id])
+        XCTAssertEqual(project.activeVersionID, three.id)
+
+        try await store.renameVersion(one.id, in: sound.id, to: "First take")
+        try await store.editVersionNote(one.id, in: sound.id, note: "  Bright, a little thin.  ")
+        try await store.setActiveVersion(one.id, in: sound.id)
+        do {
+            try await store.renameVersion(one.id, in: sound.id, to: "   ")
+            XCTFail("An empty version name was accepted.")
+        } catch {}
+        // Committing the same version again keeps its number and the name the musician chose.
+        let recommitted = try await store.commitVersion(SoundVersion(id: one.id, name: "", createdAt: .now, steps: 40,
+                                                                     learningRate: 1e-4, rank: 8, alpha: 16), to: sound.id, activate: false)
+        XCTAssertEqual(recommitted.number, 1)
+        XCTAssertEqual(recommitted.name, "First take")
+        XCTAssertEqual(recommitted.note, "Bright, a little thin.")
+        project = try await store.project(sound.id)
+        XCTAssertEqual(project.activeVersionID, one.id)
+        XCTAssertEqual(project.versions.count, 3)
+
+        project = try await store.deleteVersion(one.id, from: sound.id)
+        XCTAssertEqual(project.versions.map(\.id), [three.id, two.id])
+        XCTAssertEqual(project.activeVersionID, three.id, "Deleting the active version activates the newest one left.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.versionURL(one.id, in: sound.id).path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.versionsDirectory(sound.id).path).count, 2)
+        XCTAssertEqual(project.nextVersionName, "Version 4", "A deleted number is never pressed again.")
+        let reopened = try await SoundLibraryStore(root: root).list()
+        XCTAssertEqual(reopened.projects.first?.versions.map(\.id), [three.id, two.id])
+        XCTAssertTrue(reopened.issues.isEmpty)
+    }
+
+    func testDeletingAVersionWaitsForTrainingAndOnlyRetiresItsDraft() async throws {
+        let store = SoundLibraryStore(root: root)
+        let sound = try await store.create(name: "Keys")
+        let kept = try await store.commitVersion(pressedVersion(in: store, project: sound.id), to: sound.id)
+        let removed = try await store.commitVersion(pressedVersion(in: store, project: sound.id), to: sound.id)
+        let engine = NativeInferenceEngine(turboPreviewDirectory: root)
+        try engine.selectSound(.init(id: sound.id, name: sound.name, url: store.versionURL(kept.id, in: sound.id),
+                                     versionID: kept.id, versionName: kept.name))
+
+        var lease: SoundTrainingWorkspace? = try SoundTrainingWorkspace(output: store.adapterDirectory(sound.id))
+        XCTAssertNotNil(lease)
+        do {
+            try await engine.retireSound(sound.id, version: removed.id) { try await store.deleteVersion(removed.id, from: sound.id) }
+            XCTFail("Deleted a version while its sound was training.")
+        } catch AdapterTrainingError.invalid {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.versionURL(removed.id, in: sound.id).path))
+        lease = nil
+
+        try await engine.retireSound(sound.id, version: removed.id) { try await store.deleteVersion(removed.id, from: sound.id) }
+        XCTAssertEqual(engine.draftSound?.versionID, kept.id, "The draft used another version.")
+        try await engine.retireSound(sound.id, version: kept.id) { try await store.deleteVersion(kept.id, from: sound.id) }
+        XCTAssertNil(engine.draftSound)
+        let project = try await store.project(sound.id)
+        XCTAssertTrue(project.versions.isEmpty)
+        XCTAssertNil(project.activeVersionID)
+    }
+
+    func testExportedVersionImportsWithItsNameNoteAndRecord() async throws {
+        let store = SoundLibraryStore(root: root)
+        let source = try await store.create(name: "Keys")
+        var version = try await store.commitVersion(pressedVersion(in: store, project: source.id, name: "Late room", steps: 200), to: source.id)
+        try await store.editVersionNote(version.id, in: source.id, note: "Slow ballads")
+        let noted = try await store.project(source.id)
+        version = try XCTUnwrap(noted.version(version.id))
+        let exported = root.appendingPathComponent("Export/Keys – Late room.safetensors")
+        try FileManager.default.createDirectory(at: exported.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await store.exportVersion(version.id, in: source.id, to: exported)
+        let header = try SoundVersionArchive.validate(exported)
+        XCTAssertNotNil(header.metadata[SoundVersionArchive.Key.record])
+        XCTAssertEqual(header.metadata["format"], "cantis-turbo-lora-v1")
+        let original = try SafetensorsReader(url: store.versionURL(version.id, in: source.id))
+        XCTAssertEqual(try header.floats("decoder.layers.0.selfAttn.qProj.loraA"), try original.floats("decoder.layers.0.selfAttn.qProj.loraA"))
+
+        let target = try await store.create(name: "Borrowed")
+        let imported = try await store.importVersion(from: exported, into: target.id)
+        XCTAssertNotEqual(imported.id, version.id)
+        XCTAssertEqual(imported.name, "Late room")
+        XCTAssertEqual(imported.note, "Slow ballads")
+        XCTAssertEqual(imported.steps, 200)
+        XCTAssertEqual(imported.lossCurve, version.lossCurve)
+        XCTAssertEqual(imported.number, 1)
+        XCTAssertEqual(imported.origin, .imported)
+        let project = try await store.project(target.id)
+        XCTAssertEqual(project.activeVersionID, imported.id)
+
+        let junk = root.appendingPathComponent("not-a-version.safetensors")
+        try Data("{}".utf8).write(to: junk)
+        do {
+            try await store.importVersion(from: junk, into: target.id)
+            XCTFail("Imported a file that isn't a sound version.")
+        } catch {}
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.versionsDirectory(target.id).path).count, 1)
+    }
+
+    func testPendingJobIsFinishedByItsVersionFile() throws {
+        let output = root.appendingPathComponent("Adapter")
+        let workspace = try SoundTrainingWorkspace(output: output)
+        let job = try workspace.begin(output: output, recipe: "recipe", steps: 10, exampleKeys: [], resume: false,
+                                      learningRate: 2e-4, startingVersionID: nil)
+        let info = try XCTUnwrap(SoundTrainingRun.resumeInfo(in: output))
+        XCTAssertEqual(info.totalSteps, 10)
+        XCTAssertEqual(info.learningRate, 2e-4, accuracy: 1e-12)
+        try writeAdapter(to: SoundTrainingWorkspace.publishedVersion(job, output: output), metadata: ["trainingJobID": UUID().uuidString])
+        XCTAssertNotNil(SoundTrainingRun.resumeInfo(in: output), "Another job's version doesn't finish this one.")
+        try writeAdapter(to: SoundTrainingWorkspace.publishedVersion(job, output: output), metadata: ["trainingJobID": job.id.uuidString])
+        XCTAssertNil(SoundTrainingRun.resumeInfo(in: output))
+    }
+
+    func testJobMarkerFromBeforeVersionsResumesWithTheDefaultRecipe() throws {
+        let output = root.appendingPathComponent("Adapter")
+        try FileManager.default.createDirectory(at: output.appendingPathComponent("Training"), withIntermediateDirectories: true)
+        let marker = #"{"id":"\#(UUID().uuidString)","recipe":"r","totalSteps":40,"seed":7,"completedSteps":12}"#
+        try Data(marker.utf8).write(to: output.appendingPathComponent("Training/job.json"))
+        let info = try XCTUnwrap(SoundTrainingRun.resumeInfo(in: output))
+        XCTAssertEqual(info.completedSteps, 12)
+        XCTAssertEqual(info.learningRate, SoundTrainingRecipe.defaultLearningRate)
+        XCTAssertNil(info.startingVersionID)
+        let keys = ["a", "b"]
+        XCTAssertEqual(try SoundTrainingRun.recipe(keys: keys, learningRate: 1e-4, startingVersionID: nil),
+                       try SoundTrainingWorkspace.digest(["turbo-r8-alpha16-dropout0.1-adamw-v1"] + keys))
+        XCTAssertNotEqual(try SoundTrainingRun.recipe(keys: keys, learningRate: 2e-4, startingVersionID: nil),
+                          try SoundTrainingRun.recipe(keys: keys, learningRate: 1e-4, startingVersionID: nil))
+        XCTAssertNotEqual(try SoundTrainingRun.recipe(keys: keys, learningRate: 1e-4, startingVersionID: UUID()),
+                          try SoundTrainingRun.recipe(keys: keys, learningRate: 1e-4, startingVersionID: nil))
+    }
+
+    func testLossSummaryKeepsAnEvenCurveAndASteadyFinalLoss() {
+        let losses = (0..<100).map { Float(1 - Double($0) / 100) }
+        let summary = SoundVersion.summarize(losses)
+        XCTAssertEqual(summary.curve.count, SoundVersion.lossCurvePoints)
+        XCTAssertGreaterThan(summary.curve.first ?? 0, summary.curve.last ?? 1)
+        XCTAssertEqual(summary.final ?? 0, 0.055, accuracy: 1e-4)
+        XCTAssertEqual(SoundVersion.summarize([0.4, 0.3]).curve, [Double(Float(0.4)), Double(Float(0.3))])
+        XCTAssertNil(SoundVersion.summarize([]).final)
+    }
+}

@@ -58,8 +58,9 @@ struct MixGenerationSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 if draft.mode != .instrumentLayer, let sound = engine.draftSound {
-                    Label(sound.name, systemImage: "opticaldisc")
-                        .font(.callout).accessibilityLabel("Personal sound: \(sound.name)")
+                    let named = [sound.name, sound.versionName].compactMap(\.self).joined(separator: " · ")
+                    Label(named, systemImage: "opticaldisc")
+                        .font(.callout).accessibilityLabel("Personal sound: \(named)")
                 }
                 if let preparationError {
                     Label(preparationError, systemImage: "exclamationmark.circle")
