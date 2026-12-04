@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct SetupView: View {
+    /// The tour's width. A narrow window passes less, down to 680 pt.
+    var width: CGFloat = 778
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MusicEditorViewModel.self) private var editor
@@ -79,7 +82,7 @@ struct SetupView: View {
             }
         }
         .padding(.horizontal, 30).padding(.top, 15).padding(.bottom, 22)
-        .frame(width: 778)
+        .frame(width: min(778, max(680, width)))
         .background { PianoSoundField(piano: piano) }
         .background(StudioPalette.backdrop)
         .preferredColorScheme(.dark)

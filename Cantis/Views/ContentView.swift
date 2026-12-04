@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var didBootstrap = false
     @State private var showLowRAMWarning = false
 
+    @State private var windowWidth: CGFloat = 1280
     @State private var playerPanelWidth: CGFloat? = nil
     @State private var dragStartWidth: CGFloat = 0
     @State private var showModelSetup = false
@@ -34,6 +35,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var engine = engine
         mainContent
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onOpenURL { url in
             guard url.isFileURL else { return }
@@ -46,7 +48,8 @@ struct ContentView: View {
             pianoWelcomeSeen = true
             presentLowMemoryWarningIfNeeded()
         }) {
-            SetupView()
+            // Sheets don't shrink with their window, so leave a margin either side.
+            SetupView(width: windowWidth - 40)
         }
         .sheet(item: $mixDraft) { request in
             MixGenerationSheet(request: request, editor: editor) { track, instrument in
@@ -254,15 +257,14 @@ struct ContentView: View {
                             .fill(Color(nsColor: .separatorColor))
                             .frame(height: 1)
                             .accessibilityHidden(true)
-                        playerPanel(docked: true)
-                            .frame(height: playerStripHeight)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else {
                         resizeDivider(totalWidth: proxy.size.width)
-                        playerPanel(docked: false)
-                            .frame(width: resolvedPlayerWidth(totalWidth: proxy.size.width))
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
+                    // One call site keeps the player's state when the window crosses the breakpoint.
+                    playerPanel(docked: docked)
+                        .frame(width: docked ? nil : resolvedPlayerWidth(totalWidth: proxy.size.width),
+                               height: docked ? playerStripHeight : nil)
+                        .transition(.move(edge: docked ? .bottom : .trailing).combined(with: .opacity))
                 }
             }
         }
