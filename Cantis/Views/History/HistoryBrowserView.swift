@@ -1,6 +1,7 @@
 import AppKit
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct HistoryBrowserView: View {
     let addToMix: (GeneratedTrack) -> Void
