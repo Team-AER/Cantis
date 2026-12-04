@@ -31,12 +31,18 @@ final class PlayerContinuityTests: XCTestCase {
         player.willPlay = { starts += 1 }
         player.load(track: music)
         player.seek(to: 0.3)
+        let seekPosition = player.currentTime
         player.playPause()
-        try await Task.sleep(for: .milliseconds(150))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while player.currentTime <= seekPosition + 0.02, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let positionBeforeRemount = player.currentTime
+        XCTAssertGreaterThan(positionBeforeRemount, seekPosition + 0.02)
         player.load(track: music)
         XCTAssertTrue(player.isPlaying)
         XCTAssertTrue(player.hasActivePlayback)
-        XCTAssertGreaterThanOrEqual(player.currentTime, 0.9 - 0.01)
+        XCTAssertGreaterThanOrEqual(player.currentTime, positionBeforeRemount)
         player.yieldPlayback()
         let position = player.currentTime
         XCTAssertFalse(player.isPlaying)
