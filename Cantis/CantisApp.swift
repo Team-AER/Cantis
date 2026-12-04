@@ -60,7 +60,7 @@ struct CantisApp: App {
 
     init() {
         ErrorMonitoring.start()
-        let settings = SettingsViewModel()
+        let settings = Self.isSoundDemo ? SettingsViewModel(defaults: Self.demoDefaults) : SettingsViewModel()
         let engine = NativeInferenceEngine(settings: settings)
         let mixRoot = Self.isLayoutAudit
             ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Mix-Audit-\(UUID())")
@@ -77,9 +77,14 @@ struct CantisApp: App {
         _playerViewModel = State(initialValue: player)
         _sidebarViewModel = State(initialValue: sidebar)
         _soundTraining = State(initialValue: SoundTrainingService(engine: engine))
-        soundLibrary = Self.isLayoutAudit
-            ? SoundLibraryStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Audit-\(UUID())"))
-            : SoundLibraryStore()
+        if let demo = Self.demoSoundsRoot {
+            soundLibrary = SoundLibraryStore(root: demo)
+            sidebar.selectedSection = .soundLibrary
+        } else {
+            soundLibrary = Self.isLayoutAudit
+                ? SoundLibraryStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Audit-\(UUID())"))
+                : SoundLibraryStore()
+        }
         _engine = State(initialValue: engine)
         let draft = GenerationViewModel(engine: engine)
         _settingsViewModel = State(initialValue: settings)
@@ -90,7 +95,7 @@ struct CantisApp: App {
                 for: GeneratedTrack.self,
                 Preset.self,
                 Tag.self,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.isLayoutAudit)
+                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.isLayoutAudit || Self.isSoundDemo)
             )
             modelContainerError = nil
         } catch {
@@ -113,6 +118,35 @@ struct CantisApp: App {
         #endif
     }
 
+    /// `--ui-demo-sounds` (Debug only) seeds a temporary sound library. See `DemoSounds`.
+    static var isSoundDemo: Bool {
+        #if DEBUG
+        DemoSounds.isEnabled
+        #else
+        false
+        #endif
+    }
+
+    private static var demoDefaults: UserDefaults {
+        #if DEBUG
+        DemoSounds.defaults
+        #else
+        .standard
+        #endif
+    }
+
+    /// The seeded demo library, or nil outside the demo.
+    private static var demoSoundsRoot: URL? {
+        #if DEBUG
+        guard DemoSounds.isEnabled else { return nil }
+        do { try DemoSounds.seed() }
+        catch { AppLogger.shared.error("Couldn’t seed the demo sound library: \(error)", category: .app) }
+        return DemoSounds.root
+        #else
+        nil
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup(id: Self.studioWindowID) {
             if let modelContainer {
@@ -126,6 +160,7 @@ struct CantisApp: App {
                     .environment(settingsViewModel)
                     .environment(engine)
                     .environment(soundTraining)
+                    .environment(\.soundLibrary, soundLibrary)
                     .modelContainer(modelContainer)
                     .onAppear {
                         appDelegate.onTerminate = {
