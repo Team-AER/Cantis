@@ -25,7 +25,7 @@ enum MobileSidebarChoice: String {
     /// Below this width Mix needs the room, so the automatic sidebar folds to icons there.
     static let mixCollapseWidth: CGFloat = 1100
 
-    /// `folded` is true while a half-open hinge creases the window. The automatic sidebar then folds to icons
+    /// `folded` is true while an unfolded hinge creases the window. The automatic sidebar then folds to icons
     /// on every page, so each half of the screen holds one column of the page.
     func isCollapsed(in section: MobileSection, width: CGFloat, folded: Bool = false) -> Bool {
         switch self {
@@ -97,15 +97,18 @@ struct MobileWorkspace: View {
     /// The workspace's one spring: the sidebar arriving, leaving and folding to icons.
     private static let sidebarSpring = MobileStudioMotion.panel
     /// A pressed sleeve settling into the take-ready pill, and travelling on from it into the take's page.
-    static let handoffSpring = Animation.spring(duration: 0.55, bounce: 0.1)
+    static let handoffSpring = StudioMotion.travel
 
     private var activity: MobileRenderActivity? {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
     }
 
-    /// Where a half-open hinge creases the window, in global coordinates. Only the sidebar layout follows it;
-    /// a phone layout is already one column.
-    private var foldLine: CGFloat? { isWide ? MobileFold.foldLine(halfOpen: halfOpen, windowSize: windowSize) : nil }
+    /// Where an unfolded hinge creases the window, in global coordinates, half open or held flat. Only the sidebar
+    /// layout follows it; a phone layout is already one column. Held flat the crease is faint, but a control or a
+    /// jacket lying across it still reads as broken, so the open screen keeps the same two halves as the half-open one.
+    private var foldLine: CGFloat? {
+        isWide ? MobileFold.foldLine(creased: halfOpen || unfolded, windowSize: windowSize) : nil
+    }
 
     private var sidebarCollapsed: Bool {
         sidebarChoice.isCollapsed(in: selection, width: width, folded: foldLine != nil)
@@ -607,20 +610,29 @@ private struct MobileStatusPlacement<Status: View>: ViewModifier {
     let kind: String
     @ViewBuilder let status: Status
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The pane the page's pill belongs to, which the page reports.
+    @State private var lane = MobileStatusLane()
 
     private var arriving: some View {
         status
+            .environment(\.mobileStatusLane, lane)
             .transition(MobileStatusPillMotion.transition(reduceMotion: reduceMotion))
             .animation(MobileStatusPillMotion.animation(reduceMotion: reduceMotion), value: kind)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                lane.pill = kind.isEmpty || frame.height < 1 ? nil : frame
+            }
     }
 
     func body(content: Content) -> some View {
         if barred {
             content
+                .environment(\.mobileStatusLane, lane)
                 .scrollEdgeEffectStyle(.soft, for: .bottom)
                 .safeAreaBar(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
         } else {
-            content.safeAreaInset(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
+            content
+                .environment(\.mobileStatusLane, lane)
+                .safeAreaInset(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
         }
     }
 }

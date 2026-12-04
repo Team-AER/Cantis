@@ -48,6 +48,14 @@ struct MobileComposeView: View {
     @State private var recentRecordings: [MobilePersonalRecording] = []
     /// The preset shelf's width inside the page margins.
     @State private var shelfWidth: CGFloat = 0
+    /// The frame of the row of jackets under the desk, presets or recent takes, in global coordinates.
+    @State private var shelfFrame: CGRect?
+    @State private var scrollPosition = ScrollPosition()
+    @State private var scrollOffset: CGFloat = 0
+    @Environment(\.mobileStatusLane) private var statusLane
+    /// Whether the person has scrolled the page since it last opened at the masthead. Until they do, a pill
+    /// arriving over the preset shelf moves the page a little so the shelf rests above it.
+    @State private var scrolledByHand = false
     /// The shelf's title has no room for the All presets link beside it, so the link closes the shelf.
     @State private var shelfLinkAtEnd = false
     /// A render that has just ended, held on the page while its pressing comes to rest.
@@ -131,7 +139,7 @@ struct MobileComposeView: View {
                                     .transition(.opacity)
                             }
                         }
-                        .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35),
+                        .animation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout,
                                    value: stageRun == nil)
                     }
                     .padding(.top, topPadding)
@@ -147,13 +155,37 @@ struct MobileComposeView: View {
                 }
                 .onChange(of: studio.active?.id) { old, id in
                     inlineActionFrame = nil
-                    if id != nil { scroll.scrollTo(renderAnchor, anchor: .top) }
+                    if id != nil {
+                        scroll.scrollTo(renderAnchor, anchor: .top)
+                        scrolledByHand = false
+                    }
                     renderChanged(from: old, to: id)
+                }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting { scrolledByHand = true }
+                }
+                .scrollPosition($scrollPosition)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
+                    scrollOffset = offset
                 }
             }
         }
         .coordinateSpace(.named(Self.viewport))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
+        // A pill arriving along the bottom over the shelf's captions, while the page still rests where it opened,
+        // eases the page up just enough for the whole shelf to rest above it.
+        .onChange(of: statusLane?.pill) { old, pill in
+            guard old == nil, let pill, !scrolledByHand, stageRun == nil, let shelf = shelfFrame else { return }
+            let deficit = shelf.maxY + 12 - pill.minY
+            guard deficit > 0, shelf.minY < pill.minY - 60 else { return }
+            Task {
+                // After the form has settled in for the pill.
+                try? await Task.sleep(for: .milliseconds(80))
+                withAnimation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout) {
+                    scrollPosition.scrollTo(y: scrollOffset + deficit)
+                }
+            }
+        }
         .background(StudioPalette.backdrop)
         .onAppear {
             onScreen = true
@@ -252,11 +284,18 @@ struct MobileComposeView: View {
         HStack(alignment: .top, spacing: Self.columnGap) {
             VStack(alignment: .leading, spacing: two ? 28 : (compact ? 22 : 26)) {
                 writingDesk
-                if two {
-                    recentTakes
-                } else if !studio.starterPresets.isEmpty {
-                    presetShelf(sidebar: false, jackets: true)
+                // The row of jackets under the desk is what a pill arriving below could cover at rest.
+                Group {
+                    if two {
+                        recentTakes
+                    } else if !studio.starterPresets.isEmpty {
+                        presetShelf(sidebar: false, jackets: true)
+                    }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    shelfFrame = $0.height > 1 ? $0 : nil
+                }
+                .onDisappear { shelfFrame = nil }
                 disclosureControls.disabled(rendering)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -302,7 +341,7 @@ struct MobileComposeView: View {
             // in step with the page's own cross-fade.
             .opacity(stageRun == nil ? 1 : 0)
             .scaleEffect(stageRun == nil || reduceMotion ? 1 : 0.94)
-            .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35), value: stageRun == nil)
+            .animation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout, value: stageRun == nil)
         }
         // The masthead and its model pill stop growing at the first accessibility size, so a large type size
         // leaves room for the page's own content.
@@ -379,24 +418,33 @@ struct MobileComposeView: View {
     private var musicEditor: some View {
         VStack(alignment: .leading, spacing: 14) {
             briefCard
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    durationGroup
-                    Spacer(minLength: 0)
-                    primaryAction(fullWidth: false)
-                }
-                // A narrower column keeps length and action on one row by letting the segments speak for
-                // themselves, as they do on a phone.
-                HStack(spacing: 12) {
+            if typeSize.isAccessibilitySize {
+                // At accessibility sizes the length takes the card's width in roomy segments, and Generate has a
+                // full-width row of its own beneath it.
+                VStack(alignment: .leading, spacing: 14) {
                     durationGroup(labelled: false)
-                    Spacer(minLength: 0)
-                    primaryAction(fullWidth: false)
-                }
-                // Too narrow for one row, as in one half of a half-open iPhone Duo: the length stays with the
-                // brief and the action spans the card's width beneath it, rather than a short button hanging left.
-                VStack(alignment: .leading, spacing: 12) {
-                    durationGroup
                     primaryAction(fullWidth: true)
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        durationGroup
+                        Spacer(minLength: 0)
+                        primaryAction(fullWidth: false)
+                    }
+                    // A narrower column keeps length and action on one row by letting the segments speak for
+                    // themselves, as they do on a phone.
+                    HStack(spacing: 12) {
+                        durationGroup(labelled: false)
+                        Spacer(minLength: 0)
+                        primaryAction(fullWidth: false)
+                    }
+                    // Too narrow for one row, as in one half of a half-open iPhone Duo: the length stays with the
+                    // brief and the action spans the card's width beneath it, rather than a short button hanging left.
+                    VStack(alignment: .leading, spacing: 12) {
+                        durationGroup
+                        primaryAction(fullWidth: true)
+                    }
                 }
             }
         }
@@ -593,7 +641,7 @@ struct MobileComposeView: View {
                     } label: {
                         Text("\(preset.rawValue)s")
                             .monospacedDigit()
-                            .frame(minWidth: 53)
+                            .frame(minWidth: 53, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                     }
                     .buttonStyle(MobileStudioSegmentStyle(selected: selected))
                     .accessibilityLabel("\(preset.rawValue) seconds")
@@ -602,7 +650,7 @@ struct MobileComposeView: View {
             }
             .accessibilityLabel("Clip length")
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
     }
 
     private func primaryAction(fullWidth: Bool) -> some View {
@@ -1006,7 +1054,7 @@ struct MobileComposeView: View {
                                                          origin: sleeve)
             handedOff = true
         }
-        withAnimation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35)) {
+        withAnimation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout) {
             sleeveSession?.pressing = nil
             ending = nil
         }
@@ -1088,10 +1136,14 @@ struct MobileComposeView: View {
                 .contentMargins(.horizontal, shelfInset, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.hidden)
-                // The peek ends at the page's safe edge, softly, rather than running under a side tab bar.
+                // The peek ends at the page's safe edge, softly, rather than running under a side tab bar: the
+                // jacket in part view fades across most of what shows of it, so it reads as one going on round
+                // the corner rather than one cut off.
                 .mask {
+                    let span = max(shelfWidth + 2 * shelfInset, 44)
+                    let fade = min(max(Self.shelfPeek(row: shelfWidth + shelfInset, jacket: jacket) * 0.8, 28), span / 3)
                     LinearGradient(stops: [.init(color: .black, location: 0),
-                                           .init(color: .black, location: 1 - 22 / max(shelfWidth + 2 * shelfInset, 44)),
+                                           .init(color: .black, location: 1 - fade / span),
                                            .init(color: .black.opacity(0), location: 1)],
                                    startPoint: .leading, endPoint: .trailing)
                 }
@@ -1115,6 +1167,13 @@ struct MobileComposeView: View {
         while (row - CGFloat(count + 1) * spacing) / (CGFloat(count + 1) + peek) >= minimum { count += 1 }
         let width = (row - CGFloat(count) * spacing) / (CGFloat(count) + peek)
         return min(max(width, minimum), (minimum * 1.45).rounded()).rounded(.down)
+    }
+
+    /// How much of the last jacket in view shows on a shelf row `row` wide, from the first jacket to the page edge.
+    static func shelfPeek(row: CGFloat, jacket: CGFloat, spacing: CGFloat = 14) -> CGFloat {
+        guard jacket > 0 else { return 0 }
+        let whole = ((row + spacing) / (jacket + spacing)).rounded(.down)
+        return max(0, row - whole * (jacket + spacing))
     }
 
     private func choosePreset(_ preset: MobileNamedPreset) {

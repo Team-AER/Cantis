@@ -3,11 +3,11 @@ import XCTest
 @testable import CantisMobile
 
 final class MobileFoldTests: XCTestCase {
-    func testOnlyAHalfOpenHingeAcrossAWideWindowCreasesIt() {
+    func testOnlyAnUnfoldedHingeAcrossAWideWindowCreasesIt() {
         let inner = CGSize(width: 951, height: 669)
-        XCTAssertEqual(MobileFold.foldLine(halfOpen: true, windowSize: inner), 475.5)
-        XCTAssertNil(MobileFold.foldLine(halfOpen: false, windowSize: inner), "Held flat, the regular layout stays.")
-        XCTAssertNil(MobileFold.foldLine(halfOpen: true, windowSize: CGSize(width: 669, height: 951)),
+        XCTAssertEqual(MobileFold.foldLine(creased: true, windowSize: inner), 475.5)
+        XCTAssertNil(MobileFold.foldLine(creased: false, windowSize: inner), "Folded shut, nothing creases the window.")
+        XCTAssertNil(MobileFold.foldLine(creased: true, windowSize: CGSize(width: 669, height: 951)),
                      "Turned on its side, the hinge lies across the window.")
     }
 

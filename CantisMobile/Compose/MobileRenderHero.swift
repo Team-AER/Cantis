@@ -50,9 +50,9 @@ struct MobileRenderHero: View {
 
     /// Matches `ListeningJacket`, so the take's page in Library continues this composition.
     static let aspect: CGFloat = 1.70
-    private static let slideOut = Animation.spring(duration: 0.6, bounce: 0.12)
-    private static let slideHome = Animation.spring(duration: 0.5, bounce: 0.08)
-    private static let printAdvance = Animation.smooth(duration: 0.45)
+    private static let slideOut = StudioMotion.recordOut
+    private static let slideHome = StudioMotion.recordHome
+    private static let printAdvance = StudioMotion.print
 
     var body: some View {
         GeometryReader { geometry in
@@ -140,7 +140,7 @@ struct MobileRenderHero: View {
             if stage == .pressed {
                 withAnimation(reduceMotion ? MobileStudioMotion.fade : Self.printAdvance) { printed = 1 }
             } else {
-                withAnimation(.easeInOut(duration: 0.45)) { ink = 0 }
+                withAnimation(StudioMotion.print) { ink = 0 }
             }
             guard !reduceMotion else {
                 try? await Task.sleep(for: .milliseconds(400))
@@ -163,8 +163,8 @@ struct MobileRenderHero: View {
             try? await Task.sleep(for: .milliseconds(260))
             guard !Task.isCancelled else { return }
             if stage == .pressed {
-                withAnimation(.easeOut(duration: 0.07)) { nudged = true } completion: {
-                    withAnimation(.spring(duration: 0.4, bounce: 0.3)) { nudged = false }
+                withAnimation(StudioMotion.nudge) { nudged = true } completion: {
+                    withAnimation(StudioMotion.nudgeBack) { nudged = false }
                 }
             }
             settled()
