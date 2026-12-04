@@ -35,7 +35,7 @@ struct TagChip: View {
                 .overlay { Capsule().strokeBorder(selected ? StudioPalette.ink.opacity(0.72) : StudioPalette.rule) }
                 .opacity(configuration.isPressed ? 0.74 : 1)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+                .animation(reduceMotion ? nil : StudioMotion.hover, value: configuration.isPressed)
         }
     }
 }

@@ -136,7 +136,7 @@ struct StudioWritingField: View {
                                   lineWidth: focused ? 1.5 : 1)
                     .allowsHitTesting(false)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
+            .animation(reduceMotion ? nil : StudioMotion.hover, value: focused)
     }
 }
 
@@ -202,7 +202,7 @@ private struct DurationSelector: View {
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.06)))
         .fixedSize()
-        .animation(reduceMotion ? nil : .smooth(duration: 0.21), value: duration)
+        .animation(reduceMotion ? nil : StudioMotion.select, value: duration)
     }
 
     private var highlight: some View {

@@ -95,7 +95,7 @@ struct HistoryBrowserView: View {
         }
         .task { await recordings.reload() }
         .onDisappear { recordings.cancelWaveforms() }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: recordings.loaded)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: recordings.loaded)
         .onChange(of: viewModel.query) { _, _ in
             viewModel.refresh(context: modelContext)
         }
@@ -262,7 +262,7 @@ struct HistoryBrowserView: View {
 
     private func openInPlayer(_ track: GeneratedTrack) {
         viewModel.selectedTrack = track
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = true }
+        withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebar.showPlayer = true }
     }
 
     private var emptyLibrary: some View {
@@ -431,7 +431,7 @@ struct HistoryBrowserView: View {
         recordings.selectedID = recording.id
         if player.loadedPath != path {
             viewModel.selectedTrack = nil
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = false }
+            withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebar.showPlayer = false }
             player.load(path: path)
         }
         if player.loadedPath == path {

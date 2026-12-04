@@ -134,9 +134,9 @@ struct StudioPresetJacket: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
-        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.3), value: pressed)
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: selected)
+        .animation(reduceMotion ? nil : StudioMotion.tapBounce, value: pressed)
         .help(preset.summary)
         .accessibilityLabel(preset.name)
         .accessibilityValue("\(preset.summary), \(Int(preset.duration)) seconds")

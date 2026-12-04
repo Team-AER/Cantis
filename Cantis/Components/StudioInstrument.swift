@@ -32,7 +32,7 @@ struct StudioInstrument: View {
             }
             appeared = true
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.46), value: appeared)
+        .animation(reduceMotion ? nil : StudioMotion.layout, value: appeared)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }

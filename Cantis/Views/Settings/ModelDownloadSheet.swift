@@ -129,7 +129,7 @@ struct ModelDownloadSheet: View {
         .preferredColorScheme(.dark)
         .tint(StudioPalette.cobalt)
         .onAppear { showDetails = settings.advancedStudio }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showDetails)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: showDetails)
     }
 
     private var selected: Bool {

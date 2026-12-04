@@ -150,8 +150,8 @@ struct SoundVersionSleeve: View {
                     .shadow(color: StudioPalette.backdrop.opacity(0.6), radius: 2, x: 2, y: 2)
             }
             .frame(width: side * Self.aspect, height: side, alignment: .leading)
-            .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.08), value: active)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
+            .animation(reduceMotion ? nil : StudioMotion.select, value: active)
+            .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
         }
         .aspectRatio(Self.aspect, contentMode: .fit)
         .accessibilityHidden(true)

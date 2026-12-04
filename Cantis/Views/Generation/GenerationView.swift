@@ -41,7 +41,7 @@ struct GenerationView: View {
             }
             advancedSection
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: viewModel.mode)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: viewModel.mode)
         .padding(.vertical, 24)
         .studioPageWidth()
     }
@@ -57,7 +57,7 @@ struct GenerationView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .clipped()
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: settings.advancedStudio)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: settings.advancedStudio)
     }
 
     @ViewBuilder

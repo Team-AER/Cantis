@@ -26,7 +26,7 @@ struct WorkspaceActivityHost<Content: View>: View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
             .toolbar { WorkspaceToolbar(tasks: tasks, playback: playback, windowWidth: windowWidth) }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: playback?.source)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: playback?.source)
             .onChange(of: draft.state) { _, state in
                 switch state {
                 case .completed: AccessibilityNotification.Announcement("Track saved to the track library.").post()

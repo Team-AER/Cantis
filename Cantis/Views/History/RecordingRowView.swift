@@ -94,7 +94,7 @@ struct RecordingSleeve: View {
                         .overlay { RoundedRectangle(cornerRadius: side * 0.055).strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
                 }
                 .frame(width: side, height: side)
-                .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.12), value: lifted)
+                .animation(reduceMotion ? nil : StudioMotion.panel, value: lifted)
             }
             .aspectRatio(1, contentMode: .fit)
             .accessibilityHidden(true)

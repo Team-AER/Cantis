@@ -14,7 +14,7 @@ struct StudioModePicker: View {
         .background(Color(white: 0.1), in: Capsule())
         .overlay { Capsule().strokeBorder(StudioPalette.rule, lineWidth: 0.7) }
         .fixedSize()
-        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.08), value: settings.advancedStudio)
+        .animation(reduceMotion ? nil : StudioMotion.select, value: settings.advancedStudio)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Studio controls")
         .accessibilityIdentifier("studio-mode")

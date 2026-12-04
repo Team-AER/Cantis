@@ -47,7 +47,7 @@ struct ArrangementStageView: View {
     private var turntable: some View {
         StudioTurntable(engagement: generation.state.isBusy ? 1 : 0)
             .frame(maxWidth: .infinity, maxHeight: 160)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: generation.state.isBusy)
+            .animation(reduceMotion ? nil : StudioMotion.turntableEngagement, value: generation.state.isBusy)
     }
 
     private var status: some View {
@@ -60,7 +60,7 @@ struct ArrangementStageView: View {
                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 if generation.state == .generating {
                     ProgressView(value: generation.progress).tint(StudioPalette.ink)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: generation.progress)
+                        .animation(reduceMotion ? nil : StudioMotion.progress, value: generation.progress)
                         .accessibilityLabel("Generation progress")
                 } else {
                     ProgressView().controlSize(.small)

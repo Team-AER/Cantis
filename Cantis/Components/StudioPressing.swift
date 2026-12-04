@@ -96,7 +96,7 @@ struct StudioPressing: View {
             }
             .frame(width: side, height: side)
             .position(x: proxy.size.width * 0.5, y: proxy.size.height * 0.5)
-            .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.1), value: expanded)
+            .animation(reduceMotion ? nil : StudioMotion.travel, value: expanded)
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
@@ -120,11 +120,11 @@ struct StudioPressing: View {
             try? await Task.sleep(for: .milliseconds(24))
             guard !Task.isCancelled else { return }
             session?.hasPresented = true
-            withAnimation(.spring(duration: 0.8, bounce: 0.08)) { presented = true }
+            withAnimation(StudioMotion.entrance) { presented = true }
         }
         #else
         .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.08)) { presented = true }
+            withAnimation(reduceMotion ? nil : StudioMotion.entrance) { presented = true }
         }
         #endif
     }
@@ -151,7 +151,7 @@ struct StudioPressing: View {
 
     private func show(_ cover: Cover, after old: Cover) {
         guard cover.turnover != old.turnover, !reduceMotion else {
-            withAnimation(reduceMotion ? nil : .smooth(duration: cover.sleeve.mode != old.sleeve.mode ? 0.3 : 0.25)) {
+            withAnimation(reduceMotion ? nil : cover.sleeve.mode != old.sleeve.mode ? StudioMotion.layout : StudioMotion.quick) {
                 shown = cover.sleeve
             }
             return
@@ -159,7 +159,7 @@ struct StudioPressing: View {
         // A turnover turns the sleeve edge-on, swaps the art out of sight and brings the new face round.
         flips &+= 1
         let turn = flips
-        withAnimation(.easeIn(duration: 0.12)) {
+        withAnimation(StudioMotion.turnoverOut) {
             flip = 90
         } completion: {
             guard turn == flips else { return }
@@ -173,7 +173,7 @@ struct StudioPressing: View {
                 // Commit the edge-on pose on the far side first, or the turn would animate back from 90°.
                 try? await Task.sleep(for: .milliseconds(16))
                 guard turn == flips else { return }
-                withAnimation(.easeOut(duration: 0.16)) { flip = 0 }
+                withAnimation(StudioMotion.turnoverIn) { flip = 0 }
             }
         }
     }
@@ -185,7 +185,7 @@ struct StudioPressing: View {
             printing = false
             printsWhenStill = false
             peak = playing ? 1 : max(0, min(progress ?? 0, 0.999))
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.12)) { out = true }
+            withAnimation(reduceMotion ? nil : StudioMotion.recordOut) { out = true }
             if !reduceMotion { platter.set(rpm: Platter.rpm(for: peak), at: .now) }
         case .resting, .pressed:
             guard out else {
@@ -205,7 +205,7 @@ struct StudioPressing: View {
                 }
             }
             platter.rest()
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.08)) { out = false }
+            withAnimation(reduceMotion ? nil : StudioMotion.recordHome) { out = false }
             guard printsWhenStill else { return }
             printsWhenStill = false
             await printSleeve()
@@ -217,7 +217,7 @@ struct StudioPressing: View {
         printing = true
         // Commit the blank jacket before printing onto it. The print runs even if the phase moves on meanwhile.
         try? await Task.sleep(for: .milliseconds(24))
-        withAnimation(.easeInOut(duration: reduceMotion ? 0.35 : 0.7)) {
+        withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.pressingPrint) {
             printed = 1
         } completion: {
             if printed == 1 { printing = false }

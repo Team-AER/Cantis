@@ -53,7 +53,7 @@ private struct MacStudioButton: View {
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+            .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
     }
 }
 

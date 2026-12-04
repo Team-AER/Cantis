@@ -184,7 +184,7 @@ struct PlayerView: View {
                 }
             }
             .frame(height: docked ? 72 : 106)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: display)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: display)
 
             if display == .spectrum {
                 StudioSlider("Playback position",
@@ -316,7 +316,7 @@ private struct TransportButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.93 : 1)
             .brightness(configuration.isPressed ? -0.08 : 0)
-            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.24), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : StudioMotion.tapBounce, value: configuration.isPressed)
     }
 }
 

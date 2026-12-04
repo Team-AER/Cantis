@@ -94,7 +94,7 @@ struct ContentView: View {
                 if let loaded = player.loadedTrack, loaded.isDeleted || loaded.modelContext == nil { player.stop() }
                 return
             }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebarViewModel.showPlayer = true }
+            withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebarViewModel.showPlayer = true }
         }
         .task {
             guard !didBootstrap else { return }
