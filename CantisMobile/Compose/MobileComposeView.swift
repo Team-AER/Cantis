@@ -1136,10 +1136,14 @@ struct MobileComposeView: View {
                 .contentMargins(.horizontal, shelfInset, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.hidden)
-                // The peek ends at the page's safe edge, softly, rather than running under a side tab bar.
+                // The peek ends at the page's safe edge, softly, rather than running under a side tab bar: the
+                // jacket in part view fades across most of what shows of it, so it reads as one going on round
+                // the corner rather than one cut off.
                 .mask {
+                    let span = max(shelfWidth + 2 * shelfInset, 44)
+                    let fade = min(max(Self.shelfPeek(row: shelfWidth + shelfInset, jacket: jacket) * 0.8, 28), span / 3)
                     LinearGradient(stops: [.init(color: .black, location: 0),
-                                           .init(color: .black, location: 1 - 22 / max(shelfWidth + 2 * shelfInset, 44)),
+                                           .init(color: .black, location: 1 - fade / span),
                                            .init(color: .black.opacity(0), location: 1)],
                                    startPoint: .leading, endPoint: .trailing)
                 }
@@ -1163,6 +1167,13 @@ struct MobileComposeView: View {
         while (row - CGFloat(count + 1) * spacing) / (CGFloat(count + 1) + peek) >= minimum { count += 1 }
         let width = (row - CGFloat(count) * spacing) / (CGFloat(count) + peek)
         return min(max(width, minimum), (minimum * 1.45).rounded()).rounded(.down)
+    }
+
+    /// How much of the last jacket in view shows on a shelf row `row` wide, from the first jacket to the page edge.
+    static func shelfPeek(row: CGFloat, jacket: CGFloat, spacing: CGFloat = 14) -> CGFloat {
+        guard jacket > 0 else { return 0 }
+        let whole = ((row + spacing) / (jacket + spacing)).rounded(.down)
+        return max(0, row - whole * (jacket + spacing))
     }
 
     private func choosePreset(_ preset: MobileNamedPreset) {
