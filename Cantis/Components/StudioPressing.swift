@@ -23,9 +23,10 @@ struct StudioPressing: View {
     @State private var peak = 0.0
     @State private var printing = false
     @State private var printed = 1.0
+    @State private var printsWhenStill = false
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(MobileSleeveSession.self) private var session: MobileSleeveSession?
-    @Environment(\.scenePhase) private var scenePhase
     #endif
 
     private struct Sleeve: Equatable {
@@ -80,8 +81,6 @@ struct StudioPressing: View {
                         Rectangle().scaleEffect(x: reduceMotion ? 1 : printed, anchor: .leading)
                     }
                 }
-                // Past edge-on the far side shows, so the art is mirrored back to read the right way round.
-                .scaleEffect(x: flip > 90 ? -1 : 1)
                 .rotation3DEffect(.degrees(flip), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
                 .shadow(color: .black.opacity(0.48), radius: 3, x: 3, y: 3)
                 .rotationEffect(.degrees(out ? -4 : open ? (expanded ? -10 : -6) : -2))
@@ -127,7 +126,7 @@ struct StudioPressing: View {
         if platter.isIdle {
             VinylLabelMark().rotationEffect(.degrees(platter.angle))
         } else {
-            TimelineView(.animation) { context in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: scenePhase != .active)) { context in
                 VinylLabelMark().rotationEffect(.degrees(platter.angle(at: context.date)))
             }
         }
@@ -140,19 +139,24 @@ struct StudioPressing: View {
             }
             return
         }
-        // A turnover flips the sleeve edge-on, swaps the art out of sight and carries on over to land face up.
+        // A turnover turns the sleeve edge-on, swaps the art out of sight and brings the new face round.
         flips &+= 1
         let turn = flips
         withAnimation(.easeIn(duration: 0.12)) {
             flip = 90
         } completion: {
             guard turn == flips else { return }
-            shown = cover.sleeve
-            withAnimation(.easeOut(duration: 0.16)) {
-                flip = 180
-            } completion: {
-                // Turned all the way over, the mirrored art reads exactly as it does unturned.
-                if turn == flips { flip = 0 }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) {
+                shown = cover.sleeve
+                flip = -90
+            }
+            Task {
+                // Commit the edge-on pose on the far side first, or the turn would animate back from 90°.
+                try? await Task.sleep(for: .milliseconds(16))
+                guard turn == flips else { return }
+                withAnimation(.easeOut(duration: 0.16)) { flip = 0 }
             }
         }
     }
@@ -162,34 +166,44 @@ struct StudioPressing: View {
         case .turning:
             printed = 1
             printing = false
+            printsWhenStill = false
             peak = max(0, min(progress ?? 0, 0.999))
             withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.12)) { out = true }
             if !reduceMotion { platter.set(rpm: Platter.rpm(for: peak), at: .now) }
         case .resting, .pressed:
             guard out else {
-                // Nothing is turning. Finish any print a phase change interrupted.
-                printed = 1
-                printing = false
+                // A print that a phase change interrupted before it began still runs.
+                if printing && printed == 0 { await printSleeve() }
                 return
             }
+            // A take that finished keeps its print even if it is acknowledged while the record slows.
+            if phase == .pressed { printsWhenStill = true }
             if !reduceMotion {
                 platter.stop(at: .now)
-                try? await Task.sleep(for: .seconds(Platter.spinDown))
-                guard !Task.isCancelled else { return }
+                // A second phase change during the spin-down waits only for what is left of it.
+                let remaining = platter.remainingSpin(at: .now)
+                if remaining > 0 {
+                    try? await Task.sleep(for: .seconds(remaining))
+                    guard !Task.isCancelled else { return }
+                }
             }
             platter.rest()
             withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.08)) { out = false }
-            guard phase == .pressed else { return }
-            printed = 0
-            printing = true
-            // Commit the blank jacket before printing onto it.
-            try? await Task.sleep(for: .milliseconds(24))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: reduceMotion ? 0.35 : 0.7)) {
-                printed = 1
-            } completion: {
-                if printed == 1 { printing = false }
-            }
+            guard printsWhenStill else { return }
+            printsWhenStill = false
+            await printSleeve()
+        }
+    }
+
+    private func printSleeve() async {
+        printed = 0
+        printing = true
+        // Commit the blank jacket before printing onto it. The print runs even if the phase moves on meanwhile.
+        try? await Task.sleep(for: .milliseconds(24))
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.35 : 0.7)) {
+            printed = 1
+        } completion: {
+            if printed == 1 { printing = false }
         }
     }
 }
@@ -224,6 +238,11 @@ private struct Platter {
         since = date
         self.rpm = rpm
         stopping = false
+    }
+
+    /// Seconds until a stopping record comes to rest.
+    func remainingSpin(at date: Date) -> Double {
+        stopping ? max(0, Self.spinDown - date.timeIntervalSince(since)) : 0
     }
 
     mutating func stop(at date: Date) {
