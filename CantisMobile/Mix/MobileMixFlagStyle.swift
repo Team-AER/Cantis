@@ -20,9 +20,11 @@ struct MobileMixFlagStyle: ButtonStyle {
     let active: Bool
     var circular = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(active ? kind.tint : .white)
             .multilineTextAlignment(.center)
@@ -38,6 +40,10 @@ struct MobileMixFlagStyle: ButtonStyle {
             .contentShape(Capsule())
             .contentShape(.hoverEffect, Capsule())
             .hoverEffect(.highlight)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)
+            // The state flips in place: tint, outline and symbol cross over together; the press answers at once.
+            .animation(MobileStudioMotion.quick, value: active)
+            .animation(MobileStudioMotion.press) {
+                $0.opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)
+            }
     }
 }

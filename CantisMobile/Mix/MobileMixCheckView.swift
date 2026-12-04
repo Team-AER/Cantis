@@ -46,7 +46,7 @@ struct MobileMixCheckView: View {
             .buttonStyle(MobileStudioButtonStyle(.secondary))
             .scrollContentBackground(.hidden)
             .background(StudioPalette.backdrop)
-            .navigationTitle("Mix Check")
+            .navigationTitle("Mix check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -63,7 +63,7 @@ struct MobileMixCheckView: View {
                 report = scanned
                 checked = snapshot
             } catch is CancellationError {
-                if !Task.isCancelled { self.error = "Finish the current operation, then reopen Mix Check." }
+                if !Task.isCancelled { self.error = "Finish the current operation, then reopen Mix check." }
             } catch {
                 self.error = error.localizedDescription
             }
