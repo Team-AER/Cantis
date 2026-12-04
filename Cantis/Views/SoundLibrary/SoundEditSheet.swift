@@ -22,6 +22,7 @@ struct SoundEditSheet: View {
     let save: (String, String, SoundSourceClip.Role, TimeInterval) async throws -> Void
     @Environment(SettingsViewModel.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var name: String
     @State private var caption: String
     @State private var role: SoundSourceClip.Role
@@ -82,6 +83,7 @@ struct SoundEditSheet: View {
                         Button(player == nil ? "Listen to passage" : "Stop listening", systemImage: player == nil ? "play.fill" : "stop.fill") {
                             if player == nil { playPreview(clip) } else { stopPreview() }
                         }
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .disabled(recordingURL == nil)
                     }
                 }

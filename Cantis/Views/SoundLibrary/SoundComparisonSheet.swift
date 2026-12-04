@@ -11,6 +11,7 @@ struct SoundComparisonSheet: View {
     @Environment(PlayerViewModel.self) private var musicPlayer
     @Environment(SoundTrainingService.self) private var trainer
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var caption: String
     @State private var seedText = "42"
     @State private var rendering: Task<Void, Never>?
@@ -68,7 +69,9 @@ struct SoundComparisonSheet: View {
                     Button(transport.playing ? "Pause" : "Play", systemImage: transport.playing ? "pause.fill" : "play.fill") {
                         if !transport.playing { willAudition() }
                         transport.togglePlayback()
-                    }.keyboardShortcut(.space, modifiers: [])
+                    }
+                    .keyboardShortcut(.space, modifiers: [])
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     StudioSlider("Comparison position", value: Binding(get: { transport.position }, set: { transport.seek(to: $0) }),
                                  in: 0...max(0.01, transport.duration), style: .time,
                                  valueText: PlayerTime.string(transport.position) + " of " + PlayerTime.string(transport.duration))

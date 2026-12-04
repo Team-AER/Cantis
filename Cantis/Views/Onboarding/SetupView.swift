@@ -102,6 +102,7 @@ struct SetupView: View {
             let sounding = piano.isPlaying || piano.isAuditioning
             Button(action: toggleSound) {
                 Image(systemName: sounding ? "pause.fill" : "play.fill")
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .font(.system(size: 13, weight: .semibold)).frame(width: 35, height: 35)
                     .foregroundStyle(.black).background(.white, in: Circle()).contentShape(Circle())
             }

@@ -245,6 +245,7 @@ struct MusicEditorView: View {
                     .buttonStyle(.plain).accessibilityLabel("Return to start").help("Return to start")
                 Button(action: model.togglePlayback) {
                     Image(systemName: model.isPlaybackRequested ? "pause.fill" : "play.fill")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 32)
                         .foregroundStyle(.black).background(.white, in: .circle)
                 }.buttonStyle(.plain)
