@@ -70,6 +70,7 @@ struct ArrangementStageView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 if !history.tracks.isEmpty && sidebar.selectedSection != .history {
                     Button("Choose from Track library", systemImage: "clock.arrow.circlepath") {
+                        history.collection = .takes
                         sidebar.selectedSection = .history
                     }
                     .padding(.top, 5)

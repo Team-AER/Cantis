@@ -114,6 +114,8 @@ struct WorkspaceActivityHost<Content: View>: View {
     private func openPlayer(for track: GeneratedTrack?) {
         guard let track, !track.isDeleted, track.modelContext != nil else { return }
         if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
+        // The player shows a take, so Library shows takes beside it.
+        history.collection = .takes
         history.selectedTrack = track
         sidebar.showPlayer = true
     }

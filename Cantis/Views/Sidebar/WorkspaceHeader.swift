@@ -159,13 +159,18 @@ private func workspaceToolbarIcon(_ symbol: String, width: CGFloat) -> some View
 private struct WorkspacePlayerButton: View {
     let width: CGFloat
     @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(HistoryViewModel.self) private var history
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let open = sidebar.showPlayer && (sidebar.selectedSection?.offersPlayer ?? true)
         let title = open ? "Hide player" : "Show player"
         Button {
-            if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
+            if sidebar.selectedSection?.offersPlayer == false {
+                // The take player sits beside the takes.
+                history.collection = .takes
+                sidebar.selectedSection = .history
+            }
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) { sidebar.showPlayer = !open }
         } label: {
             workspaceToolbarIcon("sidebar.right", width: width)
