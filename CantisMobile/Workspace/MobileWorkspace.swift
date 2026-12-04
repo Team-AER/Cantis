@@ -87,11 +87,15 @@ struct MobileWorkspace: View {
     /// designed move once the window has its new size, rather than appear with the resize.
     @State private var sidebarPresented = false
     @State private var printedResult: UUID?
+    /// The bottom tab bar's width on a phone, which the status pills match.
+    @State private var tabBarWidth: CGFloat?
     @State private var hostWindow = MobileHostWindow.Reference()
+    /// The sidebar's selection mark, which moves from one destination to the next.
+    @Namespace private var navigationMark
 
     private static let collapsedRailWidth: CGFloat = 72
     /// The workspace's one spring: the sidebar arriving, leaving and folding to icons.
-    private static let sidebarSpring = Animation.spring(duration: 0.35, bounce: 0.12)
+    private static let sidebarSpring = MobileStudioMotion.panel
     /// A pressed sleeve settling into the take-ready pill, and travelling on from it into the take's page.
     static let handoffSpring = Animation.spring(duration: 0.55, bounce: 0.1)
 
@@ -168,6 +172,13 @@ struct MobileWorkspace: View {
             printedResult = id
             sleeveSession.handoff = nil
         }
+        .task(id: MobileTabBarKey(size: windowSize, sidebar: sidebarPresented)) {
+            // Measured once the bar has settled into the new window size.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            tabBarWidth = sidebarPresented ? nil : hostWindow.bottomTabBarWidth()
+        }
+        .environment(\.mobileTabBarWidth, tabBarWidth)
         .task(id: sleeveSession.opening?.id) {
             // Library flies an opened take's sleeve within a moment. Until then the pill keeps its sleeve hidden.
             guard sleeveSession.opening != nil else { return }
@@ -421,7 +432,9 @@ struct MobileWorkspace: View {
     private func pane(_ section: MobileSection, wide: Bool, tabBarHidden: Bool) -> some View {
         workspace(section)
             .background(StudioPalette.backdrop.ignoresSafeArea())
-            .modifier(MobileStatusPlacement(barred: section == .compose) { status(for: section) })
+            .modifier(MobileStatusPlacement(barred: section == .compose, kind: statusKind(for: section)) {
+                status(for: section)
+            })
             // Apply this inside the destination so a dismissed keyboard cannot shorten the iPad editor after rotation.
             .ignoresSafeArea(.keyboard, edges: section == .mix || section == .models ? .bottom : [])
             .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
@@ -476,7 +489,6 @@ struct MobileWorkspace: View {
                                 located: { if arriving { land(id, at: $0) } },
                                 open: { openResult(result, sleeve: $0) },
                                 dismiss: { studio.acknowledgeResult(id) })
-            .transition(.opacity)
         } else if section != .mix && mix.isPlaying {
             MobileStatusPill {
                 HStack {
@@ -494,12 +506,30 @@ struct MobileWorkspace: View {
         }
     }
 
+    /// Which status a page shows, so a pill arriving or changing kind can rise into place.
+    private func statusKind(for section: MobileSection) -> String {
+        if section != .compose, activity != nil { return "render" }
+        if section == .compose && (mix.busy || installer.isInstalling) { return "busy" }
+        if let id = studio.latestResultID, !(section == .compose && sleeveSession.pressing == id),
+           studio.history.contains(where: { $0.id == id }) { return "result-\(id)" }
+        if section != .mix && mix.isPlaying { return "mix" }
+        if section != .library, player.url != nil, section != .mix || player.isPlaying { return "playback" }
+        return ""
+    }
+
     // MARK: Finished take
 
     /// Flies the sleeve Compose handed over into the pill's thumbnail, now that the pill has been laid out.
+    /// The pill rises into place as it arrives, so the sleeve turns towards wherever its thumbnail has got to.
     private func land(_ id: UUID, at frame: CGRect) {
-        guard sleeveSession.handoff?.id == id, sleeveSession.handoff?.destination == nil,
+        guard let handoff = sleeveSession.handoff, handoff.id == id,
               !frame.isEmpty, !frame.isInfinite, !frame.isNull else { return }
+        if handoff.destination != nil {
+            if handoff.destination != frame {
+                withAnimation(handoff.landed ? Self.handoffSpring : nil) { sleeveSession.handoff?.destination = frame }
+            }
+            return
+        }
         sleeveSession.handoff?.destination = frame
         Task { @MainActor in
             // Let the sleeve show at its origin for a frame before it moves.
@@ -558,18 +588,41 @@ struct MobileWorkspace: View {
 /// Holds a page's status pill above the tab bar. On Compose the pill is a bar: the page's scroll edge effect
 /// reaches up behind it, so writing that scrolls under the pill softens away instead of being cut by its edge, and
 /// the page can scroll its last line clear of it.
+///
+/// The page's content keeps 12 pt clear of the pill, so it rests above it and scrolls clear of it. A pill arrives by
+/// rising 12 pt as it fades in, on the travel spring; Reduce Motion only fades it.
 private struct MobileStatusPlacement<Status: View>: ViewModifier {
     let barred: Bool
+    /// Which status shows; a change of kind is an arrival.
+    let kind: String
     @ViewBuilder let status: Status
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var arriving: some View {
+        status
+            .transition(MobileStatusPillMotion.transition(reduceMotion: reduceMotion))
+            .animation(MobileStatusPillMotion.animation(reduceMotion: reduceMotion), value: kind)
+    }
 
     func body(content: Content) -> some View {
         if barred {
             content
                 .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0) { status }
+                .safeAreaBar(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
         } else {
-            content.safeAreaInset(edge: .bottom, spacing: 0) { status }
+            content.safeAreaInset(edge: .bottom, spacing: kind.isEmpty ? 0 : 12) { arriving }
         }
+    }
+}
+
+/// How a status pill, or Compose's dock, comes and goes.
+enum MobileStatusPillMotion {
+    static func transition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12))
+    }
+
+    static func animation(reduceMotion: Bool) -> Animation {
+        reduceMotion ? MobileStudioMotion.fade : MobileWorkspace.handoffSpring
     }
 }
 
@@ -601,6 +654,16 @@ final class MobileTextEntry {
     isolated deinit {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
+}
+
+private struct MobileTabBarKey: Equatable {
+    let size: CGSize
+    let sidebar: Bool
+}
+
+extension EnvironmentValues {
+    /// The width of the tab bar along the bottom of a phone, which status pills above it match, or nil.
+    @Entry var mobileTabBarWidth: CGFloat?
 }
 
 /// The workspace's whole window, safe areas included, measured from its root geometry.
@@ -636,6 +699,28 @@ private struct MobileHostWindow: UIViewControllerRepresentable {
             let work = afterTransition
             afterTransition = []
             work.forEach { $0() }
+        }
+
+        /// The width of the tab bar's floating platter when it runs along the bottom of the window, measured from
+        /// its buttons, or nil when there is no such bar.
+        func bottomTabBarWidth() -> CGFloat? {
+            guard let window, let bar = Self.views(in: window).lazy.compactMap({ $0 as? UITabBar }).first,
+                  !bar.isHidden, bar.alpha > 0.01, bar.window != nil else { return nil }
+            let frame = bar.convert(bar.bounds, to: window)
+            guard frame.width > frame.height, frame.midY > window.bounds.midY else { return nil }
+            let buttons = Self.views(in: window).compactMap { view -> CGRect? in
+                guard view is UIControl, !view.isHidden, view.alpha > 0.01 else { return nil }
+                let rect = view.convert(view.bounds, to: window)
+                guard rect.width <= 160, rect.height <= 120, frame.contains(CGPoint(x: rect.midX, y: rect.midY)) else { return nil }
+                return rect
+            }
+            guard let first = buttons.first else { return nil }
+            // The platter holds its buttons with a few points to spare at either end.
+            return buttons.dropFirst().reduce(first) { $0.union($1) }.width + 8
+        }
+
+        private static func views(in root: UIView) -> [UIView] {
+            root.subviews.flatMap { [$0] + views(in: $0) }
         }
     }
 

@@ -186,10 +186,12 @@ struct MobileComposeView: View {
                 if showsDock {
                     MobileComposeDock(action: action, duration: studio.draft.duration, takesShortcut: !isPresenting,
                                       run: performPrimaryAction)
-                        .transition(.opacity)
+                        .transition(MobileStatusPillMotion.transition(reduceMotion: reduceMotion))
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsDock)
+            // The dock rises into place like the status pills, and keeps the page's content 12 pt clear of it.
+            .padding(.top, showsDock ? 12 : 0)
+            .animation(MobileStatusPillMotion.animation(reduceMotion: reduceMotion), value: showsDock)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomControlsHeight = $0 }
         }
         .ignoresSafeArea(.keyboard, edges: editing == nil ? .bottom : [])

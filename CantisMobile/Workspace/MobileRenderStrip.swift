@@ -62,6 +62,7 @@ struct MobileRenderActivity: Equatable {
 struct MobileStatusPill<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.mobileFoldLine) private var foldLine
+    @Environment(\.mobileTabBarWidth) private var tabBarWidth
     /// The pill's row in global coordinates.
     @State private var row = CGRect.zero
 
@@ -76,11 +77,14 @@ struct MobileStatusPill<Content: View>: View {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 3)
-            .frame(maxWidth: 440, minHeight: 50)
+            // Over a phone's tab bar the pill takes the bar's width, so the two read as one stack.
+            .frame(maxWidth: tabBarWidth ?? 440, minHeight: 50)
             .background(.regularMaterial, in: Capsule())
             .overlay { Capsule().strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
             .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .padding(.top, 4)
+            // 8 pt above a phone's tab bar, counting the room the bar keeps above its platter.
+            .padding(.bottom, tabBarWidth == nil ? 4 : 6)
             .frame(width: leadingHalf)
             .frame(maxWidth: .infinity, alignment: leadingHalf == nil ? .center : .leading)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { row = $0 }
@@ -109,7 +113,7 @@ struct MobileRenderStrip: View {
                         if let fraction = activity.fraction {
                             ProgressView(value: fraction)
                                 .tint(StudioPalette.ink)
-                                .animation(reduceMotion ? nil : .linear(duration: 0.18), value: fraction)
+                                .animation(reduceMotion ? nil : MobileStudioMotion.progress, value: fraction)
                         }
                     }
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
