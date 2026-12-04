@@ -1,42 +1,79 @@
 import SwiftUI
 
+/// A take on Library's shelf: its sleeve, a two-line title and one caption line. The sleeve lifts under the pointer
+/// and when chosen, the record peeks out for the chosen or playing take and turns while it plays.
 struct HistoryItemView: View {
     let track: GeneratedTrack
     let selected: Bool
+    let playing: Bool
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 14) {
-            RecordSleeve(name: track.title, tags: track.tags, lifted: selected || hovered)
-                .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 5) {
-                    Text(track.title).font(.headline).lineLimit(1)
+        VStack(alignment: .leading, spacing: 9) {
+            RecordSleeve(name: track.title, tags: track.tags, lifted: selected || hovered || playing, turning: playing)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.headline)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
+                HStack(spacing: 4) {
                     if track.isFavorite {
                         Image(systemName: "star.fill")
-                            .font(.caption2).foregroundStyle(StudioPalette.pink)
-                            .accessibilityLabel("Favorite")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(StudioPalette.pink)
                     }
+                    Text(caption).lineLimit(1).truncationMode(.tail)
                 }
-                if !track.prompt.isEmpty, track.prompt != track.title {
-                    Text(track.prompt).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                }
-                if let sound = track.soundName {
-                    Label([sound, track.soundVersionName].compactMap(\.self).joined(separator: " · "), systemImage: "opticaldisc")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Text(Duration.seconds(track.duration).formatted(.time(pattern: .minuteSecond)))
-                .font(.callout.monospacedDigit())
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel(Duration.seconds(track.duration).formatted(.units(allowed: [.minutes, .seconds])))
+            }
         }
-        .padding(.vertical, 9)
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { LibraryShelfSelection(selected: selected) }
+        .contentShape(.rect)
         .onHover { hovered = $0 }
-        .accessibilityElement(children: .combine)
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.select, value: selected)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(track.title)
+        .accessibilityValue(accessibilityValue)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+
+    /// "0:15 · Dec 5", and the sound and version it used.
+    private var caption: String {
+        var parts = [Duration.seconds(track.duration).formatted(.time(pattern: .minuteSecond)),
+                     track.createdAt.formatted(.dateTime.month(.abbreviated).day())]
+        if let sound = track.soundName {
+            parts.append([sound, track.soundVersionName].compactMap(\.self).joined(separator: " "))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var accessibilityValue: String {
+        var parts = [Duration.seconds(track.duration).formatted(.units(allowed: [.minutes, .seconds])),
+                     track.createdAt.formatted(date: .abbreviated, time: .shortened)]
+        if let sound = track.soundName {
+            parts.append([sound, track.soundVersionName].compactMap(\.self).joined(separator: " "))
+        }
+        if track.isFavorite { parts.append("Favorite") }
+        if playing { parts.append("Playing") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The chosen cell on a Library shelf: a cobalt wash with an ink edge, drawn just outside the cell so choosing
+/// never moves the shelf.
+struct LibraryShelfSelection: View {
+    let selected: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(StudioPalette.cobalt.opacity(0.14))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(StudioPalette.ink, lineWidth: 1) }
+            .padding(-8)
+            .opacity(selected ? 1 : 0)
+            .allowsHitTesting(false)
     }
 }

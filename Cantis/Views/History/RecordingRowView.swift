@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// A recording in Library: its waveform sleeve doubles as the play button.
+/// A recording on Library's shelf, in the same rhythm as the takes: its paper waveform tile, which doubles as the
+/// play button, a two-line title and one caption line.
 struct RecordingRowView: View {
     let recording: LibraryRecording
     let audio: URL
     let peaks: [Float]?
     let showsTime: Bool
     let available: Bool
+    let selected: Bool
     let togglePlayback: () -> Void
 
     @Environment(PlayerViewModel.self) private var player
@@ -17,55 +19,64 @@ struct RecordingRowView: View {
     private var playing: Bool { loaded && player.isPlaying }
 
     var body: some View {
-        HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 9) {
             Button(action: togglePlayback) {
-                ZStack(alignment: .bottomTrailing) {
-                    RecordingSleeve(title: recording.title, peaks: peaks,
-                                    progress: loaded && player.duration > 0 ? player.progress : nil,
-                                    lifted: hovered || playing)
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.caption2.weight(.bold))
-                        .imageScale(.small)
-                        .foregroundStyle(.primary)
-                        .frame(width: 17, height: 17)
-                        .background(playing ? StudioPalette.pink : StudioPalette.cobalt, in: Circle())
-                        .overlay { Circle().strokeBorder(.primary.opacity(0.35), lineWidth: 0.6) }
-                        .padding(2)
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                }
-                .frame(width: 44, height: 44)
-                .contentShape(.rect(cornerRadius: 4))
+                RecordingSleeve(title: recording.title, peaks: peaks,
+                                progress: loaded && player.duration > 0 ? player.progress : nil,
+                                lifted: hovered || playing || selected)
+                    .overlay(alignment: .bottomLeading) {
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(playing ? StudioPalette.pink : StudioPalette.cobalt, in: Circle())
+                            .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.75) }
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .padding(7)
+                            .opacity(available && (hovered || playing || selected) ? 1 : 0)
+                    }
+                    .opacity(available ? 1 : 0.45)
+                    .contentShape(.rect(cornerRadius: 6))
             }
             .buttonStyle(.plain)
             .disabled(!available)
             .help(playing ? "Pause" : "Play")
-            // The row offers Play or pause as a VoiceOver action, so its label stays the recording's own.
+            // The tile offers Play or pause as a VoiceOver action, so its label stays the recording's own.
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(recording.title).font(.headline).lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(recording.title)
+                    .font(.headline)
+                    .lineLimit(2, reservesSpace: true)
+                    .truncationMode(.middle)
                 Group {
                     if !available {
                         Label("Audio file missing", systemImage: "waveform.slash")
-                    } else if showsTime {
-                        Text(recording.createdAt, format: .dateTime.month(.abbreviated).day().year().hour().minute())
                     } else {
-                        Text(recording.createdAt, format: .dateTime.month(.abbreviated).day().year())
+                        Text(caption)
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer(minLength: 0)
-            Text(Duration.seconds(recording.duration).formatted(.time(pattern: .minuteSecond)))
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(Duration.seconds(recording.duration).formatted(.units(allowed: [.minutes, .seconds])))
         }
-        .padding(.vertical, 9)
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { LibraryShelfSelection(selected: selected) }
+        .contentShape(.rect)
         .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.select, value: selected)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(playing ? "Playing" : "")
+    }
+
+    /// "0:15 · Dec 5", with the time when two recordings share a day.
+    private var caption: String {
+        let length = Duration.seconds(recording.duration).formatted(.time(pattern: .minuteSecond))
+        let date = showsTime
+            ? recording.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+            : recording.createdAt.formatted(.dateTime.month(.abbreviated).day())
+        return length + " · " + date
     }
 }
 

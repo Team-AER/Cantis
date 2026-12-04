@@ -102,6 +102,9 @@ struct ContentView: View {
             }
             withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebarViewModel.showPlayer = true }
         }
+        #if DEBUG
+        .task { await DemoRender.drive(generationViewModel, sidebar: sidebarViewModel, in: modelContext) }
+        #endif
         .task {
             guard !didBootstrap else { return }
             didBootstrap = true

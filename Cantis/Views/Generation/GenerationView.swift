@@ -9,7 +9,6 @@ struct GenerationView: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.modelContext) private var modelContext
     @State private var tagText = ""
     @State private var lyricsExpanded = false
 
@@ -22,18 +21,6 @@ struct GenerationView: View {
         .onChange(of: viewModel.lyrics.isEmpty) { _, empty in
             if !empty { lyricsExpanded = true }
         }
-        #if DEBUG
-        .task {
-            guard DemoRender.autostarts, viewModel.prompt.isEmpty else { return }
-            try? await Task.sleep(for: .seconds(2))
-            viewModel.prompt = "synthwave track with pulsing bass arpeggios and gated snare"
-            viewModel.tags = ["electronic", "synth", "driving"]
-            viewModel.generate(in: modelContext)
-            guard DemoRender.autocancels else { return }
-            try? await Task.sleep(for: .seconds(4.5))
-            viewModel.cancel()
-        }
-        #endif
     }
 
     private var fields: some View {
