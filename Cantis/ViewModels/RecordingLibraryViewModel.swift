@@ -12,15 +12,13 @@ final class RecordingLibraryViewModel {
     private(set) var missingAudio: Set<UUID> = []
     /// Recordings that share a name and day with another, so their rows add the time of day.
     private(set) var showsTime: Set<UUID> = []
-    private(set) var issues: [String] = []
+    private(set) var issues: [RecordingLibraryStore.Issue] = []
     private(set) var importing = false
     private(set) var waveforms: [UUID: [Float]] = [:]
     var selectedID: UUID?
     /// A short confirmation, such as a file that was already in the library.
     var notice: String?
     var errorMessage: String?
-
-    private let log = AppLogger.shared
 
     init(store: RecordingLibraryStore = RecordingLibraryStore()) {
         self.store = store
@@ -75,22 +73,18 @@ final class RecordingLibraryViewModel {
 
     /// Saves a clip chosen in Compose and returns the library's copy, so the draft no longer
     /// depends on the original file. Files the library already holds are returned as they are.
-    func keep(_ url: URL) async -> URL? {
+    func keep(_ url: URL) async throws -> URL {
         if store.holds(url) { return url }
-        do {
-            let result = try await store.importRecording(from: url)
-            await reload()
-            return store.audioURL(result.recording)
-        } catch {
-            log.warning("Couldn’t save \(url.lastPathComponent) to recordings: \(error.localizedDescription)", category: .app)
-            return nil
-        }
+        let result = try await store.importRecording(from: url)
+        await reload()
+        return store.audioURL(result.recording)
     }
 
-    func delete(_ recording: LibraryRecording) async {
+    /// Removes a recording's folder, including one whose record could not be read.
+    func delete(_ id: UUID) async {
         do {
-            try await store.deleteRecording(recording.id)
-            waveforms[recording.id] = nil
+            try await store.deleteRecording(id)
+            waveforms[id] = nil
         } catch {
             errorMessage = "Couldn’t delete recording. \(error.localizedDescription)"
         }

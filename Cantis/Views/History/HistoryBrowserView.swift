@@ -12,9 +12,12 @@ struct HistoryBrowserView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SidebarViewModel.self) private var sidebar
     @Environment(GenerationViewModel.self) private var draft
+    @Environment(MusicEditorViewModel.self) private var editor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingDelete: GeneratedTrack?
     @State private var pendingRecordingDelete: LibraryRecording?
+    /// A recording folder whose record can't be read, offered for deletion from its issue line.
+    @State private var pendingUnreadableDelete: UUID?
     @State private var showDeleteAllConfirm = false
     @State private var choosingRecordings = false
     @State private var dropTargeted = false
@@ -55,7 +58,7 @@ struct HistoryBrowserView: View {
             guard !searchFocused else { return }
             switch collection {
             case .takes: pendingDelete = visibleTrack
-            case .recordings: pendingRecordingDelete = selectedRecording
+            case .recordings: if let selectedRecording { requestDelete(selectedRecording) }
             }
         }
         .onKeyPress(.return) {
@@ -64,12 +67,12 @@ struct HistoryBrowserView: View {
             togglePlayback(recording)
             return .handled
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            let audio = AudioDrop.audioFiles(urls).filter { !recordings.store.holds($0) }
-            guard collection == .recordings, !audio.isEmpty, !recordings.importing else { return false }
-            importRecordings(audio)
-            return true
-        } isTargeted: { dropTargeted = $0 }
+        .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: collection == .recordings && !recordings.importing,
+                                                        targeted: { dropTargeted = $0 }) { audio, _ in
+            // A row dragged back onto its own list is already here.
+            let incoming = audio.filter { !recordings.store.holds($0) }
+            if !incoming.isEmpty { importRecordings(incoming) }
+        })
         .overlay {
             if dropTargeted && collection == .recordings {
                 RoundedRectangle(cornerRadius: 12)
@@ -136,6 +139,19 @@ struct HistoryBrowserView: View {
             } else {
                 Text("This removes the Cantis copy of \(recording.originalName). Mixes keep their own copy. This cannot be undone.")
             }
+        }
+        .confirmationDialog(
+            "Delete this unreadable recording?",
+            isPresented: Binding(
+                get: { pendingUnreadableDelete != nil },
+                set: { if !$0 { pendingUnreadableDelete = nil } }
+            ),
+            presenting: pendingUnreadableDelete
+        ) { id in
+            Button("Delete", role: .destructive) { Task { await recordings.delete(id) } }
+            Button("Cancel", role: .cancel) { }
+        } message: { _ in
+            Text("Cantis can’t read this recording’s details. Deleting removes its folder and any audio in it. This cannot be undone.")
         }
         .confirmationDialog(
             "Delete all history?",
@@ -276,7 +292,7 @@ struct HistoryBrowserView: View {
                             Label("Delete", systemImage: "trash")
                         }
                     }
-                    .audioDraggable(track.audioFilePath.flatMap(FileUtilities.resolveAudioPath)) {
+                    .audioDraggable(viewModel.audioURLs[track.id]) {
                         RecordSleeve(name: track.title, tags: track.tags).frame(width: 64, height: 64)
                     }
                     .listRowInsets(EdgeInsets())
@@ -367,10 +383,20 @@ struct HistoryBrowserView: View {
                     togglePlayback(recording)
                 }
                 .tag(Row.recording(recording.id))
+                // Draggable rows can swallow the List's own selecting click. Double-click plays.
+                .onTapGesture(count: 2) { if available { togglePlayback(recording) } }
+                .onTapGesture { recordings.selectedID = recording.id }
                 .task(id: recording.id) { await recordings.loadWaveform(for: recording) }
-                .accessibilityAction(named: "Play or pause") { togglePlayback(recording) }
-                .accessibilityAction(named: "Use as source in Compose") { useAsSource(url) }
-                .accessibilityAction(named: "Add to Mix") { addRecordingToMix(url, recording.title) }
+                .accessibilityActions {
+                    if available {
+                        Button("Play or pause") { togglePlayback(recording) }
+                        if !draft.state.isBusy {
+                            Button("Use as source in Compose") { useAsSource(url) }
+                        }
+                        Button("Add to Mix") { addRecordingToMix(url, recording.title) }
+                    }
+                    Button("Delete") { requestDelete(recording) }
+                }
                 .contextMenu { recordingMenu(recording, url: url, available: available) }
                 .audioDraggable(available ? url : nil) {
                     RecordingSleeve(title: recording.title, peaks: recordings.waveforms[recording.id])
@@ -382,8 +408,17 @@ struct HistoryBrowserView: View {
                 .listRowBackground(Color.clear)
             }
         }
-        ForEach(recordings.issues, id: \.self) { issue in
-            Text(issue).font(.caption).foregroundStyle(.secondary)
+        ForEach(recordings.issues) { issue in
+            HStack(spacing: 10) {
+                Text(issue.message).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let id = issue.recordingID {
+                    Spacer(minLength: 0)
+                    Button("Delete…") { pendingUnreadableDelete = id }
+                        .buttonStyle(.link).font(.caption)
+                        .accessibilityLabel("Delete unreadable recording")
+                }
+            }
                 .selectionDisabled()
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0))
                 .listRowSeparator(.hidden)
@@ -396,13 +431,38 @@ struct HistoryBrowserView: View {
         Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") { togglePlayback(recording) }
             .disabled(!available)
         Button("Use as source in Compose", systemImage: "waveform") { useAsSource(url) }
-            .disabled(!available)
+            .disabled(!available || draft.state.isBusy)
+        if available && draft.state.isBusy {
+            Text("Compose can take a new source when the current track finishes.")
+        }
         Button("Add to Mix", systemImage: "slider.horizontal.3") { addRecordingToMix(url, recording.title) }
             .disabled(!available)
         Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             .disabled(!available)
         Divider()
-        Button("Delete…", systemImage: "trash", role: .destructive) { pendingRecordingDelete = recording }
+        let blocker = deleteBlocker(url)
+        Button("Delete…", systemImage: "trash", role: .destructive) { requestDelete(recording) }
+            .disabled(blocker != nil)
+        if let blocker { Text(blocker) }
+    }
+
+    /// Why a recording can't be deleted yet: a render or a Mix import is still reading it.
+    private func deleteBlocker(_ url: URL) -> String? {
+        if draft.renderingInputs.contains(url) {
+            return "Compose is generating from this recording. Delete it after the track finishes or you cancel."
+        }
+        if editor.isAdding(url) {
+            return "Mix is still adding this recording. Delete it when Mix finishes."
+        }
+        return nil
+    }
+
+    private func requestDelete(_ recording: LibraryRecording) {
+        if let blocker = deleteBlocker(recordings.url(for: recording)) {
+            recordings.errorMessage = blocker
+        } else {
+            pendingRecordingDelete = recording
+        }
     }
 
     private var emptyRecordings: some View {
@@ -437,7 +497,9 @@ struct HistoryBrowserView: View {
         }
     }
 
+    /// Changing the draft mid-render would not change what renders, so this waits for the render.
     private func useAsSource(_ url: URL) {
+        guard !draft.state.isBusy else { return }
         if draft.mode.requiresReferAudio {
             draft.referAudioURL = url
         } else {
@@ -449,9 +511,14 @@ struct HistoryBrowserView: View {
 
     private func delete(_ recording: LibraryRecording) {
         let url = recordings.url(for: recording)
+        // A render or import may have started while the dialog was open.
+        if let blocker = deleteBlocker(url) {
+            recordings.errorMessage = blocker
+            return
+        }
         if player.loadedPath == url.path { player.load(path: nil) }
         if draft.sourceAudioURL == url { draft.sourceAudioURL = nil }
         if draft.referAudioURL == url { draft.referAudioURL = nil }
-        Task { await recordings.delete(recording) }
+        Task { await recordings.delete(recording.id) }
     }
 }

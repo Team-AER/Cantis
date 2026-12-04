@@ -10,6 +10,8 @@ struct AudioImportView: View {
     @State private var importingSource = false
     @State private var importingRefer = false
     @State private var showReference = false
+    /// Why a chosen clip couldn't be copied into Library, by slot title.
+    @State private var keepFailures: [String: String] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -27,7 +29,7 @@ struct AudioImportView: View {
             if viewModel.mode.requiresSourceAudio {
                 audioSlot(
                     title: "Source audio",
-                    url: kept(Bindable(viewModel).sourceAudioURL),
+                    url: kept(Bindable(viewModel).sourceAudioURL, slot: "Source audio"),
                     importing: $importingSource,
                     helper: "Your new track will follow the length of this clip."
                 )
@@ -43,7 +45,7 @@ struct AudioImportView: View {
     }
 
     private var referenceSlot: some View {
-        audioSlot(title: "Reference clip", url: kept(Bindable(viewModel).referAudioURL), importing: $importingRefer,
+        audioSlot(title: "Reference clip", url: kept(Bindable(viewModel).referAudioURL, slot: "Reference clip"), importing: $importingRefer,
                   helper: "Choose a recording with the tone or texture you want.")
     }
 
@@ -55,18 +57,17 @@ struct AudioImportView: View {
         helper: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(.title3.weight(.semibold))
-                Spacer()
-                if url.wrappedValue != nil {
-                    Button("Clear") { url.wrappedValue = nil }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    Button("Replace…") { importing.wrappedValue = true }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+            // A narrow column puts the actions under the title rather than squeezing it.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    slotTitle(title)
+                    Spacer()
+                    slotActions(title: title, url: url, importing: importing)
                 }
-                libraryMenu(title: title, url: url)
+                VStack(alignment: .leading, spacing: 6) {
+                    slotTitle(title)
+                    HStack { slotActions(title: title, url: url, importing: importing) }
+                }
             }
             if let resolved = url.wrappedValue {
                 Label(resolved.lastPathComponent, systemImage: "waveform")
@@ -80,6 +81,12 @@ struct AudioImportView: View {
                 AudioDropZone(selectedFileURL: url, title: title) { importing.wrappedValue = true }
             }
             Text(helper).font(.caption).foregroundStyle(.secondary)
+            if let failure = keepFailures[title] {
+                Label("Couldn’t keep a copy in Library. \(failure) Compose uses the original file.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .fileImporter(
             isPresented: importing,
@@ -91,6 +98,25 @@ struct AudioImportView: View {
                 url.wrappedValue = first
             }
         }
+    }
+
+    private func slotTitle(_ title: String) -> some View {
+        Text(title).font(.title3.weight(.semibold)).fixedSize()
+    }
+
+    @ViewBuilder
+    private func slotActions(title: String, url: Binding<URL?>, importing: Binding<Bool>) -> some View {
+        if url.wrappedValue != nil {
+            Button("Clear") { url.wrappedValue = nil }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+            Button("Replace…") { importing.wrappedValue = true }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+        }
+        libraryMenu(title: title, url: url)
     }
 
     /// Recordings the musician brought in earlier, newest first.
@@ -117,14 +143,20 @@ struct AudioImportView: View {
 
     /// Saves a newly chosen clip to the recordings, then points the draft at the library's copy
     /// unless the musician has changed the clip in the meantime.
-    private func kept(_ url: Binding<URL?>) -> Binding<URL?> {
+    private func kept(_ url: Binding<URL?>, slot: String) -> Binding<URL?> {
         Binding {
             url.wrappedValue
         } set: { chosen in
             url.wrappedValue = chosen
+            keepFailures[slot] = nil
             guard let chosen, !recordings.store.holds(chosen) else { return }
             Task {
-                if let copy = await recordings.keep(chosen), url.wrappedValue == chosen { url.wrappedValue = copy }
+                do {
+                    let copy = try await recordings.keep(chosen)
+                    if url.wrappedValue == chosen { url.wrappedValue = copy }
+                } catch {
+                    if url.wrappedValue == chosen { keepFailures[slot] = error.localizedDescription }
+                }
             }
         }
     }

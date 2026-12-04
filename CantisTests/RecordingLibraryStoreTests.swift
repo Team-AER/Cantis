@@ -97,6 +97,22 @@ final class RecordingLibraryStoreTests: XCTestCase {
         try await store.deleteRecording(removed.id)
     }
 
+    func testARecordingWithUnreadableDetailsCanStillBeDeleted() async throws {
+        let store = RecordingLibraryStore(root: root)
+        let recording = try await store.importRecording(from: try tone(440, named: "Damaged.wav")).recording
+        let folder = store.audioURL(recording).deletingLastPathComponent().deletingLastPathComponent()
+        try Data("{".utf8).write(to: folder.appending(path: "recording.json"))
+
+        let damaged = await store.contents()
+        XCTAssertTrue(damaged.recordings.isEmpty)
+        XCTAssertEqual(damaged.issues.map(\.recordingID), [recording.id])
+
+        try await store.deleteRecording(recording.id)
+        let contents = await store.contents()
+        XCTAssertTrue(contents.issues.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
     func testRejectsFilesWithoutAudio() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Cantis-source-\(UUID())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -18,9 +18,17 @@ struct LibraryRecording: Codable, Identifiable, Hashable, Sendable {
 /// Keeps a Cantis copy of each recording in its own folder: the audio under its original
 /// name, a small JSON record, its SHA-256 and a cached sleeve waveform.
 actor RecordingLibraryStore {
+    /// A problem found while listing. A recording whose record can't be read names its folder, so
+    /// the musician can still delete it.
+    struct Issue: Identifiable, Hashable, Sendable {
+        let message: String
+        var recordingID: UUID?
+        var id: String { (recordingID?.uuidString ?? "") + message }
+    }
+
     struct Contents: Sendable {
         var recordings: [LibraryRecording] = []
-        var issues: [String] = []
+        var issues: [Issue] = []
         /// Recordings whose saved audio file is missing or empty.
         var missingAudio: Set<UUID> = []
     }
@@ -51,14 +59,14 @@ actor RecordingLibraryStore {
         } catch CocoaError.fileNoSuchFile {
             return result
         } catch {
-            result.issues.append("Couldn’t load recordings. \(error.localizedDescription)")
+            result.issues.append(Issue(message: "Couldn’t load recordings. \(error.localizedDescription)"))
             return result
         }
         for folder in folders {
             let name = folder.lastPathComponent
             if name.hasPrefix(Self.deletingPrefix), UUID(uuidString: String(name.dropFirst(Self.deletingPrefix.count))) != nil {
                 do { try files.removeItem(at: folder) }
-                catch { result.issues.append("Couldn’t finish removing a recording. \(error.localizedDescription)") }
+                catch { result.issues.append(Issue(message: "Couldn’t finish removing a recording. \(error.localizedDescription)")) }
                 continue
             }
             guard let id = UUID(uuidString: name) else { continue }
@@ -70,7 +78,8 @@ actor RecordingLibraryStore {
                 result.recordings.append(recording)
                 if !Self.hasFile(at: audioURL(recording)) { result.missingAudio.insert(id) }
             } catch {
-                result.issues.append("Couldn’t open recording \(id.uuidString.prefix(8)). \(error.localizedDescription)")
+                result.issues.append(Issue(message: "Couldn’t open recording \(id.uuidString.prefix(8)). \(error.localizedDescription)",
+                                           recordingID: id))
             }
         }
         result.recordings.sort { $0.createdAt > $1.createdAt }

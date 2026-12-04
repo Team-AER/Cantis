@@ -14,7 +14,14 @@ enum LibraryCollection: String, CaseIterable, Identifiable {
 final class HistoryViewModel {
     var collection: LibraryCollection = .takes
     var query = ""
-    var tracks: [GeneratedTrack] = []
+    var tracks: [GeneratedTrack] = [] {
+        // Resolving checks the disk, so it happens once per listing rather than per row redraw.
+        didSet { audioURLs = Dictionary(uniqueKeysWithValues: tracks.compactMap { track in
+            track.audioFilePath.flatMap(FileUtilities.resolveAudioPath).map { (track.id, $0) }
+        }) }
+    }
+    /// Each listed take's audio file, when it is on disk.
+    private(set) var audioURLs: [UUID: URL] = [:]
     var selectedTrack: GeneratedTrack?
     var errorMessage: String?
 
