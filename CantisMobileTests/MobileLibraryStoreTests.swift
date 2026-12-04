@@ -30,12 +30,25 @@ final class MobileLibraryStoreTests: XCTestCase {
         XCTAssertEqual(legacy.id, first.recording.id)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "audio.sha256").path))
 
+        // Same byte count, different audio: the size matches, so both files are hashed, and it is kept.
+        let sameSize = directory.appending(path: "Room tone edit.caf")
+        var bytes = try Data(contentsOf: original)
+        // The header is ~100 bytes of a ~48 KB file, so the middle byte is a sample.
+        let middle = bytes.startIndex + bytes.count / 2
+        bytes[middle] ^= 0x01
+        try bytes.write(to: sameSize)
+        XCTAssertEqual(try sameSize.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                       try original.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let edited = try await store.importRecordingReusingDuplicates(from: sameSize)
+        XCTAssertFalse(edited.reused)
+        XCTAssertNotEqual(edited.recording.id, first.recording.id)
+
         let different = directory.appending(path: "Room tone.wav")
         try writeTone(to: different, frequency: 330)
         let third = try await store.importRecordingReusingDuplicates(from: different)
         XCTAssertFalse(third.reused)
         recordings = await store.contents().recordings
-        XCTAssertEqual(Set(recordings.map(\.id)), [first.recording.id, third.recording.id])
+        XCTAssertEqual(Set(recordings.map(\.id)), [first.recording.id, edited.recording.id, third.recording.id])
     }
 
     private func writeTone(to url: URL, frequency: Float) throws {
