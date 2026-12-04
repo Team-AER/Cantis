@@ -56,15 +56,8 @@ struct ArrangementStageView: View {
                 .font(.system(size: docked ? 24 : 30, weight: .medium, design: .serif).italic())
                 .accessibilityAddTraits(.isHeader)
             if generation.state.isBusy {
-                Text(generation.progressMessage)
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                if generation.state == .generating {
-                    ProgressView(value: generation.progress).tint(StudioPalette.ink)
-                        .animation(reduceMotion ? nil : StudioMotion.progress, value: generation.progress)
-                        .accessibilityLabel("Generation progress")
-                } else {
-                    ProgressView().controlSize(.small)
-                }
+                StudioRenderStatus(phase: generation.progressMessage, fraction: generation.progress)
+                    .padding(.top, 4)
             } else {
                 Text("Your finished track will open here.")
                     .font(.callout).foregroundStyle(.secondary)

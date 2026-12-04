@@ -80,13 +80,19 @@ struct ContentView: View {
         .onChange(of: settings.ditVariant) { _, _ in
             generationViewModel.applySamplingDefaults(from: settings)
         }
-        .onChange(of: generationViewModel.lastTrack?.id) { _, id in
-            guard id != nil else { return }
+        .task(id: generationViewModel.lastTrack?.id) {
+            guard let take = generationViewModel.lastTrack else { return }
             historyViewModel.refresh(context: modelContext)
+            // On Compose the pressing finishes first: the record comes home and the print completes, then the take
+            // opens in the player as the pressing returns to its resting size.
+            if sidebarViewModel.selectedSection == .generate, !reduceMotion {
+                try? await Task.sleep(for: StudioPressing.handoff)
+                guard !Task.isCancelled else { return }
+            }
             let section = sidebarViewModel.selectedSection
-            if (section == .generate || section == .audioToAudio),
+            if (section == .generate || section == .audioToAudio), !take.isDeleted, take.modelContext != nil,
                !player.hasActivePlayback, !editor.hasPlaybackSession, player.exportingTrack == nil {
-                historyViewModel.selectedTrack = generationViewModel.lastTrack
+                historyViewModel.selectedTrack = take
             }
         }
         .onChange(of: historyViewModel.selectedTrack?.id) { _, id in

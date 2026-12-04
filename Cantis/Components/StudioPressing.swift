@@ -3,15 +3,37 @@ import SwiftUI
 /// A draft's jacket opens when the musician opens the deeper controls.
 /// The entrance settles once. The illustration has no idle display loop: the record only turns while a take renders
 /// or plays.
+///
+/// On the Mac's Compose masthead the pressing also follows a render. It grows into the full masthead band, its
+/// resting art lifts to blank stock and the take's sleeve prints from left to right as the render advances, never
+/// running ahead of the work, while the record stands out of the jacket and turns, gathering speed towards 33⅓ rpm.
+/// When the take is saved the record spins down, slides home and nudges the jacket, the print completes, and after a
+/// settled beat the pressing returns to its resting size as the take opens in the player. A render that stops lifts
+/// the ink as the record comes to rest, then quietly brings the resting art back. Reduce Motion keeps the record
+/// still and the pressing at its resting size: the art cross-fades to blank stock and the print develops in place.
 struct StudioPressing: View {
+    /// A render the pressing follows.
+    enum Render: Equatable {
+        /// Rendering, with progress through the whole render from 0 to 1.
+        case pressing(Double)
+        /// The take is saved.
+        case pressed
+        /// The render failed.
+        case stopped
+    }
+
+    /// How long a pressed take takes to settle once it is saved: the spin-down, the record's slide home and a
+    /// beat. Compose opens the take in the player then, as the pressing returns to its resting size.
+    static let handoff = Duration.milliseconds(1400)
+
     var mode: GenerationMode = .text2music
     var tags: [String] = []
     /// A take's title. With one, the sleeve is that take's print, as Library draws it.
     var title: String?
     var expanded = false
-    /// Render progress from 0 to 1, or nil when nothing is rendering. Below 1 the record slips out of the jacket
-    /// and turns, speeding towards 33⅓ rpm as the render advances. Reaching 1 spins it down and prints the sleeve.
-    var progress: Double? = nil
+    /// The render the pressing follows, or nil when nothing renders. A render that goes from pressing to nil was
+    /// cancelled.
+    var render: Render? = nil
     /// Changing this turns the sleeve over to its new art, as when a preset is chosen, instead of cross-fading.
     var turnover = 0
     /// While a take plays the record sits out of the jacket turning at 33⅓ rpm. Pausing stops it.
@@ -25,14 +47,25 @@ struct StudioPressing: View {
     @State private var flips = 0
     @State private var out = false
     @State private var platter = Platter()
-    @State private var peak = 0.0
-    @State private var printing = false
+    /// The printed share of the jacket, from left to right.
     @State private var printed = 1.0
-    @State private var printsWhenStill = false
+    /// The print's ink, which lifts to blank stock when a render begins or stops.
+    @State private var ink = 1.0
+    /// Shows the unprinted stock behind the art.
+    @State private var blank = false
+    /// The pressing fills the masthead band while a take renders.
+    @State private var grown = false
+    /// The record landing home pushes the jacket a little.
+    @State private var nudged = false
+    /// The print follows render progress.
+    @State private var followsProgress = false
+    @State private var run = Run.idle
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(MobileSleeveSession.self) private var session: MobileSleeveSession?
     #endif
+
+    private enum Run { case idle, pressing, finishing }
 
     private struct Sleeve: Equatable {
         var mode: GenerationMode
@@ -47,32 +80,42 @@ struct StudioPressing: View {
         var turnover: Int
     }
 
-    private enum Phase { case resting, turning, pressed }
+    private enum Phase { case resting, turning, pressing, pressed, stopped }
 
     private var phase: Phase {
-        if playing { return .turning }
-        guard let progress else { return .resting }
-        return progress >= 1 ? .pressed : .turning
+        switch render {
+        case .pressing?: .pressing
+        case .pressed?: .pressed
+        case .stopped?: .stopped
+        case nil: playing ? .turning : .resting
+        }
+    }
+
+    private var renderProgress: Double? {
+        if case .pressing(let progress) = render { progress } else { nil }
     }
 
     private var sleeve: Sleeve { Sleeve(mode: mode, tags: tags, title: title) }
 
     var body: some View {
         GeometryReader { proxy in
-            let side = min(proxy.size.height * 0.83, proxy.size.width * 0.53)
+            // Rendering, the pressing fills the band; the record's reach to the right still fits the width.
+            let side = min(proxy.size.height * (grown ? 0.96 : 0.83), proxy.size.width * 0.53)
             let open = presented || reduceMotion
             let art = shown ?? sleeve
+            let corner = art.name == nil ? 1.5 : side * 0.055
             ZStack {
                 PressedVinyl()
                     .overlay { spinningLabel }
                     .rotationEffect(.degrees(out ? 0 : open ? (expanded ? 28 : 4) : -38))
                     .offset(x: side * (out ? 0.46 : open ? (expanded ? 0.47 : 0.33) : -0.08))
                 ZStack {
-                    if printing {
-                        // The unprinted jacket the art prints onto.
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(Color(white: 0.16))
-                            .overlay { RoundedRectangle(cornerRadius: 1.5).strokeBorder(.white.opacity(0.3), lineWidth: 0.75) }
+                    if blank {
+                        // Unprinted stock, with the record's ring pressed faintly through it.
+                        RoundedRectangle(cornerRadius: corner)
+                            .fill(StudioPalette.panel)
+                            .overlay { Circle().strokeBorder(StudioPalette.rule, lineWidth: 0.75).padding(side * 0.06) }
+                            .overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(StudioPalette.rule, lineWidth: 0.75) }
                     }
                     Group {
                         if let name = art.name {
@@ -83,12 +126,24 @@ struct StudioPressing: View {
                     }
                     .id(art.id)
                     .transition(.opacity)
-                    // A new pressing prints from left to right. Reduce Motion fades it in instead.
-                    .opacity(reduceMotion ? printed : 1)
-                    .mask(alignment: .leading) {
-                        Rectangle().scaleEffect(x: reduceMotion ? 1 : printed, anchor: .leading)
+                    // Nothing of the print shows before the render has advanced, not even an anti-aliased edge.
+                    // Reduce Motion develops the print in place instead of running it across.
+                    .opacity(printed < 0.002 ? 0 : (reduceMotion ? printed : 1) * ink)
+                    .mask {
+                        if reduceMotion || printed >= 1 {
+                            Rectangle()
+                        } else {
+                            PressingPrintEdge(printed: printed, style: .mask)
+                        }
+                    }
+                    if followsProgress && !reduceMotion {
+                        // Light only adds, so the wet-ink sheen brightens dark ink and leaves white paper as it is.
+                        PressingPrintEdge(printed: printed, style: .sheen)
+                            .clipShape(.rect(cornerRadius: corner))
+                            .blendMode(.plusLighter)
                     }
                 }
+                .offset(x: nudged ? -side * 0.014 : 0)
                 .rotation3DEffect(.degrees(flip), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
                 .shadow(color: .black.opacity(0.48), radius: 3, x: 3, y: 3)
                 .rotationEffect(.degrees(out ? -4 : open ? (expanded ? -10 : -6) : -2))
@@ -102,10 +157,11 @@ struct StudioPressing: View {
         .allowsHitTesting(false)
         .onAppear { shown = shown ?? sleeve }
         .onChange(of: Cover(sleeve: sleeve, turnover: turnover)) { old, cover in show(cover, after: old) }
-        .onChange(of: progress) { _, value in
-            guard !playing, let value, value < 1, out else { return }
-            peak = max(peak, value)
-            if !reduceMotion { platter.set(rpm: Platter.rpm(for: peak), at: .now) }
+        .onChange(of: renderProgress) { _, value in
+            guard let value, followsProgress else { return }
+            // Only a saved take prints the whole jacket.
+            withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.print) { printed = min(max(printed, value), 0.995) }
+            if out, !reduceMotion { platter.set(rpm: Platter.rpm(for: value), at: .now) }
         }
         .task(id: phase) { await follow(phase) }
         #if os(iOS)
@@ -180,48 +236,158 @@ struct StudioPressing: View {
 
     private func follow(_ phase: Phase) async {
         switch phase {
+        case .pressing:
+            await beginPressing()
+        case .pressed:
+            await finishPressing()
+        case .stopped:
+            await stopPressing()
         case .turning:
-            printed = 1
-            printing = false
-            printsWhenStill = false
-            peak = playing ? 1 : max(0, min(progress ?? 0, 0.999))
             withAnimation(reduceMotion ? nil : StudioMotion.recordOut) { out = true }
-            if !reduceMotion { platter.set(rpm: Platter.rpm(for: peak), at: .now) }
-        case .resting, .pressed:
-            guard out else {
-                // A print that a phase change interrupted before it began still runs.
-                if printing && printed == 0 { await printSleeve() }
+            if !reduceMotion { platter.set(rpm: Platter.rpm(for: 1), at: .now) }
+        case .resting:
+            switch run {
+            case .pressing:
+                // The render was cancelled.
+                await stopPressing()
                 return
+            case .finishing:
+                settleAtOnce()
+                return
+            case .idle:
+                break
             }
-            // A take that finished keeps its print even if it is acknowledged while the record slows.
-            if phase == .pressed { printsWhenStill = true }
+            guard out else { return }
             if !reduceMotion {
                 platter.stop(at: .now)
                 // A second phase change during the spin-down waits only for what is left of it.
-                let remaining = platter.remainingSpin(at: .now)
-                if remaining > 0 {
-                    try? await Task.sleep(for: .seconds(remaining))
-                    guard !Task.isCancelled else { return }
-                }
+                guard await spinDown() else { return }
             }
             platter.rest()
             withAnimation(reduceMotion ? nil : StudioMotion.recordHome) { out = false }
-            guard printsWhenStill else { return }
-            printsWhenStill = false
-            await printSleeve()
         }
     }
 
-    private func printSleeve() async {
-        printed = 0
-        printing = true
-        // Commit the blank jacket before printing onto it. The print runs even if the phase moves on meanwhile.
-        try? await Task.sleep(for: .milliseconds(24))
-        withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.pressingPrint) {
-            printed = 1
-        } completion: {
-            if printed == 1 { printing = false }
+    /// Waits for a stopping record to come to rest. False if the phase moved on meanwhile.
+    private func spinDown() async -> Bool {
+        let remaining = platter.remainingSpin(at: .now)
+        if remaining > 0 {
+            try? await Task.sleep(for: .seconds(remaining))
         }
+        return !Task.isCancelled
+    }
+
+    private func pause(_ milliseconds: Int) async -> Bool {
+        try? await Task.sleep(for: .milliseconds(milliseconds))
+        return !Task.isCancelled
+    }
+
+    private func instantly(_ change: () -> Void) {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant, change)
+    }
+
+    private func beginPressing() async {
+        run = .pressing
+        nudged = false
+        blank = true
+        followsProgress = false
+        if reduceMotion {
+            // No travel and no spin: the resting art cross-fades to blank stock, then the take develops in place.
+            withAnimation(StudioMotion.reduced) { ink = 0 }
+            guard await pause(320) else { return }
+            instantly {
+                printed = min(renderProgress ?? 0, 0.995)
+                ink = 1
+            }
+            followsProgress = true
+            return
+        }
+        // The pressing grows into the band as the resting art lifts off the jacket; then the record slides out.
+        withAnimation(StudioMotion.travel) { grown = true }
+        withAnimation(StudioMotion.layout) { ink = 0 }
+        guard await pause(180) else { return }
+        withAnimation(StudioMotion.recordOut) { out = true }
+        platter.set(rpm: Platter.rpm(for: renderProgress ?? 0), at: .now)
+        guard await pause(140) else { return }
+        // The stock is blank: load the take's print, unprinted, and let it follow the render.
+        instantly {
+            printed = 0
+            ink = 1
+        }
+        followsProgress = true
+        withAnimation(StudioMotion.print) { printed = min(renderProgress ?? 0, 0.995) }
+    }
+
+    private func finishPressing() async {
+        guard run == .pressing else { return }
+        run = .finishing
+        followsProgress = false
+        // The print completes as the record slows.
+        withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.print) {
+            printed = 1
+            ink = 1
+        }
+        if !reduceMotion {
+            platter.stop(at: .now)
+            guard await spinDown() else { return }
+            platter.rest()
+            withAnimation(StudioMotion.recordHome) { out = false }
+            // The record reaches the jacket about two thirds of the way through its slide.
+            guard await pause(260) else { return }
+            withAnimation(StudioMotion.nudge) { nudged = true } completion: {
+                withAnimation(StudioMotion.nudgeBack) { nudged = false }
+            }
+            // A settled beat, then back to the resting size as the take opens in the player.
+            guard await pause(540) else { return }
+            withAnimation(StudioMotion.travel) { grown = false }
+        } else {
+            guard await pause(320) else { return }
+        }
+        blank = false
+        run = .idle
+    }
+
+    private func stopPressing() async {
+        guard run != .idle else { return }
+        run = .pressing
+        followsProgress = false
+        // The ink lifts as the record comes to rest.
+        withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.print) { ink = 0 }
+        if !reduceMotion {
+            platter.stop(at: .now)
+            guard await spinDown() else { return }
+            platter.rest()
+            withAnimation(StudioMotion.recordHome) { out = false }
+            guard await pause(300) else { return }
+            withAnimation(StudioMotion.travel) { grown = false }
+        } else {
+            guard await pause(320) else { return }
+        }
+        // The resting art comes quietly back onto the jacket.
+        instantly { printed = 1 }
+        withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout) {
+            ink = 1
+        } completion: {
+            if run == .idle && ink == 1 { blank = false }
+        }
+        run = .idle
+    }
+
+    /// Ends an interrupted finish at once, in its final pose.
+    private func settleAtOnce() {
+        followsProgress = false
+        platter.rest()
+        withAnimation(reduceMotion ? nil : StudioMotion.travel) {
+            printed = 1
+            ink = 1
+            out = false
+            nudged = false
+            grown = false
+        }
+        blank = false
+        run = .idle
     }
 }
 
@@ -348,5 +514,46 @@ private struct SoundPrint: View {
             context.stroke(paper, with: .color(.white.opacity(0.38)), lineWidth: 1)
         }
         .clipShape(.rect(cornerRadius: 1.5))
+    }
+}
+
+/// The edge of a print that runs from left to right: a mask that reveals the ink, or the faint sheen of wet ink that
+/// rides the edge. The edge is soft mid-print and sharpens as it reaches either side, so a blank jacket shows no ink
+/// and the print sits where the render is, completing only at 1.
+private struct PressingPrintEdge: View, Animatable {
+    enum Style { case mask, sheen }
+
+    var printed: Double
+    let style: Style
+
+    nonisolated var animatableData: Double {
+        get { printed }
+        set { printed = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let progress = min(max(printed, 0), 1)
+            let edge = size.width * progress
+            let feather = size.width * 0.16 * min(1, min(progress, 1 - progress) / 0.1)
+            switch style {
+            case .mask:
+                guard progress > 0 else { return }
+                let solid = max(0, edge - feather / 2) / size.width
+                let clear = min(size.width, edge + feather / 2) / size.width
+                context.fill(Path(CGRect(origin: .zero, size: size)),
+                             with: .linearGradient(Gradient(stops: [.init(color: .black, location: 0),
+                                                                    .init(color: .black, location: solid),
+                                                                    .init(color: .clear, location: max(solid, clear))]),
+                                                   startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            case .sheen:
+                guard feather > 0.5 else { return }
+                let band = CGRect(x: edge - feather * 0.4, y: 0, width: feather * 0.6, height: size.height)
+                let ink = StudioPalette.paper
+                context.fill(Path(band), with: .linearGradient(Gradient(colors: [ink.opacity(0), ink.opacity(0.14), ink.opacity(0)]),
+                                                               startPoint: CGPoint(x: band.minX, y: 0),
+                                                               endPoint: CGPoint(x: band.maxX, y: 0)))
+            }
+        }
     }
 }

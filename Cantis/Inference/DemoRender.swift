@@ -9,6 +9,11 @@ import Foundation
 /// ordinary take that plays, appears in Library and can be dragged to Mix.
 enum DemoRender {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-render") }
+    /// With `--ui-demo-autorender` Compose writes a brief and starts a demo render a moment after launch, so the
+    /// render's motion can be watched or captured without touching the window. `--ui-demo-autocancel` also cancels
+    /// it partway through.
+    static var autostarts: Bool { isEnabled && ProcessInfo.processInfo.arguments.contains("--ui-demo-autorender") }
+    static var autocancels: Bool { autostarts && ProcessInfo.processInfo.arguments.contains("--ui-demo-autocancel") }
 
     static let seconds = 15.0
     private static let sampleRate = 48_000.0

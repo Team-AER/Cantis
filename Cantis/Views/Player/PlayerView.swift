@@ -126,8 +126,7 @@ struct PlayerView: View {
                 .font(.callout).foregroundStyle(.secondary)
         }
         if generation.state.isBusy {
-            ProgressView(value: generation.progress) { Text(generation.progressMessage) }
-                .progressViewStyle(.linear).font(.caption)
+            StudioRenderStatus(phase: generation.progressMessage, fraction: generation.progress)
                 .accessibilityIdentifier("generation-progress")
         }
     }

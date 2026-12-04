@@ -77,7 +77,7 @@ struct WorkspaceActivityHost<Content: View>: View {
         var tasks: [WorkspaceTaskActivity] = []
         if draft.state.isBusy {
             tasks.append(.init(id: "generation", title: draft.progressMessage,
-                               progress: draft.state == .generating ? draft.progress : nil,
+                               progress: draft.progress,
                                returnLabel: "Return to Compose", open: {
                 sidebar.selectedSection = draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio ? .audioToAudio : .generate
             }, cancel: draft.cancel))
