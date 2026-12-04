@@ -8,8 +8,27 @@ struct MobileMixView: View {
     private static let compactTimelineSpacing: CGFloat = 12
     private static let compactTimelineInset: CGFloat = 8
     private static let focusedHeaderHeight: CGFloat = 44
+    /// Lanes above the short inspector are shorter so a third one fits on a phone.
+    static let focusedWaveformHeight: CGFloat = 56
+    /// The short inspector keeps at least this much height before a third lane is kept above it.
+    private static let thirdLaneInspectorHeight: CGFloat = 200
+
+    /// Up to three lanes stay visible above the short inspector, but never fewer than the two the layout
+    /// always kept; a third is shown only while the inspector keeps `thirdLaneInspectorHeight`.
+    static func focusedLaneCount(tracks: Int, height: CGFloat) -> Int {
+        var lanes = min(3, tracks)
+        while lanes > 2, height - focusedTimelineHeight(lanes: lanes) < thirdLaneInspectorHeight { lanes -= 1 }
+        return lanes
+    }
+
+    static func focusedTimelineHeight(lanes: Int) -> CGFloat {
+        MobileMixTimeline.compactHeight(lanes: lanes, waveformHeight: focusedWaveformHeight)
+            + compactTransportHeight + compactTimelineSpacing + 2 * compactTimelineInset
+    }
 
     @Bindable var mix: MobileMixStudio
+    /// True while this page shows a sheet, alert or file picker, so the workspace's shortcuts stand aside.
+    @Binding var presenting: Bool
     let onReimagine: @MainActor (URL) async throws -> Void
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -29,9 +48,14 @@ struct MobileMixView: View {
     @State private var inspectorExpanded = false
     @State private var showingMixer = false
     @State private var dropTargeted = false
+    @State private var drops = 0
     @Environment(\.isEnabled) private var isEnabled
 
     private var playhead: Double { scrubPosition ?? mix.playback.position }
+    private var isPresenting: Bool {
+        showingTitle || showingMixes || pickingFiles || editingTiming != nil || checkRequest != nil
+            || pendingRemoval != nil || mix.errorMessage != nil
+    }
     private var inspectorMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.16) }
 
     var body: some View {
@@ -41,9 +65,8 @@ struct MobileMixView: View {
             let hasTracks = !mix.session.tracks.isEmpty
             let selected = mix.selectedTrack
             let panelVisible = !inline && inspectorRequested && selected != nil
-            let laneCount = min(2, mix.session.tracks.count)
-            let timelineHeight = MobileMixTimeline.compactHeight(lanes: laneCount)
-                + Self.compactTransportHeight + Self.compactTimelineSpacing + 2 * Self.compactTimelineInset
+            let laneCount = Self.focusedLaneCount(tracks: mix.session.tracks.count, height: bounds.size.height)
+            let timelineHeight = Self.focusedTimelineHeight(lanes: laneCount)
             let availablePanelHeight = max(0, bounds.size.height - timelineHeight)
             let canUseShortPanel = !typeSize.isAccessibilitySize && availablePanelHeight >= 124
             let panelFull = inspectorExpanded || !canUseShortPanel
@@ -85,7 +108,8 @@ struct MobileMixView: View {
             }
         }
         .background(StudioPalette.backdrop.ignoresSafeArea())
-        .background { keyboardCommands }
+        // Delete is a menu command; the workspace offers it only while Mix is the current destination.
+        .focusedSceneValue(\.mobileMix, mixActions)
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 18)
@@ -95,9 +119,11 @@ struct MobileMixView: View {
                     .accessibilityHidden(true)
             }
         }
+        // Lanes and the slot below them take drops of their own; anywhere else adds the audio at the end.
         .dropDestination(for: URL.self) { urls, _ in
-            addDroppedAudio(urls)
+            dropAudio(urls, after: nil)
         } isTargeted: { dropTargeted = $0 }
+        .sensoryFeedback(.impact(weight: .medium), trigger: drops)
         .toolbarVisibility(.hidden, for: .navigationBar)
         .fileImporter(isPresented: $pickingFiles,
                       allowedContentTypes: pickerPurpose == .audio ? [.audio] : [.folder],
@@ -133,6 +159,7 @@ struct MobileMixView: View {
         } message: {
             Text(mix.errorMessage ?? "")
         }
+        .onChange(of: isPresenting, initial: true) { _, presenting in self.presenting = presenting }
         .onDisappear {
             scrubPosition = nil
             resumeAfterScrub = false
@@ -160,13 +187,14 @@ struct MobileMixView: View {
                 .padding(.horizontal, gutter)
             ScrollViewReader { scroll in
                 ScrollView {
-                    timeline(rail: 0, showsLaneButtons: false, offersNewLane: false)
+                    timeline(rail: 0, showsLaneButtons: false, offersNewLane: false,
+                             waveformHeight: Self.focusedWaveformHeight)
                         .padding(.horizontal, gutter)
                         .padding(.bottom, Self.compactTimelineInset)
                 }
                 .task {
                     let tracks = mix.session.tracks
-                    if let index = tracks.firstIndex(where: { $0.id == selected.id }), index > 1 {
+                    if let index = tracks.firstIndex(where: { $0.id == selected.id }), index > 2 {
                         scroll.scrollTo(tracks[index - 1].id, anchor: .top)
                     }
                 }
@@ -192,7 +220,7 @@ struct MobileMixView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Wide windows: two toolbar rows, then lanes and the selected track's controls, each scrolling in place.
+    /// Wide windows: the toolbar (one row when it fits, otherwise two), then lanes and the selected track's controls, each scrolling in place.
     private func regularDesk(width: CGFloat) -> some View {
         let sideInspector = width >= 830 && !showingMixer
         let hasLaneButtons = !sideInspector && width >= 740
@@ -275,7 +303,8 @@ struct MobileMixView: View {
         .animation(inspectorMotion, value: mix.selectedID)
     }
 
-    private func timeline(rail: CGFloat, showsLaneButtons: Bool, offersNewLane: Bool) -> some View {
+    private func timeline(rail: CGFloat, showsLaneButtons: Bool, offersNewLane: Bool,
+                          waveformHeight: CGFloat = MobileMixTimeline.standardWaveformHeight) -> some View {
         MobileMixTimeline(mix: mix, position: playhead, labelWidth: rail, showsLaneButtons: showsLaneButtons,
                           select: select, beginScrub: beginScrub, setPosition: setPlayhead, finishScrub: finishScrub,
                           addTrack: offersNewLane ? { pick(.audio) } : nil,
@@ -284,7 +313,9 @@ struct MobileMixView: View {
                               mix.adjusting(false)
                               mix.selectedID = track.id
                               mix.reimagineSelected(using: onReimagine)
-                          })
+                          },
+                          dropAudio: { dropAudio($0, after: $1) },
+                          waveformHeight: waveformHeight)
     }
 
     // MARK: Header and toolbar
@@ -321,21 +352,45 @@ struct MobileMixView: View {
         .frame(minHeight: Self.focusedHeaderHeight)
     }
 
+    /// The title, transport, editor modes, history and actions share one row when the window is wide enough,
+    /// first with labelled actions and then with icons. Narrower windows split them into two rows.
     private var regularToolbar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                regularActions(labelled: true)
-                regularActions(labelled: false)
-            }
-            .disabled(mix.busy)
-            ViewThatFits(in: .horizontal) {
-                regularTransport(includesScrubber: showingMixer)
-                VStack(alignment: .leading, spacing: 8) {
-                    regularTransport(includesScrubber: false)
-                    if showingMixer { positionSlider }
+        ViewThatFits(in: .horizontal) {
+            regularRow(labelled: true)
+            regularRow(labelled: false)
+            VStack(alignment: .leading, spacing: 10) {
+                ViewThatFits(in: .horizontal) {
+                    regularActions(labelled: true)
+                    regularActions(labelled: false)
+                }
+                ViewThatFits(in: .horizontal) {
+                    regularTransport(includesScrubber: showingMixer)
+                    VStack(alignment: .leading, spacing: 8) {
+                        regularTransport(includesScrubber: false)
+                        if showingMixer { positionSlider }
+                    }
                 }
             }
-            .disabled(mix.busy)
+        }
+        .disabled(mix.busy)
+    }
+
+    private func regularRow(labelled: Bool) -> some View {
+        HStack(spacing: 12) {
+            mixTitle(font: .title2.weight(.semibold))
+                .layoutPriority(1)
+            Spacer(minLength: 12)
+            transportButtons
+            timeReadout
+            if showingMixer {
+                positionSlider
+                    .frame(minWidth: 160, maxWidth: 320)
+            }
+            Spacer(minLength: 12)
+            editorModes
+            historyButtons
+            HStack(spacing: 8) { actionButtons(labelled: labelled) }
+            mixOptions(showsMixCheck: false)
         }
     }
 
@@ -344,17 +399,21 @@ struct MobileMixView: View {
             mixTitle(font: .title2.weight(.semibold))
                 .layoutPriority(1)
             Spacer(minLength: 12)
-            if labelled {
-                importAudio
-                mixCheck
-                exportMenu(compact: false)
-            } else {
-                addAudioIcon
-                Button(action: startMixCheck) { iconButton("Mix Check", symbol: "waveform.path") }
-                    .buttonStyle(.plain)
-                exportMenu(compact: true)
-            }
+            actionButtons(labelled: labelled)
             mixOptions(showsMixCheck: false)
+        }
+    }
+
+    @ViewBuilder private func actionButtons(labelled: Bool) -> some View {
+        if labelled {
+            importAudio
+            mixCheck
+            exportMenu(compact: false)
+        } else {
+            addAudioIcon
+            Button(action: startMixCheck) { iconButton("Mix Check", symbol: "waveform.path") }
+                .buttonStyle(.plain)
+            exportMenu(compact: true)
         }
     }
 
@@ -483,15 +542,18 @@ struct MobileMixView: View {
         }
     }
 
+    /// The wide toolbar's history controls carry ⌘Z and ⇧⌘Z while no sheet or alert is up.
     private var historyButtons: some View {
         HStack(spacing: 4) {
             Button { mix.undo() } label: {
                 iconButton("Undo", symbol: "arrow.uturn.backward")
             }
+            .keyboardShortcut(isPresenting ? nil : KeyboardShortcut("z", modifiers: .command))
             .disabled(!mix.canUndo)
             Button { mix.redo() } label: {
                 iconButton("Redo", symbol: "arrow.uturn.forward")
             }
+            .keyboardShortcut(isPresenting ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
             .disabled(!mix.canRedo)
         }
         .buttonStyle(.plain)
@@ -641,33 +703,9 @@ struct MobileMixView: View {
 
     // MARK: Keyboard and drops
 
-    /// Space, ⌘Z, ⇧⌘Z and Delete for a hardware keyboard. These stay out of the accessibility tree;
-    /// the visible transport, history and Track options controls remain the accessible routes.
-    private var keyboardCommands: some View {
-        let hasTracks = !mix.session.tracks.isEmpty
-        // A sheet, alert or file picker owns the keyboard while it is up.
-        let presenting = showingTitle || showingMixes || pickingFiles || editingTiming != nil
-            || checkRequest != nil || pendingRemoval != nil
-        return ZStack {
-            Button("Play or pause the mix") { mix.togglePlayback() }
-                .keyboardShortcut(.space, modifiers: [])
-                .disabled(!hasTracks || mix.busy)
-            Button("Undo mix edit") { mix.undo() }
-                .keyboardShortcut("z", modifiers: .command)
-                .disabled(!mix.canUndo || mix.busy)
-            Button("Redo mix edit") { mix.redo() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!mix.canRedo || mix.busy)
-            Button("Remove selected track") { removeSelectedTrack() }
-                .keyboardShortcut(.delete, modifiers: [])
-                .disabled(mix.selectedTrack == nil || mix.busy)
-        }
-        .buttonStyle(.plain)
-        .disabled(presenting)
-        .opacity(0)
-        .frame(width: 0, height: 0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    private var mixActions: MobileMixActions {
+        let remove: @MainActor () -> Void = { removeSelectedTrack() }
+        return MobileMixActions(removeTrack: isPresenting || mix.busy || mix.selectedTrack == nil ? nil : remove)
     }
 
     private func removeSelectedTrack() {
@@ -676,10 +714,11 @@ struct MobileMixView: View {
         mix.remove(track)
     }
 
-    private func addDroppedAudio(_ urls: [URL]) -> Bool {
+    private func dropAudio(_ urls: [URL], after lane: UUID?) -> Bool {
         let files = urls.filter(\.isFileURL)
         guard isEnabled, !files.isEmpty else { return false }
-        for url in files { mix.add(url) }
+        mix.importFiles(files, after: lane)
+        drops += 1
         return true
     }
 

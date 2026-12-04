@@ -56,5 +56,6 @@ struct CantisMobileApp: App {
                     if playing { mix.stop() }
                 }
         }
+        .commands { MobileWorkspaceCommands() }
     }
 }
