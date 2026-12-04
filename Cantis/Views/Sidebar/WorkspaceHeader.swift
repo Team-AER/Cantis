@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct WorkspaceToolbar: ToolbarContent {
     let tasks: [WorkspaceTaskActivity]
@@ -135,19 +136,16 @@ private struct WorkspaceHeader: View {
         if section == .musicEditor {
             tab
                 .help(section.title + " (⌘" + String(shortcut.character) + ") · Drop audio here to add it to the mix")
-                .dropDestination(for: URL.self) { urls, _ in addToMix(urls) } isTargeted: { mixTargeted = $0 }
+                .onDrop(of: [.url], delegate: AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) })
         } else {
             tab.help(section.title + " (⌘" + String(shortcut.character) + ")")
         }
     }
 
-    /// A drop on the tab itself adds the audio after the last track and opens Mix.
-    private func addToMix(_ urls: [URL]) -> Bool {
-        let audio = AudioDrop.audioFiles(urls)
-        guard !audio.isEmpty else { return false }
-        editor.importFiles(audio)
-        sidebar.selectedSection = .musicEditor
-        return true
+    /// A drop on the tab itself adds the audio after the last track and opens Mix, unless the
+    /// editor can't take it.
+    private func addToMix(_ audio: [URL]) {
+        if editor.importFiles(audio) { sidebar.selectedSection = .musicEditor }
     }
 }
 

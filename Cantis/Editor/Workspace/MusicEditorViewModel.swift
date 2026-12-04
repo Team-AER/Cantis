@@ -23,6 +23,7 @@ final class MusicEditorViewModel {
     @ObservationIgnored private var operationID: UUID?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var pendingImports: [(URL, String?, Double)] = []
+    @ObservationIgnored private var importing: Set<URL> = []
     @ObservationIgnored var willPlay: (() -> Void)?
     /// Names an added file after its Library take, when it is one.
     @ObservationIgnored var trackTitle: @MainActor (URL) -> String? = { _ in nil }
@@ -107,15 +108,22 @@ final class MusicEditorViewModel {
     }
 
     /// Adds files as new tracks before `index`, or after the last track. While the editor is
-    /// busy they wait and join the end of the mix.
-    func importFiles(_ urls: [URL], at index: Int? = nil) {
-        guard !loadFailed else { return }
+    /// busy they wait and join the end of the mix. Returns false when nothing will be added.
+    @discardableResult
+    func importFiles(_ urls: [URL], at index: Int? = nil) -> Bool {
+        guard !loadFailed, !urls.isEmpty else { return false }
         let files = urls.map { ($0, nil as String?, 0.0) }
         if busy {
             pendingImports += files
         } else {
             importAudio(files, at: index)
         }
+        return true
+    }
+
+    /// True while a file is being copied into the mix or waits to be.
+    func isAdding(_ url: URL) -> Bool {
+        importing.contains(url) || pendingImports.contains { $0.0 == url }
     }
 
     func addRedraw(_ url: URL, sourceID: UUID, in mixID: UUID, instrument: InstrumentLayer?) {
@@ -151,7 +159,9 @@ final class MusicEditorViewModel {
     private func importAudio(_ files: [(URL, String?, Double)], at index: Int? = nil) {
         guard !busy, !loadFailed, !files.isEmpty else { return }
         let store = self.store, id = session.id
+        importing = Set(files.map(\.0))
         run("Adding audio…") { _ in
+            defer { self.importing = [] }
             var tracks: [MixTrack] = []
             var failures: [String] = []
             var firstTitle: String?

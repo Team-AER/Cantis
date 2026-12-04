@@ -372,6 +372,27 @@ final class MusicEditorViewModelTests: XCTestCase {
         XCTAssertEqual(editor.session.tracks, before)
     }
 
+    func testFilesBeingAddedAreReportedUntilTheyLand() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let first = try AudioFixtures.sineWave(frequency: 220, duration: 0.4)
+        let queued = try AudioFixtures.sineWave(frequency: 330, duration: 0.4)
+        defer {
+            for url in [root, first, queued] { try? FileManager.default.removeItem(at: url) }
+        }
+        let editor = MusicEditorViewModel(store: MixSessionStore(root: root))
+        XCTAssertFalse(editor.importFiles([]))
+
+        XCTAssertTrue(editor.importFiles([first]))
+        XCTAssertTrue(editor.importFiles([queued]))
+        XCTAssertTrue(editor.isAdding(first))
+        XCTAssertTrue(editor.isAdding(queued))
+        try await settle(editor)
+
+        XCTAssertFalse(editor.isAdding(first))
+        XCTAssertFalse(editor.isAdding(queued))
+        XCTAssertEqual(editor.session.tracks.count, 2)
+    }
+
     private func settle(_ editor: MusicEditorViewModel) async throws {
         let deadline = ContinuousClock.now + .seconds(12)
         while editor.busy, ContinuousClock.now < deadline {
