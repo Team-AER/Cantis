@@ -3,9 +3,9 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Library takes no parameters, so a parent redrawing (as Compose does on every render update)
+/// does not redraw the list.
 struct HistoryBrowserView: View {
-    let addToMix: (GeneratedTrack) -> Void
-    let addRecordingToMix: (URL, String) -> Void
     @Environment(HistoryViewModel.self) private var viewModel
     @Environment(RecordingLibraryViewModel.self) private var recordings
     @Environment(PlayerViewModel.self) private var player
@@ -23,7 +23,7 @@ struct HistoryBrowserView: View {
     @State private var dropTargeted = false
     @FocusState private var searchFocused: Bool
 
-    /// One list shows either collection, so the masthead and segmented control keep their place and focus.
+    /// One list shows either collection under the shared masthead.
     private enum Row: Hashable {
         case take(GeneratedTrack)
         case recording(UUID)
@@ -32,18 +32,22 @@ struct HistoryBrowserView: View {
     private var collection: LibraryCollection { viewModel.collection }
 
     var body: some View {
-        List(selection: selection) {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 24) {
-                introduction
+                LibraryMasthead(confirmingDeleteAll: $showDeleteAllConfirm, choosingRecordings: $choosingRecordings,
+                                searchFocused: $searchFocused)
                 Divider()
             }
             .padding(.top, 24)
             .padding(.bottom, 16)
-            .selectionDisabled()
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
+            .studioPageWidth()
+            list
+        }
+        .background(StudioPalette.backdrop)
+    }
 
+    private var list: some View {
+        List(selection: selection) {
             switch collection {
             case .takes: takeRows
             case .recordings: recordingRows
@@ -85,7 +89,6 @@ struct HistoryBrowserView: View {
         // A plain macOS List adds 8 points around its rows even with zero row insets.
         .padding(.horizontal, -8)
         .studioPageWidth()
-        .background(StudioPalette.backdrop)
         .onAppear {
             viewModel.refresh(context: modelContext)
         }
@@ -172,89 +175,6 @@ struct HistoryBrowserView: View {
         } message: { Text(recordings.errorMessage ?? "") }
     }
 
-    // MARK: - Header
-
-    private var introduction: some View {
-        StudioMasthead(lead: "Track", accent: "library.") {
-            Text(collection == .takes
-                 ? "Listen to your generated tracks, export them, or add them to a mix."
-                 : "Audio you bring in. Play it, use it as a source in Compose, or add it to a mix.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    collectionPicker
-                    tools
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    collectionPicker
-                    HStack(spacing: 8) { tools }
-                }
-            }
-            if collection == .recordings, let notice = recordings.notice {
-                Label(notice, systemImage: "checkmark.circle")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        } artwork: {
-            StudioInstrument(page: .history)
-        }
-    }
-
-    private var collectionPicker: some View {
-        Picker("Library collection", selection: Bindable(viewModel).collection) {
-            ForEach(LibraryCollection.allCases) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .help("Show generated takes or the recordings you brought in")
-    }
-
-    @ViewBuilder private var tools: some View {
-        switch collection {
-        case .takes:
-            if !viewModel.tracks.isEmpty || !viewModel.query.isEmpty {
-                searchField
-                Menu("Library actions", systemImage: "ellipsis.circle") {
-                    Button("Refresh") { viewModel.refresh(context: modelContext) }
-                    Button("Delete all tracks…", role: .destructive) { showDeleteAllConfirm = true }
-                        .disabled(viewModel.tracks.isEmpty)
-                }
-                .fixedSize()
-                .help("Library actions")
-            }
-        case .recordings:
-            if !recordings.recordings.isEmpty || !viewModel.query.isEmpty {
-                searchField
-                Button("Import recording…", systemImage: "plus") { choosingRecordings = true }
-                    .buttonStyle(.studioSecondary)
-                    .fixedSize()
-                    .disabled(recordings.importing)
-                    .help("Copy audio files into your recordings")
-            }
-        }
-    }
-
-    private var searchField: some View {
-        let prompt = collection == .takes ? "Search takes" : "Search recordings"
-        return HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(prompt, text: Bindable(viewModel).query)
-                .textFieldStyle(.plain)
-                .accessibilityLabel(prompt)
-                .focused($searchFocused)
-            if !viewModel.query.isEmpty {
-                Button("Clear search", systemImage: "xmark.circle.fill") { viewModel.query = "" }
-                    .labelStyle(.iconOnly).buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 9)
-        .frame(minHeight: 28)
-        .frame(minWidth: 150, idealWidth: 220, maxWidth: 275)
-        .background(.white.opacity(0.055), in: .rect(cornerRadius: 6))
-    }
-
     // MARK: - Takes
 
     @ViewBuilder private var takeRows: some View {
@@ -279,7 +199,7 @@ struct HistoryBrowserView: View {
                     .onTapGesture { openInPlayer(track) }
                     .accessibilityAction(named: "Open in player") { openInPlayer(track) }
                     .contextMenu {
-                        Button("Add to mix", systemImage: "slider.horizontal.3") { addToMix(track) }
+                        Button("Add to mix", systemImage: "slider.horizontal.3") { addTakeToMix(track) }
                             .disabled(track.audioFilePath == nil)
                         Button(track.isFavorite ? "Remove Favorite" : "Favorite") {
                             viewModel.toggleFavorite(track, context: modelContext)
@@ -324,6 +244,19 @@ struct HistoryBrowserView: View {
         }
     }
 
+    private func addTakeToMix(_ track: GeneratedTrack) {
+        guard let url = viewModel.audioURLs[track.id] else {
+            recordings.errorMessage = "The audio file for this take is missing."
+            return
+        }
+        addToMix(url, title: track.title)
+    }
+
+    private func addToMix(_ url: URL, title: String) {
+        sidebar.selectedSection = .musicEditor
+        editor.addAudio(url, name: title)
+    }
+
     private func openInPlayer(_ track: GeneratedTrack) {
         viewModel.selectedTrack = track
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = true }
@@ -351,15 +284,6 @@ struct HistoryBrowserView: View {
 
     @ViewBuilder private var recordingRows: some View {
         let entries = matchingRecordings
-        if recordings.importing {
-            ProgressView("Importing recordings…")
-                .controlSize(.small)
-                .padding(.vertical, 8)
-                .selectionDisabled()
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-        }
         if entries.isEmpty {
             Group {
                 if !viewModel.query.isEmpty {
@@ -393,7 +317,7 @@ struct HistoryBrowserView: View {
                         if !draft.state.isBusy {
                             Button("Use as source in Compose") { useAsSource(url) }
                         }
-                        Button("Add to Mix") { addRecordingToMix(url, recording.title) }
+                        Button("Add to Mix") { addToMix(url, title: recording.title) }
                     }
                     Button("Delete") { requestDelete(recording) }
                 }
@@ -414,8 +338,9 @@ struct HistoryBrowserView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let id = issue.recordingID {
                     Spacer(minLength: 0)
+                    // Rows hold only SwiftUI-drawn controls; see LibraryMasthead.
                     Button("Delete…") { pendingUnreadableDelete = id }
-                        .buttonStyle(.link).font(.caption)
+                        .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(StudioPalette.ink)
                         .accessibilityLabel("Delete unreadable recording")
                 }
             }
@@ -435,7 +360,7 @@ struct HistoryBrowserView: View {
         if available && draft.state.isBusy {
             Text("Compose can take a new source when the current track finishes.")
         }
-        Button("Add to Mix", systemImage: "slider.horizontal.3") { addRecordingToMix(url, recording.title) }
+        Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(url, title: recording.title) }
             .disabled(!available)
         Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             .disabled(!available)
