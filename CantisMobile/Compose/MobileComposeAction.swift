@@ -62,6 +62,9 @@ struct MobileComposeAction {
 struct MobileComposeActionButton: View {
     let action: MobileComposeAction
     var fullWidth = false
+    /// Whether this copy answers ⌘↩. Only the live copy does, so the shortcut never needs a hidden button
+    /// of its own, which the accessibility tree would expose as a second primary action.
+    var takesShortcut = false
     let run: () -> Void
 
     var body: some View {
@@ -71,6 +74,7 @@ struct MobileComposeActionButton: View {
         }
         .buttonStyle(MobileStudioButtonStyle(.primary))
         .disabled(!action.isEnabled)
+        .keyboardShortcut(takesShortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
         .accessibilityLabel(action.accessibilityLabel)
         .accessibilityHint(action.accessibilityHint)
     }

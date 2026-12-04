@@ -108,14 +108,14 @@ struct MobileComposeView: View {
                         .background(StudioPalette.backdrop, in: Capsule())
                 }
                 if showsDock {
-                    MobileComposeDock(action: action, duration: studio.draft.duration, run: performPrimaryAction)
+                    MobileComposeDock(action: action, duration: studio.draft.duration, takesShortcut: !isPresenting,
+                                      run: performPrimaryAction)
                         .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsDock)
         }
         .ignoresSafeArea(.keyboard, edges: editing == nil ? .bottom : [])
-        .background { primaryShortcut }
         .onChange(of: isPresenting, initial: true) { _, value in presenting = value }
         .onDisappear { presenting = false }
         .sensoryFeedback(.selection, trigger: presetChoices)
@@ -166,17 +166,6 @@ struct MobileComposeView: View {
     private func performPrimaryAction() {
         editing = nil
         action.perform(openModels: openModels)
-    }
-
-    /// ⌘↩ belongs to Compose so it cannot start a render behind one of its own sheets.
-    private var primaryShortcut: some View {
-        Button(action.title, action: performPrimaryAction)
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(isPresenting || rendering || !action.isEnabled)
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 
     private var introduction: some View {
@@ -449,7 +438,9 @@ struct MobileComposeView: View {
     }
 
     private func primaryAction(fullWidth: Bool) -> some View {
-        MobileComposeActionButton(action: action, fullWidth: fullWidth, run: performPrimaryAction)
+        // ⌘↩ belongs to whichever copy is live, and to neither behind one of Compose's own sheets.
+        MobileComposeActionButton(action: action, fullWidth: fullWidth, takesShortcut: !showsDock && !isPresenting,
+                                  run: performPrimaryAction)
             .modifier(InlineActionTracker(viewport: Self.viewport, visible: $inlineActionVisible))
             // Never two live primary buttons: while the dock shows, the inline one is inert.
             .allowsHitTesting(!showsDock)
