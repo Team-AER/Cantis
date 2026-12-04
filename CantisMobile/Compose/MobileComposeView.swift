@@ -636,8 +636,8 @@ struct MobileComposeView: View {
     }
 
     @ViewBuilder private var advancedControls: some View {
-        MobileAdvancedRow(title: "Model", helper: "Which installed model makes the take.") {
-            Picker("Model", selection: $studio.draft.profile) {
+        MobileAdvancedRow(title: "Music model", helper: "Which installed model makes the take.") {
+            Picker("Music model", selection: $studio.draft.profile) {
                 Text(MobileRenderProfile.sft.label).tag(MobileRenderProfile.sft)
                 if studio.turboInstalled || studio.profile == .turbo {
                     Text(MobileRenderProfile.turbo.label).tag(MobileRenderProfile.turbo)
@@ -646,14 +646,23 @@ struct MobileComposeView: View {
             .pickerStyle(.menu)
             .labelsHidden()
         }
-        MobileAdvancedRow(title: "Compute", helper: "Where the audio decoder runs.") {
-            Picker("Compute", selection: $studio.draft.compute) {
-                ForEach(MobileDecoderCompute.allCases) { Text($0.label).tag($0) }
+        if studio.profile.variant.respectsCFG {
+            MobileAdvancedRow(title: "Guidance", helper: "How closely to follow the brief.",
+                              value: MobileComposition.display(studio.draft.guidance), placement: .below) {
+                Slider(value: $studio.draft.guidance, in: 1...20, step: 0.5)
+                    .tint(StudioPalette.cobalt)
+                    .accessibilityLabel("Guidance")
+            }
+        }
+        MobileAdvancedRow(title: "Schedule shift", helper: "Higher values spend more steps on overall structure.") {
+            Picker("Schedule shift", selection: $studio.draft.scheduleShift) {
+                ForEach(1...3, id: \.self) { Text("\($0)").tag($0) }
             }
             .pickerStyle(.menu)
             .labelsHidden()
         }
-        MobileAdvancedRow(title: "Seed", helper: "Leave blank for a new variation each time.") {
+        MobileAdvancedRow(title: "Seed",
+                          helper: "Same seed and brief give the same take. Leave empty for a new one each time.") {
             TextField("Random", text: $studio.draft.seedText)
                 .keyboardType(.numbersAndPunctuation)
                 .multilineTextAlignment(.trailing)
@@ -669,20 +678,12 @@ struct MobileComposeView: View {
                         .allowsHitTesting(false)
                 }
         }
-        MobileAdvancedRow(title: "Schedule shift", helper: "Higher values spend more of the steps on the overall shape.") {
-            Picker("Schedule shift", selection: $studio.draft.scheduleShift) {
-                ForEach(1...3, id: \.self) { Text("\($0)").tag($0) }
+        MobileAdvancedRow(title: "Compute", helper: "Where the denoiser runs.") {
+            Picker("Compute", selection: $studio.draft.compute) {
+                ForEach(MobileDecoderCompute.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.menu)
             .labelsHidden()
-        }
-        if studio.profile.variant.respectsCFG {
-            MobileAdvancedRow(title: "Guidance", helper: "How closely to follow the brief.",
-                              value: MobileComposition.display(studio.draft.guidance), placement: .below) {
-                Slider(value: $studio.draft.guidance, in: 1...20, step: 0.5)
-                    .tint(StudioPalette.cobalt)
-                    .accessibilityLabel("Guidance")
-            }
         }
         if studio.draft.mode == .repaint {
             MobileAdvancedRow(title: "Crossfade", helper: "How gently the redrawn part blends into the clip.",
