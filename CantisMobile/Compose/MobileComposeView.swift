@@ -17,6 +17,7 @@ struct MobileComposeView: View {
     @Environment(\.mobileFoldLine) private var foldLine
     /// Library's take player, provided by the workspace.
     @Environment(MobilePlayer.self) private var player: MobilePlayer?
+    @Environment(MobileSleeveSession.self) private var sleeveSession: MobileSleeveSession?
     @FocusState private var editing: Field?
     @State private var styleExpanded = false
     @State private var advanced = false
@@ -43,13 +44,29 @@ struct MobileComposeView: View {
     @State private var recentRecordings: [MobilePersonalRecording] = []
     /// The preset shelf's width inside the page margins.
     @State private var shelfWidth: CGFloat = 0
+    /// A render that has just ended, held on the page while its pressing comes to rest.
+    @State private var ending: RenderMeasurement?
+    /// The ending whose record has come to rest; the page hands over after a beat.
+    @State private var restedEnding: UUID?
+    /// The pressing's sleeve has been handed to the take-ready pill.
+    @State private var handedOff = false
+    /// Where the pressing's sleeve is, read only when it is handed over, so following it never redraws the page.
+    @State private var pressingSleeve = MobileSleeveFrame()
+    @State private var pressedTakes = 0
+    @State private var onScreen = false
 
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
     private static let masthead = "compose-masthead"
+    private static let stageTop = "compose-stage"
     private var compact: Bool { width != .regular }
     private var isAudio: Bool { studio.draft.mode != .text2music }
     private var rendering: Bool { studio.active != nil }
+    /// Where a render page opens. At accessibility sizes the masthead alone nearly fills a phone, so the page
+    /// opens at the progress, keeping Cancel on screen.
+    private var renderAnchor: String { typeSize.isAccessibilitySize ? Self.stageTop : Self.masthead }
+    /// The take the render page shows: the one rendering, or one that has just ended.
+    private var stageRun: RenderMeasurement? { studio.active ?? ending }
     private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
     private var topPadding: CGFloat { compact ? 6 : 10 }
     /// One rule: the dock shows unless the inline button is fully visible, and while it shows the
@@ -89,11 +106,20 @@ struct MobileComposeView: View {
                         introduction
                             .id(Self.masthead)
                         rule
-                        if let run = studio.active {
-                            renderStatus(run, viewport: geometry.size)
-                        } else {
-                            columns(in: geometry)
+                        // The render page and the form cross-fade in place.
+                        ZStack(alignment: .topLeading) {
+                            if let run = stageRun {
+                                renderStage(run, in: geometry)
+                                    .id(run.id)
+                                    .transition(.opacity)
+                            } else {
+                                columns(in: geometry)
+                                    .transition(.opacity)
+                            }
                         }
+                        .animation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.35),
+                                   value: stageRun == nil)
+                        .id(Self.stageTop)
                     }
                     .padding(.top, topPadding)
                     .padding(.bottom, 32)
@@ -104,17 +130,36 @@ struct MobileComposeView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .studioScrollEdge("Compose", revealAfter: topPadding + mastheadHeight * 0.8)
                 .onAppear {
-                    if rendering { scroll.scrollTo(Self.masthead, anchor: .top) }
+                    if rendering { scroll.scrollTo(renderAnchor, anchor: .top) }
                 }
-                .onChange(of: studio.active?.id) { _, id in
+                .onChange(of: studio.active?.id) { old, id in
                     inlineActionVisible = true
-                    if id != nil { scroll.scrollTo(Self.masthead, anchor: .top) }
+                    if id != nil { scroll.scrollTo(renderAnchor, anchor: .top) }
+                    renderChanged(from: old, to: id)
                 }
             }
         }
         .coordinateSpace(.named(Self.viewport))
         .background(StudioPalette.backdrop)
-        .onDisappear { editing = nil }
+        .onAppear {
+            onScreen = true
+            sleeveSession?.pressing = studio.active?.id
+        }
+        .onDisappear {
+            editing = nil
+            onScreen = false
+            // A page out of sight has no pressing to watch, so the take's pill and haptic go to the page in view.
+            sleeveSession?.pressing = nil
+            ending = nil
+        }
+        .task(id: restedEnding) {
+            guard let id = restedEnding else { return }
+            // A beat with the finished pressing at rest before it is handed over.
+            try? await Task.sleep(for: .milliseconds(ending?.status == .complete ? 520 : 760))
+            guard !Task.isCancelled, ending?.id == id else { return }
+            closeEnding()
+        }
+        .sensoryFeedback(.success, trigger: pressedTakes)
         .navigationTitle("Compose")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
@@ -228,25 +273,18 @@ struct MobileComposeView: View {
                 VStack(alignment: .leading, spacing: 0) { mastheadDetails }
             }
         } artwork: {
-            if isAudio {
-                StudioInstrument(page: .audio, animatesEntrance: false)
-            } else {
-                StudioPressing(mode: studio.draft.mode, tags: studio.draft.tags, expanded: advanced,
-                               progress: pressingProgress, turnover: briefLoads)
+            // While a take renders its own pressing is the page's record, so the masthead's art stands aside.
+            Group {
+                if isAudio {
+                    StudioInstrument(page: .audio, animatesEntrance: false)
+                } else {
+                    StudioPressing(mode: studio.draft.mode, tags: studio.draft.tags, expanded: advanced, turnover: briefLoads)
+                }
             }
+            .opacity(stageRun == nil ? 1 : 0)
+            .animation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.35), value: stageRun == nil)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mastheadHeight = $0 }
-    }
-
-    /// The masthead record turns while a take renders and settles, with a freshly printed sleeve, once it is ready.
-    private var pressingProgress: Double? {
-        if studio.active != nil {
-            return min(MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling).fraction ?? 0, 0.99)
-        }
-        guard let id = studio.latestResultID, studio.history.first(where: { $0.id == id })?.status == .complete else {
-            return nil
-        }
-        return 1
     }
 
     @ViewBuilder private var mastheadDetails: some View {
@@ -875,66 +913,67 @@ struct MobileComposeView: View {
         }
     }
 
-    private func renderStatus(_ run: RenderMeasurement, viewport: CGSize) -> some View {
-        // From words, the masthead record turns through the render, so it is the only record on the page.
-        // Audio modes keep the jacket, because their masthead shows the instrument plate instead. Below the
-        // masthead the jacket needs about 640 pt of page to keep Cancel render on screen, so shorter phones drop it.
-        let slim = typeSize.isAccessibilitySize || viewport.height < 640 || !isAudio
-        let twoColumns = !compact && viewport.width >= 686 && !slim
-        let cover = ListeningJacket(name: run.libraryTitle, tags: run.libraryTags, wide: twoColumns)
-        return VStack(alignment: .leading, spacing: compact ? 20 : 26) {
-            if twoColumns {
-                HStack(alignment: .center, spacing: 30) {
-                    cover.frame(width: (min(viewport.width, 1080) - 86) * 0.42)
-                    renderDetails(run)
-                }
-                .frame(minHeight: min(510, viewport.height * 0.62))
-            } else {
-                if !slim { cover }
-                renderDetails(run)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    /// The render page: the take's pressing with its progress, then the brief and Cancel.
+    private func renderStage(_ run: RenderMeasurement, in geometry: GeometryProxy) -> some View {
+        let frame = geometry.frame(in: .global)
+        let rowWidth = min(geometry.size.width, 1080) - (compact ? 40 : 56)
+        let spacing: CGFloat = compact ? 22 : 26
+        // The masthead, the rule and the stack's spacing sit above the page, and its bottom margin below.
+        let room = CGSize(width: rowWidth, height: geometry.size.height - topPadding - mastheadHeight - 2 * spacing - 0.5 - 32)
+        // The pressing sits beside the words wherever the form uses two columns, and on a half-open hinge.
+        let wide = (usesColumns(geometry.size) || (foldLine != nil && !compact && !typeSize.isAccessibilitySize))
+            && rowWidth >= 560
+        let rowMinX = frame.minX + (frame.width - min(frame.width, 1080)) / 2 + 28
+        let folded = MobileFold.leadingWidth(foldLine: foldLine, rowMinX: rowMinX, rowWidth: rowWidth, gutter: 30,
+                                             minimumLeading: 260, minimumTrailing: 240)
+        let ended = studio.active == nil
+        return MobileRenderStage(run: run,
+                                 activity: ended ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling),
+                                 outcome: ended ? run.status : nil, cancelling: studio.cancelling, room: room,
+                                 wide: wide, foldedHeroWidth: folded, sleeveHidden: handedOff,
+                                 cancel: { studio.cancel() }, settled: { pressingRested(run.id) },
+                                 onSleeveFrame: { [pressingSleeve] in pressingSleeve.rect = $0 })
     }
 
-    private func renderDetails(_ run: RenderMeasurement) -> some View {
-        let activity = MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
-        return VStack(alignment: .leading, spacing: compact ? 20 : 27) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(run.libraryTitle)
-                    .font(.system(compact ? .title : .largeTitle, design: .serif).italic())
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
-                Label("\(run.preset.rawValue) seconds", systemImage: "clock")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    if activity.fraction == nil {
-                        ProgressView().controlSize(.small).accessibilityHidden(true)
-                    }
-                    Text(activity.title)
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    if let percentage = activity.percentage {
-                        Text(percentage).font(.headline.monospacedDigit())
-                            .accessibilityHidden(true)
-                    }
-                }
-                if let fraction = activity.fraction {
-                    ProgressView(value: fraction)
-                        .tint(StudioPalette.cobalt)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: fraction)
-                        .accessibilityLabel("Render progress")
-                }
-            }
-            Button("Cancel render", role: .cancel) { studio.cancel() }
-                .buttonStyle(MobileStudioButtonStyle(.secondary))
-                .disabled(studio.cancelling)
+    /// A render that ends while its page is on screen stays there while the pressing comes to rest.
+    private func renderChanged(from old: UUID?, to id: UUID?) {
+        if let id {
+            ending = nil
+            restedEnding = nil
+            handedOff = false
+            if onScreen { sleeveSession?.pressing = id }
+            return
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        guard onScreen, let old, let result = studio.history.first(where: { $0.id == old }) else {
+            sleeveSession?.pressing = nil
+            return
+        }
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { ending = result }
+    }
+
+    private func pressingRested(_ id: UUID) {
+        guard ending?.id == id, restedEnding != id else { return }
+        if ending?.status == .complete { pressedTakes += 1 }
+        restedEnding = id
+    }
+
+    /// Returns to the form. A pressed take's sleeve travels on into the take-ready pill; Reduce Motion fades the
+    /// pill in instead.
+    private func closeEnding() {
+        guard let run = ending else { return }
+        let sleeve = pressingSleeve.rect
+        if run.status == .complete, !reduceMotion, onScreen, !sleeve.isEmpty, !sleeve.isInfinite, !sleeve.isNull {
+            sleeveSession?.handoff = MobileSleeveHandoff(id: run.id, title: run.libraryTitle, tags: run.libraryTags,
+                                                         origin: sleeve)
+            handedOff = true
+        }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.3) : .smooth(duration: 0.4)) {
+            sleeveSession?.pressing = nil
+            ending = nil
+        }
+        restedEnding = nil
     }
 
     private func presetShelf(sidebar: Bool, jackets: Bool) -> some View {
@@ -1194,6 +1233,11 @@ struct MobileJacketButtonStyle: ButtonStyle {
 
 /// Reports whether the inline primary button is fully inside the visible page,
 /// below the scroll-edge bar and above the tab bar, status pills and keyboard.
+/// A frame kept outside SwiftUI's observation, for geometry that is only read in response to an event.
+@MainActor private final class MobileSleeveFrame {
+    var rect = CGRect.zero
+}
+
 private struct InlineActionTracker: ViewModifier {
     let viewport: String
     @Binding var visible: Bool

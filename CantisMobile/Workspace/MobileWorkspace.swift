@@ -96,6 +96,9 @@ struct MobileWorkspace: View {
     private static let collapsedRailWidth: CGFloat = 72
     /// The workspace's one spring: the sidebar arriving, leaving and folding to icons.
     private static let sidebarSpring = Animation.spring(duration: 0.35, bounce: 0.12)
+    /// A pressed sleeve settling into the take-ready pill. It travels on to Library with an ease-in, so the
+    /// arrival decelerates and the departure accelerates, as one object would.
+    private static let handoffSpring = Animation.spring(duration: 0.55, bounce: 0.1)
 
     /// A finished take's sleeve on its way from the status pill to Library.
     private struct TakeFlight {
@@ -170,9 +173,18 @@ struct MobileWorkspace: View {
         .background { MobileHostWindow(reference: hostWindow) }
         .focusedSceneValue(\.mobileWorkspace, keyboardActions)
         .sheet(isPresented: $showingModels) { modelsSheet }
+        .task(id: sleeveSession.handoff?.id) {
+            // A sleeve whose pill never laid out, as when the window changes under it, is put down where it is.
+            guard let id = sleeveSession.handoff?.id else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, sleeveSession.handoff?.id == id else { return }
+            printedResult = id
+            sleeveSession.handoff = nil
+        }
         .sensoryFeedback(.start, trigger: studio.active?.id) { _, id in id != nil }
+        // A take Compose is pressing on screen lands with its own success, when its record goes home.
         .sensoryFeedback(.success, trigger: studio.latestResultID) { _, id in
-            id != nil && studio.history.first { $0.id == id }?.status == .complete
+            id != nil && id != sleeveSession.pressing && studio.history.first { $0.id == id }?.status == .complete
         }
         .environment(sleeveSession)
         .background(StudioPalette.backdrop.ignoresSafeArea())
@@ -419,7 +431,7 @@ struct MobileWorkspace: View {
     private func pane(_ section: MobileSection, wide: Bool, tabBarHidden: Bool) -> some View {
         workspace(section)
             .background(StudioPalette.backdrop.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) { status(for: section) }
+            .modifier(MobileStatusPlacement(barred: section == .compose) { status(for: section) })
             // Apply this inside the destination so a dismissed keyboard cannot shorten the iPad editor after rotation.
             .ignoresSafeArea(.keyboard, edges: section == .mix || section == .models ? .bottom : [])
             .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
@@ -467,11 +479,17 @@ struct MobileWorkspace: View {
             }
             .buttonStyle(MobileStudioButtonStyle(.secondary))
             .padding(.vertical, 4)
-        } else if let id = studio.latestResultID, let result = studio.history.first(where: { $0.id == id }) {
-            MobileTakeReadyPill(result: result, printed: printedResult == id, sleeveHidden: takeFlight?.id == id,
+        } else if let id = studio.latestResultID, !(section == .compose && sleeveSession.pressing == id),
+                  let result = studio.history.first(where: { $0.id == id }) {
+            // A sleeve handed over from Compose's pressing was printed there, and is drawn in flight until it lands.
+            let arriving = sleeveSession.handoff?.id == id
+            MobileTakeReadyPill(result: result, printed: printedResult == id || arriving,
+                                sleeveHidden: takeFlight?.id == id || arriving,
                                 didPrint: { printedResult = id },
+                                located: { if arriving { land(id, at: $0) } },
                                 open: { openResult(result, sleeve: $0) },
                                 dismiss: { studio.acknowledgeResult(id) })
+            .transition(.opacity)
         } else if section != .mix && mix.isPlaying {
             MobileStatusPill {
                 HStack {
@@ -491,10 +509,29 @@ struct MobileWorkspace: View {
 
     // MARK: Finished take
 
+    /// Flies the sleeve Compose handed over into the pill's thumbnail, now that the pill has been laid out.
+    private func land(_ id: UUID, at frame: CGRect) {
+        guard sleeveSession.handoff?.id == id, sleeveSession.handoff?.destination == nil,
+              !frame.isEmpty, !frame.isInfinite, !frame.isNull else { return }
+        sleeveSession.handoff?.destination = frame
+        Task { @MainActor in
+            // Let the sleeve show at its origin for a frame before it moves.
+            await Task.yield()
+            guard sleeveSession.handoff?.id == id else { return }
+            withAnimation(Self.handoffSpring, completionCriteria: .logicallyComplete) {
+                sleeveSession.handoff?.landed = true
+            } completion: {
+                guard sleeveSession.handoff?.id == id else { return }
+                printedResult = id
+                sleeveSession.handoff = nil
+            }
+        }
+    }
+
     /// A finished take's sleeve flies from the pill to Library before Library opens. Reduce Motion, other
     /// results and an unknown sleeve frame open Library at once.
     private func openResult(_ result: RenderMeasurement, sleeve: CGRect) {
-        guard takeFlight == nil else { return }
+        guard takeFlight == nil, sleeveSession.handoff == nil else { return }
         guard result.status == .complete, !reduceMotion, !sleeve.isEmpty, !sleeve.isInfinite,
               let destination = libraryDestination else {
             openTake(result.id)
@@ -544,6 +581,16 @@ struct MobileWorkspace: View {
     }
 
     @ViewBuilder private func flightLayer(in frame: CGRect) -> some View {
+        if let handoff = sleeveSession.handoff {
+            let rect = handoff.landed ? handoff.destination ?? handoff.origin : handoff.origin
+            RecordSleeve(name: handoff.title, tags: handoff.tags)
+                .frame(width: rect.width, height: rect.height)
+                // The pressing's shadow settles as the sleeve reaches the pill.
+                .shadow(color: .black.opacity(handoff.landed ? 0 : 0.48), radius: 2, x: 3, y: 1)
+                .position(x: rect.midX - frame.minX, y: rect.midY - frame.minY)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         if let flight = takeFlight {
             let rect = flight.landed ? flight.destination : flight.origin
             RecordSleeve(name: flight.title, tags: flight.tags)
@@ -552,6 +599,24 @@ struct MobileWorkspace: View {
                 .position(x: rect.midX - frame.minX, y: rect.midY - frame.minY)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Holds a page's status pill above the tab bar. On Compose the pill is a bar: the page's scroll edge effect
+/// reaches up behind it, so writing that scrolls under the pill softens away instead of being cut by its edge, and
+/// the page can scroll its last line clear of it.
+private struct MobileStatusPlacement<Status: View>: ViewModifier {
+    let barred: Bool
+    @ViewBuilder let status: Status
+
+    func body(content: Content) -> some View {
+        if barred {
+            content
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .safeAreaBar(edge: .bottom, spacing: 0) { status }
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) { status }
         }
     }
 }

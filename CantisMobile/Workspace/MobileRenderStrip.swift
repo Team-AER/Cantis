@@ -1,7 +1,17 @@
 import SwiftUI
 
+/// What a render is doing, for the render page and the strip other pages show.
+///
+/// `fraction` runs once, from Generate to the saved take, so one bar and one record can follow the whole render
+/// without starting over at each phase. Each phase fills its share of the bar from its own reported counts.
 struct MobileRenderActivity: Equatable {
+    /// The bar's share for the denoising steps, which take most of a render.
+    static let composingShare = 0.85
+    /// The share for decoding the audio. Saving the take fills the rest.
+    static let decodingShare = 0.12
+
     let title: String
+    /// Progress through the whole render, from 0 to 1, or nil when cancelling or when a phase reports no total.
     var fraction: Double?
     var percentage: String? { fraction?.formatted(.percent.precision(.fractionLength(0))) }
 
@@ -10,29 +20,39 @@ struct MobileRenderActivity: Equatable {
             title = "Cancelling"
             return
         }
+        let decoded = Self.composingShare
         let counts: (Int, Int)
+        let base: Double
+        let share: Double
         switch progress {
         case let .step(current, total):
             title = "Composing"
             counts = (current, total)
+            (base, share) = (0, Self.composingShare)
         case let .renderingAudio(frames, total):
             title = "Finishing audio"
             counts = (frames, total)
+            (base, share) = (decoded, Self.decodingShare)
         case let .preparing(message):
-            title = message == "Preparing audio decoder" ? "Finishing audio" : "Preparing"
+            let decoding = message == "Preparing audio decoder"
+            title = decoding ? "Finishing audio" : "Preparing"
+            fraction = decoding ? decoded : 0
             return
         case .saving:
             title = "Saving take"
+            fraction = decoded + Self.decodingShare
             return
         case .completed:
             title = "Take ready"
+            fraction = 1
             return
         case nil:
             title = "Preparing"
+            fraction = 0
             return
         }
         guard counts.1 > 0 else { return }
-        fraction = Double(min(max(0, counts.0), counts.1)) / Double(counts.1)
+        fraction = base + share * Double(min(max(0, counts.0), counts.1)) / Double(counts.1)
     }
 }
 
