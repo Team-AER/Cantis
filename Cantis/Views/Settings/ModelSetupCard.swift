@@ -32,6 +32,13 @@ struct ModelSetupCard: View {
             Text(summary(for: stage))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let engineError {
+                Label(engineError, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
             switch stage {
             case .unsupported:
                 Divider()
@@ -63,8 +70,14 @@ struct ModelSetupCard: View {
         .accessibilityLabel("Music model setup")
         .task(id: engine.activeDownloadID) { freeBytes = Self.freeBytes() }
         .sheet(isPresented: $reviewing) {
-            ModelDownloadSheet(variant: settings.ditVariant, customModel: engine.activeCustomModel)
+            ModelDownloadSheet(variant: settings.ditVariant, customModel: engine.activeCustomModel, presentedInSettings: true)
         }
+    }
+
+    /// The engine's last failure for the selected model, shown whatever the stage.
+    private var engineError: String? {
+        if case .error(let message) = engine.modelState { return message }
+        return nil
     }
 
     // MARK: - Parts
@@ -178,7 +191,7 @@ struct ModelSetupCard: View {
                                        : "Downloads " + request.downloadSize)
                     .accessibilityIdentifier("settings-download-model")
             }
-            if let failure {
+            if let failure, failure != engineError {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
@@ -191,10 +204,7 @@ struct ModelSetupCard: View {
             switch engine.modelState {
             case .loading:
                 Label { Text("Loading into memory…") } icon: { ProgressView().controlSize(.small) }
-            case .error(let message):
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+            case .error:
                 Button("Retry loading") { Task { await engine.loadModels() } }
                     .buttonStyle(.studioPrimary)
             case .ready:

@@ -27,7 +27,7 @@ struct AddCustomModelSheet: View {
 
     var body: some View {
         if let registeredModel {
-            ModelDownloadSheet(variant: registeredModel.baseVariant, customModel: registeredModel)
+            ModelDownloadSheet(variant: registeredModel.baseVariant, customModel: registeredModel, presentedInSettings: true)
         } else {
             addModelForm
         }

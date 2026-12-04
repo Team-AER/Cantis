@@ -44,10 +44,10 @@ struct ModelSettingsView: View {
                 .environment(settings)
         }
         .sheet(item: $customDownloadModel) { model in
-            ModelDownloadSheet(variant: model.baseVariant, customModel: model)
+            ModelDownloadSheet(variant: model.baseVariant, customModel: model, presentedInSettings: true)
         }
         .sheet(item: $downloadSheetVariant) { variant in
-            ModelDownloadSheet(variant: variant)
+            ModelDownloadSheet(variant: variant, presentedInSettings: true)
                 .environment(engine)
         }
     }

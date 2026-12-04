@@ -4,6 +4,8 @@ struct ModelDownloadSheet: View {
     let variant: DiTVariant
     var customModel: CustomModel? = nil
     var setupOnly = false
+    /// Settings is already showing the model list, so the sheet doesn't offer to open it.
+    var presentedInSettings = false
 
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(SettingsViewModel.self) private var settings
@@ -106,6 +108,9 @@ struct ModelDownloadSheet: View {
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(requested || !engine.canBeginModelOperation)
+                    } else if request.local && presentedInSettings {
+                        Button("Done") { dismiss() }
+                            .keyboardShortcut(.defaultAction)
                     } else if request.local {
                         Button("Open model settings") {
                             settingsPane = .models
