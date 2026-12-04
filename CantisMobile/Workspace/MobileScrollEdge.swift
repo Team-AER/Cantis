@@ -37,7 +37,7 @@ private struct MobileScrollEdge: ViewModifier {
                 let offset = geometry.contentOffset.y + geometry.contentInsets.top
                 return EdgeState(scrolled: offset > 1, revealed: offset > max(revealAfter, 1))
             } action: { _, next in
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { state = next }
+                withAnimation(reduceMotion ? nil : MobileStudioMotion.quick) { state = next }
             }
             .environment(\.studioScrollEdgeInset, barHeight)
             // The bar is a solid backdrop from the top of the screen through the compact title,

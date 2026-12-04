@@ -9,6 +9,9 @@ struct MobileTakeDetail: View {
     let wide: Bool
     let focusTitle: Bool
     let sleeveInFlight: Bool
+    /// The page arrives by fading in, while a sleeve flies into its jacket or under Reduce Motion.
+    var fadesIn = false
+    var appeared: () -> Void = {}
     let onSleeveFrame: (CGRect) -> Void
     let reuse: () -> Void
     let addToMix: () -> Void
@@ -24,6 +27,9 @@ struct MobileTakeDetail: View {
     @State private var showingDetails = false
     @State private var showingExport = false
     @State private var favoriteSaves = 0
+    @State private var arrived = false
+    /// Whether the page faded in when it first appeared. A page already on screen when asked to fade stays put.
+    @State private var enteredFading: Bool?
 
     private var isFavorite: Bool { favorites.contains(run.id) }
     private var playbackEnabled: Bool { studio.active == nil }
@@ -50,7 +56,14 @@ struct MobileTakeDetail: View {
             .padding(.top, wide ? 28 : 10)
             .padding(.bottom, 24)
         }
+        .opacity((enteredFading ?? fadesIn) && !arrived ? 0 : 1)
         .background(StudioPalette.backdrop)
+        .onAppear {
+            appeared()
+            enteredFading = fadesIn
+            guard fadesIn else { return }
+            withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout) { arrived = true }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("take-player")
         .task {
@@ -258,31 +271,70 @@ extension RenderMeasurement.Status {
 }
 
 
+/// A take's sleeve with its record out beside it. While a sleeve flies in to take its place the jacket is empty;
+/// once it lands the record slides out of it, as it slid home on the pressing.
 struct ListeningJacket: View {
     let name: String
     let tags: [String]
     let wide: Bool
     var hidden = false
+    /// A recording's own waveform, printed on the jacket in place of the fan print, as its row in Library shows it.
+    var peaks: [Float]? = nil
+    /// The sleeve's frame in global coordinates.
     var onFrame: (CGRect) -> Void = { _ in }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var out: Bool
+    @State private var sleeveFrame = CGRect.zero
+
+    init(name: String, tags: [String], wide: Bool, hidden: Bool = false, peaks: [Float]? = nil,
+         onFrame: @escaping (CGRect) -> Void = { _ in }) {
+        self.name = name
+        self.tags = tags
+        self.wide = wide
+        self.hidden = hidden
+        self.peaks = peaks
+        self.onFrame = onFrame
+        _out = State(initialValue: !hidden)
+    }
 
     var body: some View {
         GeometryReader { geometry in
             let side = min(geometry.size.width / 1.70, geometry.size.height - 12)
             let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            let sleeveX = center.x - side * 0.29
             ZStack(alignment: .topLeading) {
                 PressedVinyl()
                     .frame(width: side * 0.96, height: side * 0.96)
-                    .position(x: center.x + side * 0.31, y: center.y)
-                RecordSleeve(name: name, tags: tags)
+                    .position(x: out ? center.x + side * 0.31 : sleeveX + side * 0.02, y: center.y)
+                    .opacity(hidden ? 0 : 1)
+                Group {
+                    if let peaks, !peaks.isEmpty {
+                        MobileSleeveWaveform(peaks: peaks, progress: nil, cornerRadius: side * 0.055)
+                    } else {
+                        RecordSleeve(name: name, tags: tags)
+                    }
+                }
                     .frame(width: side, height: side)
                     .shadow(color: .black.opacity(0.48), radius: 2, x: 3, y: 1)
                     .opacity(hidden ? 0 : 1)
-                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(MobileLibraryView.sleeveSpace)) },
-                                      action: onFrame)
-                    .position(x: center.x - side * 0.29, y: center.y)
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                        sleeveFrame = frame
+                        onFrame(frame)
+                    }
+                    .position(x: sleeveX, y: center.y)
             }
         }
         .frame(height: wide ? 242 : 216)
+        .onChange(of: hidden) { _, hidden in
+            if hidden {
+                out = false
+                // A sleeve sent to a jacket already on screen needs to know where it is.
+                if !sleeveFrame.isEmpty { onFrame(sleeveFrame) }
+            } else {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.12)) { out = true }
+            }
+        }
         .accessibilityHidden(true)
     }
 }

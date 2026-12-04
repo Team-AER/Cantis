@@ -11,6 +11,8 @@ struct MobileRenderActivity: Equatable {
     static let decodingShare = 0.12
 
     let title: String
+    /// The render is in a phase that reports no progress of its own, such as saving the take, so the bar holds.
+    var waiting = false
     /// Progress through the whole render, from 0 to 1, or nil when cancelling or when a phase reports no total.
     var fraction: Double?
     var percentage: String? { fraction?.formatted(.percent.precision(.fractionLength(0))) }
@@ -40,6 +42,7 @@ struct MobileRenderActivity: Equatable {
             return
         case .saving:
             title = "Saving take"
+            waiting = true
             fraction = decoded + Self.decodingShare
             return
         case .completed:
@@ -58,17 +61,33 @@ struct MobileRenderActivity: Equatable {
 
 struct MobileStatusPill<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.mobileFoldLine) private var foldLine
+    @Environment(\.mobileTabBarWidth) private var tabBarWidth
+    /// The pill's row in global coordinates.
+    @State private var row = CGRect.zero
+
+    /// With a half-open hinge crossing the row, the pill keeps to the leading half, centred in it, beside the
+    /// pressing that hands it its sleeve, so nothing it holds straddles the crease.
+    private var leadingHalf: CGFloat? {
+        guard let foldLine, foldLine > row.minX + 200, foldLine < row.maxX - 1 else { return nil }
+        return foldLine - row.minX
+    }
 
     var body: some View {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 3)
-            .frame(maxWidth: 440, minHeight: 50)
+            // Over a phone's tab bar the pill takes the bar's width, so the two read as one stack.
+            .frame(maxWidth: tabBarWidth ?? 440, minHeight: 50)
             .background(.regularMaterial, in: Capsule())
             .overlay { Capsule().strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
             .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
+            // 8 pt above a phone's tab bar, counting the room the bar keeps above its platter.
+            .padding(.bottom, tabBarWidth == nil ? 4 : 6)
+            .frame(width: leadingHalf)
+            .frame(maxWidth: .infinity, alignment: leadingHalf == nil ? .center : .leading)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { row = $0 }
     }
 }
 
@@ -94,7 +113,7 @@ struct MobileRenderStrip: View {
                         if let fraction = activity.fraction {
                             ProgressView(value: fraction)
                                 .tint(StudioPalette.ink)
-                                .animation(reduceMotion ? nil : .linear(duration: 0.18), value: fraction)
+                                .animation(reduceMotion ? nil : MobileStudioMotion.progress, value: fraction)
                         }
                     }
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)

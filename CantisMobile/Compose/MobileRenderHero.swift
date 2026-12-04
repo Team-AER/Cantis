@@ -5,7 +5,8 @@ import SwiftUI
 /// The jacket starts as blank paper and prints from left to right as the render advances, so the print never runs
 /// ahead of the work; Reduce Motion develops it in place instead. The record stands out of the jacket and turns,
 /// gathering speed towards 33⅓ rpm with progress. When the take is ready the record spins down, slides home and
-/// nudges the jacket as it lands, and the print completes. A render that stops leaves the jacket blank: its ink lifts
+/// nudges the jacket as it lands, and the print completes; the jacket draws to the middle of the page as the record
+/// goes home, so the finished take rests as a composed still rather than a sleeve pushed to one side. A render that stops leaves the jacket blank: its ink lifts
 /// as the record comes to rest. Reduce Motion keeps the record still and out of the jacket throughout.
 struct MobileRenderHero: View {
     enum Stage: Equatable {
@@ -28,6 +29,10 @@ struct MobileRenderHero: View {
     var settled: () -> Void = {}
     /// The sleeve's frame in global coordinates, where the flight to the take-ready pill starts.
     var onSleeveFrame: (CGRect) -> Void = { _ in }
+    /// A wide page rests the jacket a little left of centre, towards the words beside it.
+    var wide = false
+    /// Called inside the record's slide home, so the page can move the words with the jacket.
+    var resting: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -40,6 +45,8 @@ struct MobileRenderHero: View {
     @State private var ink = 1.0
     /// The record landing home pushes the jacket a little.
     @State private var nudged = false
+    /// With the record home the jacket stands at the middle of the composition.
+    @State private var centred = false
 
     /// Matches `ListeningJacket`, so the take's page in Library continues this composition.
     static let aspect: CGFloat = 1.70
@@ -51,7 +58,7 @@ struct MobileRenderHero: View {
         GeometryReader { geometry in
             let side = max(0, min(geometry.size.width / Self.aspect, geometry.size.height - 12))
             let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-            let sleeveX = center.x - side * 0.29
+            let sleeveX = centred ? center.x - (wide ? side * 0.12 : 0) : center.x - side * 0.29
             ZStack(alignment: .topLeading) {
                 record(side: side)
                     .position(x: out || reduceMotion ? center.x + side * 0.31 : sleeveX + side * 0.02, y: center.y)
@@ -65,7 +72,7 @@ struct MobileRenderHero: View {
         .onAppear { printed = progress }
         .onChange(of: progress) { _, value in
             guard stage == .pressing else { return }
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.3) : Self.printAdvance) { printed = value }
+            withAnimation(reduceMotion ? MobileStudioMotion.fade : Self.printAdvance) { printed = value }
             if out, !reduceMotion { platter.set(rpm: Platter.rpm(for: value), at: .now) }
         }
         .task(id: stage) { await follow(stage) }
@@ -119,6 +126,7 @@ struct MobileRenderHero: View {
         switch stage {
         case .pressing:
             ink = 1
+            centred = false
             guard !reduceMotion else {
                 out = true
                 return
@@ -130,7 +138,7 @@ struct MobileRenderHero: View {
             platter.set(rpm: Platter.rpm(for: progress), at: .now)
         case .pressed, .stopped:
             if stage == .pressed {
-                withAnimation(reduceMotion ? .easeInOut(duration: 0.35) : Self.printAdvance) { printed = 1 }
+                withAnimation(reduceMotion ? MobileStudioMotion.fade : Self.printAdvance) { printed = 1 }
             } else {
                 withAnimation(.easeInOut(duration: 0.45)) { ink = 0 }
             }
@@ -146,7 +154,11 @@ struct MobileRenderHero: View {
                 guard !Task.isCancelled else { return }
             }
             platter.rest()
-            withAnimation(Self.slideHome) { out = false }
+            withAnimation(Self.slideHome) {
+                out = false
+                centred = true
+                resting()
+            }
             // The record reaches the jacket about two thirds of the way through its slide.
             try? await Task.sleep(for: .milliseconds(260))
             guard !Task.isCancelled else { return }

@@ -108,16 +108,16 @@ struct MobileStyleTagEditor: View {
 
     private func commitPending() {
         guard !pending.isEmpty else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { commit() }
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.quick) { commit() }
     }
 
     private func add(_ tag: String) {
         guard !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { tags.append(tag) }
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.quick) { tags.append(tag) }
     }
 
     private func remove(_ tag: String) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { tags.removeAll { $0 == tag } }
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.quick) { tags.removeAll { $0 == tag } }
         AccessibilityNotification.Announcement("Removed \(tag)").post()
     }
 }

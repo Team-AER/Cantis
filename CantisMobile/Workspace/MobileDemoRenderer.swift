@@ -5,14 +5,18 @@ import Foundation
 /// behaves as if a model is installed and Generate runs this renderer through the same state machine, progress
 /// reporting and take storage as `MobileSFTRenderer`: 60 denoising steps, then a decode phase, then a real WAV
 /// of a short chord sequence written where a real take's audio goes. `--ui-demo-render-seconds N` changes how
-/// long it takes (8 seconds by default). The file is compiled only in Debug builds, so Release cannot reach it.
+/// long it takes (8 seconds by default), and `--ui-demo-render-saving N` holds the save for N more seconds, as a
+/// slow disk would. The file is compiled only in Debug builds, so Release cannot reach it.
 struct MobileDemoRenderer: Sendable {
     static let flag = "--ui-demo-render"
     static let secondsFlag = "--ui-demo-render-seconds"
+    static let savingFlag = "--ui-demo-render-saving"
     static let steps = 60
 
     /// The time the render takes, excluding synthesis and the WAV write.
     let seconds: Double
+    /// Extra time spent saving the take.
+    var savingSeconds = 0.0
 
     /// The demo renderer named by the launch arguments, if any.
     static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> Self? {
@@ -22,7 +26,12 @@ struct MobileDemoRenderer: Sendable {
            let value = Double(arguments[index + 1]), value.isFinite, value >= 0 {
             seconds = min(value, 600)
         }
-        return Self(seconds: seconds)
+        var saving = 0.0
+        if let index = arguments.firstIndex(of: savingFlag), arguments.indices.contains(index + 1),
+           let value = Double(arguments[index + 1]), value.isFinite, value >= 0 {
+            saving = min(value, 60)
+        }
+        return Self(seconds: seconds, savingSeconds: saving)
     }
 
     static var isEnabled: Bool { fromLaunchArguments() != nil }
@@ -54,6 +63,7 @@ struct MobileDemoRenderer: Sendable {
         }
         try Task.checkCancellation()
         await progress(.saving)
+        if savingSeconds > 0 { try await Task.sleep(for: .seconds(savingSeconds)) }
         let pcm = Self.synthesize(seconds: preset.rawValue, seed: request.seed ?? 0)
         try Task.checkCancellation()
         try MusicRenderIO.writeWAV(pcm: pcm, channels: 2, to: wav, sampleRate: MobileAudioGeometry.sampleRate)

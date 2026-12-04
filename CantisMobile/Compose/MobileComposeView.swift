@@ -31,7 +31,11 @@ struct MobileComposeView: View {
     @State private var audioSlot: MobileComposeAudioSlot = .source
     @State private var showCoverReference = false
     @State private var mastheadHeight: CGFloat = 120
-    @State private var inlineActionVisible = true
+    /// The inline primary row's frame in the page, or nil when the form isn't laid out.
+    @State private var inlineActionFrame: InlineActionFrame?
+    /// The page's visible size, and the height Compose's own bottom controls take from it.
+    @State private var viewportSize = CGSize.zero
+    @State private var bottomControlsHeight: CGFloat = 0
     @State private var briefToken = 0
     @State private var briefLoads = 0
     /// The part of a newly loaded brief typed so far, shown in place of the full brief until it has typed on.
@@ -44,6 +48,8 @@ struct MobileComposeView: View {
     @State private var recentRecordings: [MobilePersonalRecording] = []
     /// The preset shelf's width inside the page margins.
     @State private var shelfWidth: CGFloat = 0
+    /// The shelf's title has no room for the All presets link beside it, so the link closes the shelf.
+    @State private var shelfLinkAtEnd = false
     /// A render that has just ended, held on the page while its pressing comes to rest.
     @State private var ending: RenderMeasurement?
     /// The ending whose record has come to rest; the page hands over after a beat.
@@ -58,20 +64,28 @@ struct MobileComposeView: View {
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
     private static let masthead = "compose-masthead"
-    private static let stageTop = "compose-stage"
     private var compact: Bool { width != .regular }
     private var isAudio: Bool { studio.draft.mode != .text2music }
     private var rendering: Bool { studio.active != nil }
-    /// Where a render page opens. At accessibility sizes the masthead alone nearly fills a phone, so the page
-    /// opens at the progress, keeping Cancel on screen.
-    private var renderAnchor: String { typeSize.isAccessibilitySize ? Self.stageTop : Self.masthead }
+    /// Where a render page opens: at the masthead, so the page keeps its title and the pressing under it. At
+    /// accessibility sizes the masthead stops growing at the first accessibility size, and the page scrolls on to
+    /// Cancel.
+    private var renderAnchor: String { Self.masthead }
     /// The take the render page shows: the one rendering, or one that has just ended.
     private var stageRun: RenderMeasurement? { studio.active ?? ending }
     private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
     private var topPadding: CGFloat { compact ? 6 : 10 }
     /// One rule: the dock shows unless the inline button is fully visible, and while it shows the
-    /// inline button is inert. It also stands aside while a field is being edited.
-    private var showsDock: Bool { !rendering && !inlineActionVisible && editing == nil }
+    /// inline button is inert. It also stands aside while a field is being edited and on the render page.
+    private var showsDock: Bool { stageRun == nil && !inlineActionVisible && editing == nil }
+    /// Worked out from the row's frame and the page's size each time either changes, so a resize such as
+    /// folding or unfolding iPhone Duo can never leave a stale answer. The page is measured without the dock
+    /// and Done, so the answer doesn't depend on whether the dock is already showing.
+    private var inlineActionVisible: Bool {
+        guard let row = inlineActionFrame, viewportSize != .zero else { return true }
+        let bottom = viewportSize.height + bottomControlsHeight
+        return row.frame.minY >= row.topInset - 1 && row.frame.maxY <= bottom + 1
+    }
     /// The take loaded in the player, if any.
     private var listeningTake: RenderMeasurement? {
         guard let url = player?.url else { return nil }
@@ -101,8 +115,8 @@ struct MobileComposeView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: compact ? 22 : 26) {
-                        // One masthead for writing and rendering, so its record can turn through a render
-                        // and settle when the take is ready.
+                        // One masthead for writing and rendering. While a take renders its pressing below is the
+                        // page's record, so the masthead's art steps aside and returns when the form does.
                         introduction
                             .id(Self.masthead)
                         rule
@@ -117,9 +131,8 @@ struct MobileComposeView: View {
                                     .transition(.opacity)
                             }
                         }
-                        .animation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.35),
+                        .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35),
                                    value: stageRun == nil)
-                        .id(Self.stageTop)
                     }
                     .padding(.top, topPadding)
                     .padding(.bottom, 32)
@@ -133,13 +146,14 @@ struct MobileComposeView: View {
                     if rendering { scroll.scrollTo(renderAnchor, anchor: .top) }
                 }
                 .onChange(of: studio.active?.id) { old, id in
-                    inlineActionVisible = true
+                    inlineActionFrame = nil
                     if id != nil { scroll.scrollTo(renderAnchor, anchor: .top) }
                     renderChanged(from: old, to: id)
                 }
             }
         }
         .coordinateSpace(.named(Self.viewport))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
         .background(StudioPalette.backdrop)
         .onAppear {
             onScreen = true
@@ -174,10 +188,13 @@ struct MobileComposeView: View {
                 if showsDock {
                     MobileComposeDock(action: action, duration: studio.draft.duration, takesShortcut: !isPresenting,
                                       run: performPrimaryAction)
-                        .transition(.opacity)
+                        .transition(MobileStatusPillMotion.transition(reduceMotion: reduceMotion))
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsDock)
+            // The dock rises into place like the status pills, and keeps the page's content 12 pt clear of it.
+            .padding(.top, showsDock ? 12 : 0)
+            .animation(MobileStatusPillMotion.animation(reduceMotion: reduceMotion), value: showsDock)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomControlsHeight = $0 }
         }
         .ignoresSafeArea(.keyboard, edges: editing == nil ? .bottom : [])
         .onChange(of: isPresenting, initial: true) { _, value in presenting = value }
@@ -281,15 +298,21 @@ struct MobileComposeView: View {
                     StudioPressing(mode: studio.draft.mode, tags: studio.draft.tags, expanded: advanced, turnover: briefLoads)
                 }
             }
+            // It recedes a little as it fades for the render page, and settles back into place as the form returns,
+            // in step with the page's own cross-fade.
             .opacity(stageRun == nil ? 1 : 0)
-            .animation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.35), value: stageRun == nil)
+            .scaleEffect(stageRun == nil || reduceMotion ? 1 : 0.94)
+            .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35), value: stageRun == nil)
         }
+        // The masthead and its model pill stop growing at the first accessibility size, so a large type size
+        // leaves room for the page's own content.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mastheadHeight = $0 }
     }
 
     @ViewBuilder private var mastheadDetails: some View {
-        // When the primary button reads "Set up model" it is the path to Models, so the status stays out of its way.
-        if !action.needsSetup { modelStatus }
+        // The model's status always heads the page, so the masthead keeps one height whether or not a model is set up.
+        modelStatus
         if isAudio || studio.starterPresets.isEmpty {
             presetBrowser
         }
@@ -362,9 +385,18 @@ struct MobileComposeView: View {
                     Spacer(minLength: 0)
                     primaryAction(fullWidth: false)
                 }
+                // A narrower column keeps length and action on one row by letting the segments speak for
+                // themselves, as they do on a phone.
+                HStack(spacing: 12) {
+                    durationGroup(labelled: false)
+                    Spacer(minLength: 0)
+                    primaryAction(fullWidth: false)
+                }
+                // Too narrow for one row, as in one half of a half-open iPhone Duo: the length stays with the
+                // brief and the action spans the card's width beneath it, rather than a short button hanging left.
                 VStack(alignment: .leading, spacing: 12) {
                     durationGroup
-                    primaryAction(fullWidth: false)
+                    primaryAction(fullWidth: true)
                 }
             }
         }
@@ -481,6 +513,9 @@ struct MobileComposeView: View {
             .font(.subheadline.weight(.semibold))
             // The mode menu gives the music card a 44 pt label row. The audio card's label keeps the same height.
             .frame(minHeight: 44, alignment: .leading)
+            // The header keeps its own height, insets included, whichever row it takes; the field below gives way
+            // instead, so a stacked header never loses its top inset to a short card.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 3)
             Divider().overlay(ink.opacity(0.25))
             let font = Font.system(compact ? .title3 : .title, design: .serif).italic()
@@ -540,9 +575,11 @@ struct MobileComposeView: View {
         }
     }
 
-    private var durationGroup: some View {
+    private var durationGroup: some View { durationGroup(labelled: true) }
+
+    private func durationGroup(labelled: Bool) -> some View {
         HStack(spacing: 9) {
-            if !compact && !typeSize.isAccessibilitySize {
+            if labelled && !compact && !typeSize.isAccessibilitySize {
                 Label("Length", systemImage: "clock")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -572,7 +609,7 @@ struct MobileComposeView: View {
         // ⌘↩ belongs to whichever copy is live, and to neither behind one of Compose's own sheets.
         MobileComposeActionButton(action: action, fullWidth: fullWidth, takesShortcut: !showsDock && !isPresenting,
                                   run: performPrimaryAction)
-            .modifier(InlineActionTracker(viewport: Self.viewport, visible: $inlineActionVisible))
+            .modifier(InlineActionTracker(viewport: Self.viewport, frame: $inlineActionFrame))
             // Never two live primary buttons: while the dock shows, the inline one is inert.
             .allowsHitTesting(!showsDock)
             .accessibilityHidden(showsDock)
@@ -597,7 +634,7 @@ struct MobileComposeView: View {
             .dropDestination(for: MobileDroppedAudio.self) { items, _ in
                 dropAudio(items, into: slot)
             } isTargeted: { inside in
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                withAnimation(reduceMotion ? nil : MobileStudioMotion.press) {
                     if inside { dropTarget = slot } else if dropTarget == slot { dropTarget = nil }
                 }
             }
@@ -969,7 +1006,7 @@ struct MobileComposeView: View {
                                                          origin: sleeve)
             handedOff = true
         }
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.3) : .smooth(duration: 0.4)) {
+        withAnimation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35)) {
             sleeveSession?.pressing = nil
             ending = nil
         }
@@ -984,16 +1021,17 @@ struct MobileComposeView: View {
             if isAudio {
                 heading
             } else {
+                // The link sits on the title's baseline. A column too narrow for both, as beside the brief on an
+                // open iPhone Duo, keeps the title alone and closes the shelf with the link instead.
                 ViewThatFits(in: .horizontal) {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         heading.fixedSize()
                         Spacer(minLength: 8)
                         presetBrowser.fixedSize()
                     }
-                    VStack(alignment: .leading, spacing: 0) {
-                        heading
-                        presetBrowser
-                    }
+                    .onAppear { shelfLinkAtEnd = false }
+                    heading
+                        .onAppear { shelfLinkAtEnd = true }
                 }
             }
             let presets = Array(studio.starterPresets.reversed())
@@ -1059,6 +1097,7 @@ struct MobileComposeView: View {
                 }
                 .padding(.horizontal, -shelfInset)
             }
+            if shelfLinkAtEnd && !isAudio { presetBrowser }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shelfWidth = $0 }
         .disabled(rendering)
@@ -1086,7 +1125,7 @@ struct MobileComposeView: View {
     private func loadBrief(_ load: () -> Void) {
         editing = nil
         briefLoads &+= 1
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.quick) {
             load()
             briefToken &+= 1
         }
@@ -1128,7 +1167,7 @@ struct MobileComposeView: View {
     @ViewBuilder private var recentTakes: some View {
         let takes = Array(studio.history.lazy.filter { $0.status == .complete }.prefix(4))
         if !takes.isEmpty {
-            MobileRecentSleeves(title: "Recent takes", items: takes, name: \.libraryTitle, tags: \.libraryTags,
+            MobileRecentSleeves(title: "Recent takes", style: .section, items: takes, name: \.libraryTitle, tags: \.libraryTags,
                                 hint: "Loads this take’s brief.") { run in
                 loadBrief { studio.reuse(run) }
             }
@@ -1226,31 +1265,41 @@ struct MobileJacketButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : MobileStudioMotion.press, value: configuration.isPressed)
             .hoverEffect(.lift)
     }
 }
 
-/// Reports whether the inline primary button is fully inside the visible page,
-/// below the scroll-edge bar and above the tab bar, status pills and keyboard.
 /// A frame kept outside SwiftUI's observation, for geometry that is only read in response to an event.
 @MainActor private final class MobileSleeveFrame {
     var rect = CGRect.zero
 }
 
+/// The inline primary row in the page, and the height of the scroll-edge bar over the page's top.
+private struct InlineActionFrame: Equatable {
+    var frame: CGRect
+    var topInset: CGFloat
+    /// The copy of the row that reported it.
+    var owner: UUID
+}
+
+/// Reports where the inline primary row sits in the visible page. Only the copy on screen reports, and a copy
+/// that leaves clears it, so a layout switching between rows never leaves a stale frame behind.
 private struct InlineActionTracker: ViewModifier {
     let viewport: String
-    @Binding var visible: Bool
+    @Binding var frame: InlineActionFrame?
     @Environment(\.studioScrollEdgeInset) private var topInset
+    @State private var owner = UUID()
 
     func body(content: Content) -> some View {
         let inset = topInset
         let viewport = viewport
-        return content.onGeometryChange(for: Bool.self) { proxy in
-            guard let page = proxy.bounds(of: .named(viewport)) else { return true }
-            let row = CGRect(origin: .zero, size: proxy.size)
-            return row.minY >= page.minY + inset - 1 && row.maxY <= page.maxY + 1
-        } action: { visible = $0 }
+        let owner = owner
+        return content
+            .onGeometryChange(for: InlineActionFrame.self) { proxy in
+                InlineActionFrame(frame: proxy.frame(in: .named(viewport)), topInset: inset, owner: owner)
+            } action: { frame = $0 }
+            .onDisappear { if frame?.owner == owner { frame = nil } }
     }
 }
 

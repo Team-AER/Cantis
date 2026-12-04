@@ -49,11 +49,8 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
         guard !app.buttons["workspace-nav-Models"].exists else { return }
         XCTAssertFalse(app.tabBars.buttons["Models"].exists)
-        // The model status stands in for Models only when it does not repeat the Set up model button.
-        let status = app.buttons["compose-model-status"]
-        let setup = app.buttons["Set up model"]
-        XCTAssertTrue(status.exists || setup.exists)
-        if setup.exists { XCTAssertFalse(status.exists) }
+        // The model status in the Compose masthead stands in for Models, set up or not.
+        XCTAssertTrue(app.buttons["compose-model-status"].exists)
     }
 
     func testOpenAdvancedKeepsTheNextStepOnScreen() {
