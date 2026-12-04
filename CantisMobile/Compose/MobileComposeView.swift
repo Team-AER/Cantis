@@ -14,6 +14,8 @@ struct MobileComposeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// Library's take player, provided by the workspace.
+    @Environment(MobilePlayer.self) private var player: MobilePlayer?
     @FocusState private var editing: Field?
     @State private var styleExpanded = false
     @State private var advanced = false
@@ -50,6 +52,11 @@ struct MobileComposeView: View {
     /// One rule: the dock shows unless the inline button is fully visible, and while it shows the
     /// inline button is inert. It also stands aside while a field is being edited.
     private var showsDock: Bool { !rendering && !inlineActionVisible && editing == nil }
+    /// The take loaded in the player, if any.
+    private var listeningTake: RenderMeasurement? {
+        guard let url = player?.url else { return nil }
+        return studio.history.first { $0.audio == url }
+    }
     private var isPresenting: Bool { showingPresets || namingPreset || choosingAudio || pickingRecording }
 
     var body: some View {
@@ -73,10 +80,19 @@ struct MobileComposeView: View {
                                         disclosureControls.disabled(rendering)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    if !studio.starterPresets.isEmpty {
-                                        // Full jackets when the window is tall enough to show them beside the desk.
-                                        presetShelf(sidebar: true, jackets: geometry.size.height >= 680)
-                                            .frame(width: min(geometry.size.width * 0.33, 340))
+                                    if listeningTake != nil || !studio.starterPresets.isEmpty {
+                                        VStack(alignment: .leading, spacing: 28) {
+                                            // The take on the turntable heads the side column, beside the desk,
+                                            // so it never moves the brief or Generate.
+                                            if let take = listeningTake, let player {
+                                                MobileComposeListening(take: take, player: player) { studio.message = $0 }
+                                            }
+                                            if !studio.starterPresets.isEmpty {
+                                                // Full jackets when the window is tall enough to show them beside the desk.
+                                                presetShelf(sidebar: true, jackets: geometry.size.height >= 680)
+                                            }
+                                        }
+                                        .frame(width: min(geometry.size.width * 0.33, 340))
                                     }
                                 }
                             } else {
