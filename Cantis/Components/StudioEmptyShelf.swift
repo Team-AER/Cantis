@@ -90,9 +90,12 @@ struct StudioEmptyShelf<Action: View>: View {
     @Environment(GenerationViewModel.self) private var draft
     @Environment(SidebarViewModel.self) private var sidebar
     @Query(sort: \Preset.updatedAt, order: .reverse) private var presets: [Preset]
+    /// Columns on the shelf. The waiting slots fill one row, so a narrow page never shows a second row of empties.
+    @State private var columnCount = 6
 
     var body: some View {
         let starters = showsStarters ? StudioStarterPreset.shelf(from: presets, limit: 3) : []
+        let filled = max(starters.count, min(slots, columnCount))
         VStack(alignment: .leading, spacing: 18) {
             StudioShelfHeading(title: title, message: message) { action }
             LazyVGrid(columns: StudioShelf.columns, alignment: .leading, spacing: StudioShelf.rowSpacing) {
@@ -100,10 +103,11 @@ struct StudioEmptyShelf<Action: View>: View {
                     StudioPresetJacket(preset: preset, ghost: true,
                                        hint: "Opens Compose with this brief.") { compose(preset) }
                 }
-                ForEach(starters.count..<max(starters.count, slots), id: \.self) { _ in
+                ForEach(starters.count..<filled, id: \.self) { _ in
                     StudioShelfGhost()
                 }
             }
+            .onGeometryChange(for: Int.self) { StudioShelf.columnCount(for: $0.size.width) } action: { columnCount = $0 }
         }
         .accessibilityElement(children: .contain)
     }
