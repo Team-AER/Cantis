@@ -197,12 +197,27 @@ final class WorkspaceTests: XCTestCase {
         let demo = app.buttons["Try the piano recording"]
         XCTAssertTrue(demo.waitForExistence(timeout: 5))
         demo.tap()
-        XCTAssertTrue(app.buttons["Play mix"].waitForExistence(timeout: 30))
+        // Wait for the lane itself: on iPad a "Play mix" control exists while the recording is still importing,
+        // and Undo is unavailable until the import finishes.
+        let lane = app.buttons.matching(NSPredicate(
+            format: "identifier == 'mix-selected-track' OR identifier BEGINSWITH 'mix-track-'")).firstMatch
+        XCTAssertTrue(lane.waitForExistence(timeout: 30))
+        connectHardwareKeyboard(in: app)
         // The Undo Mix Edit menu command, not a toolbar button, so it also works where Undo is only in a menu.
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(demo.waitForExistence(timeout: 5), "⌘Z should remove the lane that was just added.")
+        XCTAssertFalse(lane.exists)
         app.typeKey("z", modifierFlags: [.command, .shift])
-        XCTAssertTrue(app.buttons["Play mix"].waitForExistence(timeout: 5), "⇧⌘Z should bring the lane back.")
+        XCTAssertTrue(lane.waitForExistence(timeout: 5), "⇧⌘Z should bring the lane back.")
+    }
+
+    /// XCUITest attaches its virtual hardware keyboard only when it types a key, and sends that key at once. UIKit
+    /// tells the system which shortcuts the app handles only once a keyboard is attached, so the first key cannot
+    /// reach the app's menu commands. On iPad, SpringBoard claims ⌘Z, ⌘U, ⌘C and other editing shortcuts for itself,
+    /// so a first ⌘Z goes there and is lost. A real keyboard is attached long before anyone types, so press Shift
+    /// alone first, which nothing handles, and let the app register its shortcuts.
+    private func connectHardwareKeyboard(in app: XCUIApplication) {
+        app.typeKey(XCUIKeyboardKey.shift.rawValue, modifierFlags: [])
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {

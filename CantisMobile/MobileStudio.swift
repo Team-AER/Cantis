@@ -73,6 +73,8 @@ final class MobileStudio {
     static var supportsInference: Bool {
         #if canImport(CoreAI) && !targetEnvironment(simulator)
         true
+        #elseif DEBUG
+        MobileDemoRenderer.isEnabled
         #else
         false
         #endif
@@ -137,6 +139,14 @@ final class MobileStudio {
     }
 
     func refreshModel() {
+        #if DEBUG
+        if MobileDemoRenderer.isEnabled {
+            // The demo renderer stands in for every model.
+            turboInstalled = true
+            installed = true
+            return
+        }
+        #endif
         turboInstalled = MobileModelFiles(profile: .turbo).isInstalled
         let files = MobileModelFiles(profile: profile)
         installed = profile == .turbo ? turboInstalled : files.isInstalled
@@ -274,9 +284,20 @@ final class MobileStudio {
 
     func start() { start(draft) }
 
+    private typealias Render = @Sendable (GenerationParameters, URL, MobileStudio) async throws -> Void
+
     private func start(_ composition: MobileComposition) {
-        #if canImport(CoreAI) && !targetEnvironment(simulator)
         guard task == nil, !importingAudio else { return }
+        #if DEBUG
+        if let demo = MobileDemoRenderer.fromLaunchArguments() {
+            if let issue = composition.validationIssue { message = issue; return }
+            launch(composition) { request, destination, studio in
+                try await demo.render(request, preset: composition.duration, to: destination) { await studio.record($0) }
+            }
+            return
+        }
+        #endif
+        #if canImport(CoreAI) && !targetEnvironment(simulator)
         let files = MobileModelFiles(profile: composition.profile)
         guard files.isInstalled else {
             message = "Install the required model in Models before generating."
@@ -287,6 +308,19 @@ final class MobileStudio {
             message = "The app is missing its fixed-duration decoder graphs."
             return
         }
+        let renderer = MobileSFTRenderer(files: files, profile: composition.profile, compute: composition.compute,
+                                         decoders: decoders)
+        launch(composition) { request, destination, studio in
+            try await renderer.render(request, preset: composition.duration, to: destination,
+                                      onSpecialization: { sample in await studio.recordSpecialization(sample) }) { event in
+                await studio.record(event)
+            }
+        }
+        #endif
+    }
+
+    /// Records the take, tracks it while `render` writes its audio, and files the outcome in history.
+    private func launch(_ composition: MobileComposition, render: @escaping Render) {
         message = nil
         let seed = composition.seed ?? Int.random(in: .min ... .max)
         let request = composition.request(seed: seed)
@@ -322,13 +356,9 @@ final class MobileStudio {
             }
         }
         let destination = run.audio
-        let renderer = MobileSFTRenderer(files: files, profile: profile, compute: compute, decoders: decoders)
         task = Task.detached(priority: .userInitiated) {
             do {
-                try await renderer.render(request, preset: composition.duration, to: destination,
-                                          onSpecialization: { sample in await self.recordSpecialization(sample) }) { event in
-                    await self.record(event)
-                }
+                try await render(request, destination, self)
                 try Task.checkCancellation()
                 await self.finish(.complete)
             } catch is CancellationError {
@@ -340,7 +370,6 @@ final class MobileStudio {
                 await self.finish(.failed, error: error.localizedDescription, codes: codes)
             }
         }
-        #endif
     }
 
     func beginTracking(_ run: RenderMeasurement, at startTime: TimeInterval) {
