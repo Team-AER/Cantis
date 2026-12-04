@@ -33,7 +33,9 @@ struct MobileComposeView: View {
     /// The part of a newly loaded brief typed so far, shown in place of the full brief until it has typed on.
     @State private var typedBrief: String?
     @State private var typing: Task<Void, Never>?
-    @State private var dropTargeted = false
+    @State private var typingTarget: String?
+    @State private var typingGeneration = 0
+    @State private var dropTarget: MobileComposeAudioSlot?
     @State private var audioDrops = 0
     @State private var recentRecordings: [MobilePersonalRecording] = []
 
@@ -243,6 +245,7 @@ struct MobileComposeView: View {
         .accessibilityLabel(ready ? "Model, \(name), ready" : "Model, \(name), not set up")
         .accessibilityHint("Opens Models.")
         .accessibilityIdentifier("compose-model-status")
+        .disabled(rendering)
     }
 
     private var presetBrowser: some View {
@@ -320,20 +323,12 @@ struct MobileComposeView: View {
                 if studio.importingAudio { ProgressView("Importing recording") }
             }
             .padding(14)
-            .background(dropTargeted ? StudioPalette.cobalt.opacity(0.13) : StudioPalette.panel, in: .rect(cornerRadius: 14))
+            .background(StudioPalette.panel, in: .rect(cornerRadius: 14))
             .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(dropTargeted ? StudioPalette.ink : StudioPalette.rule, lineWidth: dropTargeted ? 2 : 1)
+                RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule)
                     .allowsHitTesting(false)
             }
-            // Audio from Library, Files or another app drops straight into the recording this task needs.
-            .dropDestination(for: URL.self) { urls, _ in
-                dropAudio(urls)
-            } isTargeted: { inside in
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { dropTargeted = inside }
-            }
             .sensoryFeedback(.impact(weight: .light), trigger: audioDrops)
-            .task(id: studio.recordingsRevision) { await loadRecentRecordings() }
             briefCard
             primaryAction(fullWidth: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -404,12 +399,25 @@ struct MobileComposeView: View {
             .frame(minHeight: 44, alignment: .leading)
             .padding(.vertical, 3)
             Divider().overlay(ink.opacity(0.25))
-            TextField(label, text: Binding(get: { typedBrief ?? studio.draft.prompt },
-                                           set: { finishTyping(); studio.draft.prompt = $0 }),
+            let font = Font.system(compact ? .title3 : .title, design: .serif).italic()
+            TextField(label, text: $studio.draft.prompt,
                       prompt: Text(isAudio ? "Bring the drums forward" : "Felt piano and brushed drums").foregroundStyle(ink.opacity(0.6)),
                       axis: .vertical)
-                .font(.system(compact ? .title3 : .title, design: .serif).italic())
+                .font(font)
                 .lineLimit(2...8)
+                // The field always holds the whole brief, so its height, its accessibility value and a render
+                // see it at once. A loaded brief types on in a copy drawn over it.
+                .opacity(typedBrief == nil ? 1 : 0)
+                .overlay(alignment: .topLeading) {
+                    if let typedBrief {
+                        Text(typedBrief)
+                            .font(font)
+                            .lineLimit(8)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .accessibilityHidden(true)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .focused($editing, equals: .prompt)
                 .accessibilityLabel(label)
                 .accessibilityIdentifier("composeBrief")
@@ -420,6 +428,10 @@ struct MobileComposeView: View {
                 .onTapGesture { editing = .prompt }
                 .onChange(of: editing) { _, field in
                     if field == .prompt { finishTyping() }
+                }
+                .onChange(of: studio.draft.prompt) { _, prompt in
+                    // An edit, a mode switch or anything else that changes the brief ends the typing.
+                    if prompt != typingTarget { finishTyping() }
                 }
         }
         .padding(.horizontal, compact ? 16 : 21)
@@ -472,8 +484,33 @@ struct MobileComposeView: View {
             .accessibilityHidden(showsDock)
     }
 
-    @ViewBuilder private func recording(_ input: MobileAudioInput?, slot: MobileComposeAudioSlot,
-                                         name: String, supportsRange: Bool) -> some View {
+    /// A recording slot. Audio from Library, Files or another app drops straight into the slot it lands on.
+    private func recording(_ input: MobileAudioInput?, slot: MobileComposeAudioSlot,
+                           name: String, supportsRange: Bool) -> some View {
+        let targeted = dropTarget == slot
+        return recordingContents(input, slot: slot, name: name, supportsRange: supportsRange)
+            .background {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(targeted ? StudioPalette.cobalt.opacity(0.13) : .clear)
+                    .padding(-7)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(targeted ? StudioPalette.ink : .clear, lineWidth: 2)
+                    .padding(-7)
+                    .allowsHitTesting(false)
+            }
+            .dropDestination(for: MobileDroppedAudio.self) { items, _ in
+                dropAudio(items, into: slot)
+            } isTargeted: { inside in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    if inside { dropTarget = slot } else if dropTarget == slot { dropTarget = nil }
+                }
+            }
+    }
+
+    @ViewBuilder private func recordingContents(_ input: MobileAudioInput?, slot: MobileComposeAudioSlot,
+                                                name: String, supportsRange: Bool) -> some View {
         if let input {
             VStack(alignment: .leading, spacing: 12) {
                 ViewThatFits(in: .horizontal) {
@@ -529,13 +566,14 @@ struct MobileComposeView: View {
                     HStack(spacing: 8) { audioRoutes(slot: slot, name: name) }
                     VStack(alignment: .leading, spacing: 8) { audioRoutes(slot: slot, name: name) }
                 }
-                if !compact && slot == primaryAudioSlot {
+                if !compact {
                     Text("Or drop an audio file here.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
             .disabled(studio.importingAudio)
+            .task(id: studio.recordingsRevision) { await loadRecentRecordings() }
         }
     }
 
@@ -550,19 +588,15 @@ struct MobileComposeView: View {
         recentRecordings = Array(contents.recordings.lazy.filter { !contents.missingAudio.contains($0.id) }.prefix(3))
     }
 
-    private func dropAudio(_ urls: [URL]) -> Bool {
-        guard !rendering, !studio.importingAudio, let url = urls.first(where: Self.isAudioFile) else { return false }
+    private func dropAudio(_ items: [MobileDroppedAudio], into slot: MobileComposeAudioSlot) -> Bool {
+        guard !rendering, !studio.importingAudio, let item = items.first else { return false }
         editing = nil
         audioDrops &+= 1
-        let slot = primaryAudioSlot
-        Task { await studio.importAudio(url, into: slot) }
+        Task {
+            await studio.importAudio(item.url, into: slot)
+            if item.isTemporaryCopy { try? FileManager.default.removeItem(at: item.url.deletingLastPathComponent()) }
+        }
         return true
-    }
-
-    private static func isAudioFile(_ url: URL) -> Bool {
-        guard url.isFileURL else { return false }
-        let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType ?? UTType(filenameExtension: url.pathExtension)
-        return type?.conforms(to: .audio) == true
     }
 
     /// A recording can come from Library, without importing it again, or from Files.
@@ -781,7 +815,10 @@ struct MobileComposeView: View {
     }
 
     private func renderStatus(_ run: RenderMeasurement, viewport: CGSize) -> some View {
-        let slim = typeSize.isAccessibilitySize || viewport.height < 440
+        // From words, the masthead record turns through the render, so it is the only record on the page.
+        // Audio modes keep the jacket, because their masthead shows the instrument plate instead. Below the
+        // masthead the jacket needs about 640 pt of page to keep Cancel render on screen, so shorter phones drop it.
+        let slim = typeSize.isAccessibilitySize || viewport.height < 640 || !isAudio
         let twoColumns = !compact && viewport.width >= 686 && !slim
         let cover = ListeningJacket(name: run.libraryTitle, tags: run.libraryTags, wide: twoColumns)
         return VStack(alignment: .leading, spacing: compact ? 20 : 26) {
@@ -931,26 +968,30 @@ struct MobileComposeView: View {
     /// a save or a relaunch never sees part of it. Reduce Motion and VoiceOver get it at once.
     private func typeBrief() {
         finishTyping()
-        let brief = Array(studio.draft.prompt)
+        let full = studio.draft.prompt
+        let brief = Array(full)
         guard !reduceMotion, !voiceOver, brief.count > 1 else { return }
         let frames = 24
-        let full = studio.draft.prompt
+        let generation = typingGeneration
+        typingTarget = full
         typedBrief = String(brief.prefix(max(1, brief.count / frames)))
         typing = Task {
             for frame in 2...frames {
-                do { try await Task.sleep(for: .milliseconds(400 / frames)) } catch { return }
-                // A mode switch or another change to the brief ends the typing.
-                guard studio.draft.prompt == full else { break }
+                try? await Task.sleep(for: .milliseconds(400 / frames))
+                // A newer brief or an edit owns the typing state now.
+                guard !Task.isCancelled, generation == typingGeneration else { return }
                 typedBrief = String(brief.prefix(brief.count * frame / frames))
             }
-            typedBrief = nil
-            typing = nil
+            finishTyping()
         }
     }
 
     private func finishTyping() {
+        guard typedBrief != nil || typing != nil else { return }
+        typingGeneration &+= 1
         typing?.cancel()
         typing = nil
+        typingTarget = nil
         typedBrief = nil
     }
 
