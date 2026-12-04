@@ -18,6 +18,12 @@ final class MobileWorkspaceRulesTests: XCTestCase {
         XCTAssertTrue(mix.stopsTake)
         XCTAssertFalse(mix.stopsMix)
         XCTAssertFalse(mix.deactivatesSession)
+
+        // A take paused by a call keeps its Lock Screen entry, but nothing is audible.
+        let call = MobileBackgroundPlan(takePlaying: false, mixPlaying: false, takeInterrupted: true)
+        XCTAssertFalse(call.stopsTake)
+        XCTAssertTrue(call.stopsMix)
+        XCTAssertTrue(call.deactivatesSession)
     }
 
     func testSidebarFoldsForANarrowMixUnlessExpanded() {
