@@ -332,7 +332,7 @@ struct ListeningJacket: View {
                 // A sleeve sent to a jacket already on screen needs to know where it is.
                 if !sleeveFrame.isEmpty { onFrame(sleeveFrame) }
             } else {
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.12)) { out = true }
+                withAnimation(reduceMotion ? nil : StudioMotion.recordOut) { out = true }
             }
         }
         .accessibilityHidden(true)

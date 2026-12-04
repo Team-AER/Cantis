@@ -131,7 +131,7 @@ struct MobileComposeView: View {
                                     .transition(.opacity)
                             }
                         }
-                        .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35),
+                        .animation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout,
                                    value: stageRun == nil)
                     }
                     .padding(.top, topPadding)
@@ -302,7 +302,7 @@ struct MobileComposeView: View {
             // in step with the page's own cross-fade.
             .opacity(stageRun == nil ? 1 : 0)
             .scaleEffect(stageRun == nil || reduceMotion ? 1 : 0.94)
-            .animation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35), value: stageRun == nil)
+            .animation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout, value: stageRun == nil)
         }
         // The masthead and its model pill stop growing at the first accessibility size, so a large type size
         // leaves room for the page's own content.
@@ -1006,7 +1006,7 @@ struct MobileComposeView: View {
                                                          origin: sleeve)
             handedOff = true
         }
-        withAnimation(reduceMotion ? MobileStudioMotion.fade : .smooth(duration: 0.35)) {
+        withAnimation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout) {
             sleeveSession?.pressing = nil
             ending = nil
         }

@@ -97,7 +97,7 @@ struct MobileWorkspace: View {
     /// The workspace's one spring: the sidebar arriving, leaving and folding to icons.
     private static let sidebarSpring = MobileStudioMotion.panel
     /// A pressed sleeve settling into the take-ready pill, and travelling on from it into the take's page.
-    static let handoffSpring = Animation.spring(duration: 0.55, bounce: 0.1)
+    static let handoffSpring = StudioMotion.travel
 
     private var activity: MobileRenderActivity? {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)

@@ -39,7 +39,7 @@ struct MobileStudioButtonStyle: ButtonStyle {
 /// A single capsule thumb slides between the segments on the Mac's `.spring(duration: 0.32, bounce: 0.08)`.
 /// It follows a finger as soon as it lands on a segment and springs back if the touch is cancelled, so a
 /// change of mind mid-slide retargets the spring instead of restarting it. With Reduce Motion the thumb does
-/// not travel: the old one fades out and the new one in over 0.2 s.
+/// not travel: the old one fades out and the new one in, with the studio's Reduce Motion cross-fade.
 ///
 /// Segments are `Button`s styled with `MobileStudioSegmentStyle(selected:)`; the call site keeps the
 /// selection and the `.isSelected` trait.
@@ -112,22 +112,30 @@ enum MobileStudioSegmentDialect {
 /// `.fitWhenRegular` does so only in a regular-width size class, so a phone keeps the full-width switch.
 enum MobileStudioSegmentWidth { case fill, fit, fitWhenRegular }
 
-/// The page's shared motion vocabulary.
+/// iPhone and iPad's names for the studio's one motion vocabulary, `StudioMotion`, which the Mac shares, so a
+/// selection, a panel or a reflow moves the same way on every platform. Curves only the touch pages need are added
+/// here, built from the same vocabulary.
 enum MobileStudioMotion {
-    /// A selection moves: segment thumbs, a selected lane.
-    static let select = Animation.spring(duration: 0.32, bounce: 0.08)
+    /// A selection moves: segment thumbs, a selected lane, a sidebar mark.
+    static let select = StudioMotion.select
     /// A panel arrives or leaves.
-    static let panel = Animation.spring(duration: 0.35, bounce: 0.12)
+    static let panel = StudioMotion.panel
     /// A state flips in place: mute, solo, a drop slot.
-    static let quick = Animation.smooth(duration: 0.22)
+    static let quick = StudioMotion.quick
     /// Content changes shape: lanes inserted or removed, a view swapped.
-    static let layout = Animation.smooth(duration: 0.3)
-    /// Pointer hover and finger press.
-    static let press = Animation.easeOut(duration: 0.14)
+    static let layout = StudioMotion.layout
     /// Determinate progress.
-    static let progress = Animation.linear(duration: 0.18)
+    static let progress = StudioMotion.progress
     /// Reduce Motion: things cross-fade in place instead of travelling.
-    static let fade = Animation.easeInOut(duration: 0.2)
+    static let fade = StudioMotion.reduced
+
+    /// A finger press acknowledged, the touch counterpart of the Mac's pointer hover.
+    static let press = StudioMotion.hover
+
+    /// `animation`, or the Reduce Motion cross-fade.
+    static func motion(_ animation: Animation, reduceMotion: Bool) -> Animation {
+        StudioMotion.motion(animation, reduceMotion: reduceMotion)
+    }
 }
 
 struct MobileStudioSegmentStyle: ButtonStyle {

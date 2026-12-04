@@ -85,7 +85,7 @@ struct MobileRenderStage: View {
             lingering = false
             guard activity?.waiting == true, outcome == nil else { return }
             try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled { withAnimation(.smooth(duration: 0.45)) { lingering = true } }
+            if !Task.isCancelled { withAnimation(StudioMotion.print) { lingering = true } }
         }
     }
 

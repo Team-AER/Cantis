@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// How the Mix page moves, from the studio's shared vocabulary (`MobileStudioMotion`). With Reduce Motion,
-/// nothing travels: views cross-fade in place over 0.2 s.
+/// How the Mix page moves, from the studio's one vocabulary (`StudioMotion`), shared with the Mac. With Reduce
+/// Motion, nothing travels: views cross-fade in place with `StudioMotion.reduced`.
 enum MobileMixMotion {
     /// The track inspector rising from below and settling, or leaving.
-    static func panel(_ reduceMotion: Bool) -> Animation { reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.panel }
+    static func panel(_ reduceMotion: Bool) -> Animation { StudioMotion.motion(StudioMotion.panel, reduceMotion: reduceMotion) }
     /// Lanes inserted, removed or restored by undo; the Timeline ⇄ Mixer swap.
-    static func layout(_ reduceMotion: Bool) -> Animation { reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout }
+    static func layout(_ reduceMotion: Bool) -> Animation { StudioMotion.motion(StudioMotion.layout, reduceMotion: reduceMotion) }
     /// A lane becoming the selection.
-    static func select(_ reduceMotion: Bool) -> Animation { reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.select }
+    static func select(_ reduceMotion: Bool) -> Animation { StudioMotion.motion(StudioMotion.select, reduceMotion: reduceMotion) }
 
     /// How far the inspector travels: a short rise rather than its full height, so it reads as settling
     /// into place instead of being pushed up from off screen.
