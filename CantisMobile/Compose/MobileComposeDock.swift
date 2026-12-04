@@ -5,6 +5,7 @@ import SwiftUI
 struct MobileComposeDock: View {
     let action: MobileComposeAction
     let duration: MobilePreset
+    let takesShortcut: Bool
     let run: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -24,7 +25,7 @@ struct MobileComposeDock: View {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 10) {
                     summary
-                    MobileComposeActionButton(action: action, fullWidth: true, run: run)
+                    MobileComposeActionButton(action: action, fullWidth: true, takesShortcut: takesShortcut, run: run)
                 }
                 .padding(12)
                 .frame(maxWidth: 520)
@@ -38,7 +39,7 @@ struct MobileComposeDock: View {
                     HStack(spacing: 12) {
                         summary.padding(.leading, 8)
                         Spacer(minLength: 8)
-                        MobileComposeActionButton(action: action, run: run)
+                        MobileComposeActionButton(action: action, takesShortcut: takesShortcut, run: run)
                     }
                 }
             }

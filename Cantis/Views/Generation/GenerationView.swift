@@ -125,7 +125,8 @@ private struct ComposeIntroduction: View {
             if usesAudio {
                 StudioInstrument(page: .audio)
             } else {
-                StudioPressing(mode: draft.mode, tags: draft.tags, expanded: settings.advancedStudio)
+                StudioPressing(mode: draft.mode, tags: draft.tags, expanded: settings.advancedStudio,
+                               progress: draft.state.isBusy ? min(draft.progress, 0.99) : draft.state == .completed ? 1 : nil)
             }
         }
     }

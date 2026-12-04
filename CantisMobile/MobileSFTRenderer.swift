@@ -19,7 +19,7 @@ enum MobileRenderProfile: String, Identifiable, Codable, Sendable {
 enum MobileDecoderCompute: String, CaseIterable, Identifiable, Codable, Sendable {
     case cpu, gpu
     var id: Self { self }
-    var label: String { self == .gpu ? "Prefer GPU" : "CPU" }
+    var label: String { self == .gpu ? "GPU when available" : "CPU only" }
 }
 
 struct MobileModelFiles: Sendable {
