@@ -6,7 +6,6 @@ struct SetupView: View {
     @Environment(MusicEditorViewModel.self) private var editor
     @Environment(PlayerViewModel.self) private var player
     @Environment(SidebarViewModel.self) private var sidebar
-    @AppStorage("studio.welcomeSoundEnabled") private var soundEnabled = true
     @State private var piano = OnboardingPiano()
     @State private var editing = false
     @State private var phraseStart = 0.0
@@ -21,11 +20,18 @@ struct SetupView: View {
                 Label("Cantis", systemImage: "waveform")
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Button("Close tour", systemImage: "xmark") { dismiss() }
-                    .labelStyle(.iconOnly).buttonStyle(.plain)
-                    .frame(width: 28, height: 28).help("Close tour (Esc)")
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("welcome-close").disabled(opening)
+                Button { dismiss() } label: {
+                    // The whole 28 pt square takes the click, not just the glyph.
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close tour")
+                .help("Close tour (Esc)")
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("welcome-close").disabled(opening)
             }
             VStack(alignment: .leading, spacing: 8) {
                 StudioTitle(lead: editing ? "Shape a" : "Welcome to", accent: editing ? "phrase." : "Cantis.", size: 42)
@@ -80,10 +86,11 @@ struct SetupView: View {
         .interactiveDismissDisabled(opening)
         .onKeyPress(.space) { guard !opening else { return .ignored }; toggleSound(); return .handled }
         .task {
+            // The sonata waits for the visitor: it starts from the play button,
+            // the space bar or the first scrub, never when the sheet opens.
             await piano.prepare()
             guard !Task.isCancelled else { return }
             if editing { applyEntryLoop() }
-            if soundEnabled, !editor.isPlaybackRequested, !player.isPlaying { piano.play() }
         }
         .onChange(of: editor.isPlaybackRequested) { _, playing in if playing { piano.pause() } }
         .onChange(of: player.isPlaying) { _, playing in if playing { piano.pause() } }
@@ -154,11 +161,9 @@ struct SetupView: View {
     private func toggleSound() {
         guard piano.duration > 0 else { return }
         if piano.isPlaying || piano.isAuditioning {
-            soundEnabled = false
             piano.pause()
         } else {
             claimAudio()
-            soundEnabled = true
             piano.play()
         }
     }

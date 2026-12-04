@@ -48,11 +48,9 @@ struct OnboardingModelStep: View {
                 let name = request.canDownloadTarget ? request.name : "Shared files and Turbo"
                 let size = (request.customModel?.isHFManaged == true ? "about " : "") + request.downloadSize
                 let title = request.customModel == nil ? name + " · " + request.variant.studioRole : name
-                let files = request.needsTurbo ? ", including shared files and Turbo."
-                    : request.includesSharedFiles ? ", including shared audio and text files." : "."
-                let pack = engine.hasCoreAIPack ? "" : " Then add a matching Core AI pack."
                 let cached = request.remainingBytes == 0
-                let note = cached ? "Your files are here. Finish setup to connect them." : "Download " + size + files + pack
+                let note = cached ? "Your files are here. Finish setup to connect them."
+                    : size.prefix(1).uppercased() + size.dropFirst() + " download. Needed to make new music; everything else works now."
                 row(problem == nil ? title : "Download interrupted",
                     problem ?? note, icon: "arrow.down.circle") {
                     Button(problem != nil ? "Retry" : cached ? "Finish setup" : "Download", action: download)
@@ -78,7 +76,7 @@ struct OnboardingModelStep: View {
     @ViewBuilder
     private var installedContent: some View {
         if !engine.hasCoreAIPack {
-            row("Add the pack for " + request.name, "Your model files are here. Choose the matching Core AI pack folder.", icon: "shippingbox") {
+            row("Add the pack for " + request.name, "Your model files are here. Choose its Core AI pack folder to make new music.", icon: "shippingbox") {
                 CoreAIPackInstallButton(replacing: false)
             }
         } else if let message = engineError {
