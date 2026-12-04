@@ -85,7 +85,7 @@ struct PlayerView: View {
                     .buttonStyle(.bordered)
                     .disabled(track.audioFilePath == nil)
                     .accessibilityIdentifier("player-add-to-mix")
-                    .help("Open the music editor and add this recording to the current mix")
+                    .help("Open Mix and add this recording to the current mix")
                 secondaryControls
 
                 Divider()

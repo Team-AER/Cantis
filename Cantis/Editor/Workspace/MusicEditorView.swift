@@ -112,7 +112,7 @@ struct MusicEditorView: View {
                 }
             }
         }
-        .alert("Music editor", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+        .alert("Mix editor", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .alert("Move mix to Trash?", isPresented: Binding(
@@ -138,7 +138,7 @@ struct MusicEditorView: View {
     }
 
     private var header: some View {
-        StudioPageIntroduction(lead: "Music", accent: "editor.") {
+        StudioMasthead(lead: "Mix", accent: "editor.") {
             if model.session.tracks.isEmpty {
                 Text("Arrange recordings, stems, and generated tracks.")
                     .foregroundStyle(.secondary)
@@ -219,7 +219,7 @@ struct MusicEditorView: View {
                 .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 Button("Add audio…", systemImage: "folder") { importing = true }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier("editor-import")
+                    .buttonStyle(.studioPrimary).accessibilityIdentifier("editor-import")
                 Button("Generate a track…", systemImage: "waveform.badge.plus") { generate(nil, false) }
                     .accessibilityIdentifier("editor-generate")
             }.controlSize(.large).disabled(model.busy)
