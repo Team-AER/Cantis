@@ -605,12 +605,17 @@ struct MobileComposeView: View {
     }
 
     private func dropAudio(_ items: [MobileDroppedAudio], into slot: MobileComposeAudioSlot) -> Bool {
-        guard !rendering, !studio.importingAudio, let item = items.first else { return false }
+        // A slot takes one recording. Every private copy not handed to the importer goes at once.
+        guard !rendering, !studio.importingAudio, let item = items.first else {
+            items.forEach { $0.discard() }
+            return false
+        }
+        items.dropFirst().forEach { $0.discard() }
         editing = nil
         audioDrops &+= 1
         Task {
             await studio.importAudio(item.url, into: slot)
-            if item.isTemporaryCopy { try? FileManager.default.removeItem(at: item.url.deletingLastPathComponent()) }
+            item.discard()
         }
         return true
     }

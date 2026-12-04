@@ -8,6 +8,12 @@ struct MobileDroppedAudio: Transferable {
     /// A private copy that can go once Library has imported it.
     var isTemporaryCopy = false
 
+    /// Removes a private copy, once Library has imported it or when the drop is declined.
+    func discard() {
+        guard isTemporaryCopy else { return }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
     static var transferRepresentation: some TransferRepresentation {
         // Files and other apps hand over the audio itself, readable only while the import runs, so keep a copy.
         FileRepresentation(importedContentType: .audio) { received in
