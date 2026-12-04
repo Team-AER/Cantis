@@ -647,11 +647,11 @@ struct MobileComposeView: View {
             .labelsHidden()
         }
         if studio.profile.variant.respectsCFG {
+            let guidance = MobileComposition.display(studio.draft.guidance)
             MobileAdvancedRow(title: "Guidance", helper: "How closely to follow the brief.",
-                              value: MobileComposition.display(studio.draft.guidance), placement: .below) {
-                Slider(value: $studio.draft.guidance, in: 1...20, step: 0.5)
-                    .tint(StudioPalette.cobalt)
-                    .accessibilityLabel("Guidance")
+                              value: guidance, placement: .below) {
+                StudioSlider("Guidance", value: $studio.draft.guidance, in: 1...20, step: 0.5,
+                             valueText: guidance, identifier: "compose-guidance")
             }
         }
         MobileAdvancedRow(title: "Schedule shift", helper: "Higher values spend more steps on overall structure.") {
@@ -691,11 +691,11 @@ struct MobileComposeView: View {
                 Stepper("Crossfade", value: $studio.draft.repaintFadeFrames, in: 1...25)
                     .labelsHidden()
             }
+            let preservation = studio.draft.repaintInjectionRatio.formatted(.percent)
             MobileAdvancedRow(title: "Source preservation", helper: "How much of the original part to keep.",
-                              value: studio.draft.repaintInjectionRatio.formatted(.percent), placement: .below) {
-                Slider(value: $studio.draft.repaintInjectionRatio, in: 0...1, step: 0.05)
-                    .tint(StudioPalette.cobalt)
-                    .accessibilityLabel("Source preservation")
+                              value: preservation, placement: .below) {
+                StudioSlider("Source preservation", value: $studio.draft.repaintInjectionRatio, in: 0...1, step: 0.05,
+                             valueText: preservation, identifier: "compose-source-preservation")
             }
         }
     }
