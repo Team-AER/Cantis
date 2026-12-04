@@ -11,7 +11,7 @@ final class WorkspaceTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
         navigate("Models", in: app)
-        XCTAssertTrue(app.buttons["Import SFT folder"].exists || app.staticTexts["Installed"].exists)
+        XCTAssertTrue(app.buttons["models-import-SFT"].exists || app.staticTexts["Installed"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "memory limit")).firstMatch.exists)
         let check = app.buttons["Check installed files"]
         reveal(check, in: app)
