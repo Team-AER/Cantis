@@ -25,6 +25,8 @@ struct CantisMobileApp: App {
                 .onChange(of: phase) { _, next in
                     if next == .active { studio.refreshModel() }
                     if next == .background {
+                        // There is no background audio mode, so playback ends here and both players clear
+                        // Now Playing. System controls apply while the app is active.
                         studio.cancelForBackground()
                         player.stop()
                         mix.stop()

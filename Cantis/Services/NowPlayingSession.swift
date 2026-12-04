@@ -7,8 +7,8 @@ import UIKit
 import AppKit
 #endif
 
-/// Publishes one transport to the system's Now Playing surfaces (Control Centre, Lock Screen, media keys,
-/// headphone controls) and routes remote commands back to it.
+/// Publishes one transport to the system's Now Playing surfaces (Control Centre, media keys, headphone
+/// controls, and the Lock Screen for as long as the app keeps playing) and routes remote commands back to it.
 ///
 /// Each transport owns a session. Starting playback claims the shared command centre for that session;
 /// paused updates from a session that does not hold it are ignored, and `clear()` releases it.
@@ -36,9 +36,17 @@ final class NowPlayingSession {
     private var targets: [(command: MPRemoteCommand, token: Any)] = []
     private var artworkKey: String?
     private var artwork: MPMediaItemArtwork?
+    private var published: Item?
 
     init(commands: Commands) {
         self.commands = commands
+    }
+
+    /// A transport that goes away while holding the system controls must not leave targets behind.
+    isolated deinit {
+        guard !targets.isEmpty else { return }
+        release()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     var isActive: Bool { Self.owner === self }
@@ -54,10 +62,13 @@ final class NowPlayingSession {
             Self.owner = self
             register()
         }
-        if artworkKey != self.artworkKey || (artworkKey != nil && artwork == nil) {
+        let artworkChanged = artworkKey != self.artworkKey || (artworkKey != nil && artwork == nil)
+        guard item != published || artworkChanged else { return }
+        if artworkChanged {
             self.artworkKey = artworkKey
             artwork = artworkKey == nil ? nil : makeArtwork()
         }
+        published = item
         var info = Self.info(for: item)
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         let center = MPNowPlayingInfoCenter.default()
@@ -156,6 +167,7 @@ final class NowPlayingSession {
     }
 
     private func release() {
+        published = nil
         for target in targets {
             target.command.removeTarget(target.token)
             target.command.isEnabled = false

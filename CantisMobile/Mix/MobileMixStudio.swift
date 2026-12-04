@@ -22,6 +22,16 @@ final class MobileMixStudio {
     private var redoStack: [MixSession] = []
     @ObservationIgnored private var adjustmentStart: MixSession?
     @ObservationIgnored private var nowPlaying: NowPlayingSession?
+    @ObservationIgnored private var nowPlayingState: NowPlayingState?
+
+    /// What the system shows for a mix. Fader and pan edits leave it unchanged.
+    private struct NowPlayingState: Equatable {
+        var title: String
+        var duration: Double
+        var hasTracks: Bool
+        var isPlaying: Bool
+        var isRequested: Bool
+    }
 
     init(store: MixSessionStore = MixSessionStore()) {
         self.store = store
@@ -382,19 +392,24 @@ final class MobileMixStudio {
     func stop() {
         playback.yieldPlayback()
         nowPlaying?.clear()
+        nowPlayingState = nil
     }
 
     func seek(to position: Double) {
         playback.seek(to: position)
-        publishNowPlaying()
+        publishNowPlaying(force: true)
     }
 
-    /// Republish when the transport or the arrangement changes. The system extrapolates position from the rate.
+    /// Republish when the transport, title, length or emptiness changes. The system extrapolates position
+    /// from the rate. Observation tracks `session` as a whole, so gain and pan edits still wake this up;
+    /// they are dropped by comparing `NowPlayingState` before anything is published.
     private func observeTransport() {
         withObservationTracking {
             _ = playback.isPlaying
             _ = playback.isPlaybackRequested
-            _ = session
+            _ = session.title
+            _ = session.duration
+            _ = session.tracks.isEmpty
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.publishNowPlaying()
@@ -403,9 +418,13 @@ final class MobileMixStudio {
         }
     }
 
-    private func publishNowPlaying() {
+    private func publishNowPlaying(force: Bool = false) {
         guard let nowPlaying else { return }
-        guard !session.tracks.isEmpty else {
+        let state = NowPlayingState(title: session.title, duration: session.duration, hasTracks: !session.tracks.isEmpty,
+                                    isPlaying: playback.isPlaying, isRequested: playback.isPlaybackRequested)
+        guard force || state != nowPlayingState else { return }
+        nowPlayingState = state
+        guard state.hasTracks else {
             nowPlaying.clear()
             return
         }
