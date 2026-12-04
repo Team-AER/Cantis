@@ -48,7 +48,7 @@ struct StudioShelfHeading<Action: View>: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            StudioSectionTitle(title)
                 .contentTransition(.opacity)
             Text(message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
