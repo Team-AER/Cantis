@@ -14,8 +14,12 @@ final class OnboardingPianoTests: XCTestCase {
         try await wait { piano.isAuditioning && piano.currentTime > 12.02 }
         XCTAssertFalse(piano.isPlaying)
         var heard = Set<Int>()
-        for step in 0..<90 {
+        var step = 0
+        // Keep the input rapid while allowing a slower audio device to deliver two grains.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while heard.count < 2, ContinuousClock.now < deadline {
             piano.audition(at: Double(25 + step % 60))
+            step += 1
             try await Task.sleep(for: .milliseconds(9))
             let wholeSecond = Int(piano.currentTime)
             // A fractional position confirms the media clock actually advanced past the seek.
