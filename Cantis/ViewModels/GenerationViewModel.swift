@@ -287,6 +287,8 @@ final class GenerationViewModel {
                         lastTrack = track
                     }
                 }
+                // Cancelling ends the progress stream without an error, so check before reporting a saved track.
+                try Task.checkCancellation()
                 state = .completed
                 log.info("Generation completed successfully", category: .generation)
             } catch is CancellationError {
