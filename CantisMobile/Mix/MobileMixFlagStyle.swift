@@ -40,9 +40,10 @@ struct MobileMixFlagStyle: ButtonStyle {
             .contentShape(Capsule())
             .contentShape(.hoverEffect, Capsule())
             .hoverEffect(.highlight)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)
             // The state flips in place: tint, outline and symbol cross over together; the press answers at once.
             .animation(MobileStudioMotion.quick, value: active)
-            .animation(MobileStudioMotion.press, value: configuration.isPressed)
+            .animation(MobileStudioMotion.press) {
+                $0.opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)
+            }
     }
 }

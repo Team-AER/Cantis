@@ -161,15 +161,16 @@ private struct MobileStudioSegment: View {
         configuration.label
             // One weight for both states, so labels never reflow while the thumb travels.
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(onThumb ? dialect.onThumb : .white.opacity(0.76))
-            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.select, value: onThumb)
+            // Only the colour follows the thumb; the label's place is the layout's business.
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.select) {
+                $0.foregroundStyle(onThumb ? dialect.onThumb : .white.opacity(0.76))
+            }
             .frame(minWidth: context?.minimumWidth ?? 44, minHeight: 44)
             .background {
                 if drawsOwnThumb {
                     Capsule()
                         .fill(dialect.thumb)
-                        .opacity(onThumb ? 1 : 0)
-                        .animation(MobileStudioMotion.fade, value: onThumb)
+                        .animation(MobileStudioMotion.fade) { $0.opacity(onThumb ? 1 : 0) }
                 }
             }
             .anchorPreference(key: MobileStudioThumbKey.self, value: .bounds) { bounds in

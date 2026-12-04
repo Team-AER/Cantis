@@ -374,6 +374,8 @@ struct MobileMixView: View {
                     .font(font)
                     .foregroundStyle(muted ? Color.secondary : Color.primary)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    // A longer name gives up a few points before it truncates.
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.78)
                 Image(systemName: "pencil")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

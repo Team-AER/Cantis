@@ -103,10 +103,12 @@ private struct MobileMixPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        // Scoped to the press itself, so the lane never animates being moved by the layout around it.
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(MobileStudioMotion.press, value: configuration.isPressed)
+            .animation(MobileStudioMotion.press) {
+                $0.scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+                    .opacity(configuration.isPressed ? 0.85 : 1)
+            }
     }
 }
 
