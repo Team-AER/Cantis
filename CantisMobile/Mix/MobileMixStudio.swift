@@ -45,7 +45,7 @@ final class MobileMixStudio {
             },
             pause: { [weak self] in
                 guard let self, isPlaying else { return false }
-                playback.pause()
+                pause()
                 return true
             },
             toggle: { [weak self] in
@@ -387,6 +387,11 @@ final class MobileMixStudio {
             try audio.setActive(true)
             playback.play(session, from: position, through: end, inMono: inMono, comparison: comparison)
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Keeps the playhead and the system's paused Now Playing entry, for example through a call.
+    func pause() {
+        playback.pause()
     }
 
     func stop() {

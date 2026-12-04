@@ -3,10 +3,19 @@ import SwiftUI
 @main
 struct CantisMobileApp: App {
     @State private var studio = MobileStudio()
-    @State private var player = MobilePlayer()
-    @State private var mix = MobileMixStudio()
+    @State private var player: MobilePlayer
+    @State private var mix: MobileMixStudio
     @State private var installer = MobilePackInstaller()
+    private let audio: MobileAudioSession
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        let player = MobilePlayer()
+        let mix = MobileMixStudio()
+        _player = State(initialValue: player)
+        _mix = State(initialValue: mix)
+        audio = MobileAudioSession(player: player, mix: mix)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -23,13 +32,15 @@ struct CantisMobileApp: App {
                     }
                 }
                 .onChange(of: phase) { _, next in
-                    if next == .active { studio.refreshModel() }
+                    if next == .active {
+                        studio.refreshModel()
+                        audio.enterForeground()
+                    }
                     if next == .background {
-                        // There is no background audio mode, so playback ends here and both players clear
-                        // Now Playing. System controls apply while the app is active.
+                        // A render cannot continue in the background. A playing take or mix keeps going on the
+                        // Lock Screen; anything paused is released so Now Playing does not show stale controls.
                         studio.cancelForBackground()
-                        player.stop()
-                        mix.stop()
+                        audio.enterBackground()
                     }
                 }
                 .onChange(of: studio.active?.id) { _, id in
