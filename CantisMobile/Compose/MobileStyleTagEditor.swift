@@ -4,8 +4,11 @@ import SwiftUI
 /// Reads and writes the draft's comma-separated `tagsText`, so presets, takes and requests are unchanged.
 struct MobileStyleTagEditor: View {
     @Binding var tags: [String]
+    /// Lives on the studio so Generate, ⌘↩ and collapsing the section can commit it.
+    @Binding var pending: String
     var focus: FocusState<MobileComposeField?>.Binding
-    @State private var pending = ""
+    /// Turns `pending` into tags in the draft.
+    let commit: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let suggestions = ["electronic", "lofi", "cinematic", "piano", "ambient", "jazz",
@@ -57,6 +60,7 @@ struct MobileStyleTagEditor: View {
         .onChange(of: focus.wrappedValue) { old, new in
             if old == .tags, new != .tags { commitPending() }
         }
+        .onDisappear { commitPending() }
     }
 
     private func chip(_ tag: String) -> some View {
@@ -67,7 +71,7 @@ struct MobileStyleTagEditor: View {
             Button { remove(tag) } label: {
                 Image(systemName: "xmark")
                     .font(.caption2.weight(.bold))
-                    .frame(width: 36, height: 44)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -103,11 +107,8 @@ struct MobileStyleTagEditor: View {
     }
 
     private func commitPending() {
-        let entries = pending.split(whereSeparator: { $0 == "," || $0.isNewline })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        pending = ""
-        for entry in entries { add(entry) }
+        guard !pending.isEmpty else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { commit() }
     }
 
     private func add(_ tag: String) {

@@ -90,6 +90,56 @@ final class MobileStudioTests: XCTestCase {
         XCTAssertEqual(draft.tagsText, "electronic, synth")
     }
 
+    func testPresetsAndReuseKeepTheOtherFamilysBrief() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let studio = MobileStudio(defaults: defaults)
+        studio.draft.prompt = "Felt piano"
+        studio.draft.mode = .repaint
+        studio.draft.prompt = "Bring the drums forward"
+
+        var stale = MobileComposition()
+        stale.prompt = "Neon synthwave"
+        stale.inactiveBrief = "An old edit"
+        studio.loadPreset(MobileNamedPreset(name: "Neon", composition: stale))
+        XCTAssertEqual(studio.draft.mode, .text2music)
+        XCTAssertEqual(studio.draft.prompt, "Neon synthwave")
+        XCTAssertEqual(studio.draft.audioBrief, "Bring the drums forward")
+
+        var cover = MobileComposition()
+        cover.mode = .cover
+        cover.prompt = "Make it a waltz"
+        cover.inactiveBrief = "Old words"
+        let run = RenderMeasurement(id: UUID(), started: .now, preset: .short, prompt: "Make it a waltz", lyrics: "",
+                                    seed: 7, profile: .sft, steps: 60, guidanceScale: 15, decoderCompute: .gpu,
+                                    pairedGuidance: true, composition: cover)
+        studio.reuse(run)
+        XCTAssertEqual(studio.draft.prompt, "Make it a waltz")
+        XCTAssertEqual(studio.draft.wordsBrief, "Neon synthwave")
+        XCTAssertEqual(studio.draft.seedText, "7")
+    }
+
+    func testPendingTagCountsTowardTheBriefAndDuplicatesCollapse() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let studio = MobileStudio(defaults: defaults)
+        studio.draft = MobileComposition()
+        XCTAssertEqual(studio.validationIssue, "Describe your music or add a style tag.")
+        studio.pendingTag = "synth"
+        XCTAssertNil(studio.validationIssue)
+        studio.commitPendingTag()
+        XCTAssertEqual(studio.pendingTag, "")
+        XCTAssertEqual(studio.draft.tags, ["synth"])
+
+        studio.draft.tagsText = "Lofi, jazz, lofi,, Jazz"
+        XCTAssertEqual(studio.draft.tags, ["Lofi", "jazz"])
+        studio.pendingTag = "JAZZ, piano"
+        studio.commitPendingTag()
+        XCTAssertEqual(studio.draft.tagsText, "Lofi, jazz, piano")
+    }
+
     func testLibraryRecordingFillsTheSourceWithoutAnotherImport() async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

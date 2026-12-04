@@ -42,6 +42,7 @@ struct MobileWorkspace: View {
     @State private var notice: String?
     @State private var isWide = false
     @State private var showingModels = false
+    @State private var composePresenting = false
 
     private var activity: MobileRenderActivity? {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
@@ -190,10 +191,10 @@ struct MobileWorkspace: View {
             .preferredColorScheme(.dark)
     }
 
-    /// Hardware keyboard: ⌘1–⌘3 switch destinations, ⌘↩ runs the Compose action and ⌘, opens Models.
+    /// Hardware keyboard: ⌘1–⌘3 switch destinations and ⌘, opens Models. Compose owns ⌘↩.
+    /// Both stand aside while Compose or the workspace is presenting, so a sheet cannot be stranded.
     private var keyboardShortcuts: some View {
-        let compose = MobileComposeAction(studio: studio)
-        let composeAvailable = selection == .compose && !showingModels && !mix.busy && !installer.isInstalling
+        let presenting = composePresenting || notice != nil
         return ZStack {
             ForEach(MobileSection.tabs(wide: false)) { section in
                 if let key = section.shortcut {
@@ -204,15 +205,10 @@ struct MobileWorkspace: View {
                     .keyboardShortcut(key, modifiers: .command)
                 }
             }
-            Button(compose.title) {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                compose.perform(openModels: openModels)
-            }
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!composeAvailable || !compose.isEnabled)
             Button("Models") { openModels() }
                 .keyboardShortcut(",", modifiers: .command)
         }
+        .disabled(presenting)
         .frame(width: 0, height: 0)
         .opacity(0)
         .allowsHitTesting(false)
@@ -241,7 +237,8 @@ struct MobileWorkspace: View {
     @ViewBuilder private func workspace(_ section: MobileSection) -> some View {
         switch section {
         case .compose:
-            MobileComposeView(studio: studio, waveforms: composeWaveforms, openModels: openModels)
+            MobileComposeView(studio: studio, waveforms: composeWaveforms, presenting: $composePresenting,
+                              openModels: openModels)
                 .disabled(mix.busy || installer.isInstalling)
         case .library:
             MobileLibraryView(studio: studio, player: player, requestedTake: $requestedTake,
@@ -268,6 +265,13 @@ struct MobileWorkspace: View {
     @ViewBuilder private func status(for section: MobileSection) -> some View {
         if section != .compose, let activity {
             MobileRenderStrip(activity: activity) { selection = .compose }
+        } else if section == .compose && (mix.busy || installer.isInstalling) {
+            // Compose is disabled while either runs, so this is its only way back to the work in progress.
+            Button(mix.busy ? "View mix operation" : "View model installation") {
+                if mix.busy { selection = .mix } else { openModels() }
+            }
+            .buttonStyle(MobileStudioButtonStyle(.secondary))
+            .padding(.vertical, 4)
         } else if let id = studio.latestResultID, let result = studio.history.first(where: { $0.id == id }) {
             MobileStatusPill {
                 HStack(spacing: 4) {
@@ -294,12 +298,6 @@ struct MobileWorkspace: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
             }
-        } else if section == .compose && (mix.busy || installer.isInstalling) {
-            Button(mix.busy ? "View mix operation" : "View model installation") {
-                if mix.busy { selection = .mix } else { openModels() }
-            }
-            .buttonStyle(MobileStudioButtonStyle(.secondary))
-            .padding(.vertical, 4)
         } else if section != .mix && mix.isPlaying {
             MobileStatusPill {
                 HStack {

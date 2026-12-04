@@ -28,13 +28,24 @@ struct MobileComposition: Codable, Sendable {
     var repaintInjectionRatio = 0.5
 
     var tags: [String] {
-        get {
-            tagsText.split(whereSeparator: { $0 == "," || $0.isNewline })
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-        }
+        // Repeats are dropped, ignoring case, so every tag is unique.
+        get { Self.tagEntries(in: tagsText) }
         // Written in the same comma-separated form the starter presets use.
         set { tagsText = newValue.joined(separator: ", ") }
+    }
+
+    /// Unique tags in comma- or line-separated text, in order of first appearance.
+    static func tagEntries(in text: String) -> [String] {
+        var seen = Set<String>()
+        return text.split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    mutating func addTags(from text: String) {
+        let added = Self.tagEntries(in: text)
+        guard !added.isEmpty else { return }
+        tags = Self.tagEntries(in: (tags + added).joined(separator: ","))
     }
 
     var wordsBrief: String { mode.usesAudio ? inactiveBrief : prompt }

@@ -52,6 +52,8 @@ struct MobileComposeAction {
 
     func perform(openModels: () -> Void) {
         guard isEnabled else { return }
+        // A tag still being typed belongs to the brief that is about to render.
+        studio.commitPendingTag()
         if needsSetup { openModels() } else { studio.start() }
     }
 }

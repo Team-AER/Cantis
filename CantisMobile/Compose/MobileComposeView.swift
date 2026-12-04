@@ -6,6 +6,8 @@ enum MobileComposeField: Hashable { case prompt, tags, lyrics, seed, start, end 
 struct MobileComposeView: View {
     @Bindable var studio: MobileStudio
     let waveforms: MobileComposeWaveforms
+    /// True while Compose shows a sheet, importer or alert, so workspace shortcuts stand aside.
+    @Binding var presenting: Bool
     let openModels: () -> Void
 
     @Environment(\.horizontalSizeClass) private var width
@@ -27,8 +29,6 @@ struct MobileComposeView: View {
     @State private var inlineActionVisible = true
     @State private var briefToken = 0
     @State private var presetChoices = 0
-    /// Matches the bar `studioScrollEdge` places above the page.
-    @ScaledMetric(relativeTo: .headline) private var edgeBarHeight: CGFloat = 38
 
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
@@ -37,7 +37,10 @@ struct MobileComposeView: View {
     private var rendering: Bool { studio.active != nil }
     private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
     private var topPadding: CGFloat { compact ? 6 : 10 }
-    private var showsDock: Bool { !rendering && !inlineActionVisible }
+    /// One rule: the dock shows unless the inline button is fully visible, and while it shows the
+    /// inline button is inert. It also stands aside while a field is being edited.
+    private var showsDock: Bool { !rendering && !inlineActionVisible && editing == nil }
+    private var isPresenting: Bool { showingPresets || namingPreset || choosingAudio || pickingRecording }
 
     var body: some View {
         GeometryReader { geometry in
@@ -109,6 +112,9 @@ struct MobileComposeView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsDock)
         }
         .ignoresSafeArea(.keyboard, edges: editing == nil ? .bottom : [])
+        .background { primaryShortcut }
+        .onChange(of: isPresenting, initial: true) { _, value in presenting = value }
+        .onDisappear { presenting = false }
         .sensoryFeedback(.selection, trigger: presetChoices)
         .sensoryFeedback(.error, trigger: studio.message) { _, message in message != nil }
         .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio]) { result in
@@ -159,6 +165,17 @@ struct MobileComposeView: View {
         action.perform(openModels: openModels)
     }
 
+    /// ⌘↩ belongs to Compose so it cannot start a render behind one of its own sheets.
+    private var primaryShortcut: some View {
+        Button(action.title, action: performPrimaryAction)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(isPresenting || rendering || !action.isEnabled)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var introduction: some View {
         MobileStudioHeader(lead: isAudio ? "Audio" : "Compose", accent: "studio.") {
             ViewThatFits(in: .horizontal) {
@@ -176,7 +193,8 @@ struct MobileComposeView: View {
     }
 
     @ViewBuilder private var mastheadDetails: some View {
-        modelStatus
+        // When the primary button reads "Set up model" it is the path to Models, so the status stays out of its way.
+        if !action.needsSetup { modelStatus }
         if isAudio || studio.starterPresets.isEmpty {
             presetBrowser
         }
@@ -253,7 +271,6 @@ struct MobileComposeView: View {
                     primaryAction(fullWidth: false)
                 }
             }
-            .modifier(InlineActionTracker(viewport: Self.viewport, topInset: edgeBarHeight, visible: $inlineActionVisible))
         }
         .disabled(rendering)
     }
@@ -299,7 +316,6 @@ struct MobileComposeView: View {
             briefCard
             primaryAction(fullWidth: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(InlineActionTracker(viewport: Self.viewport, topInset: edgeBarHeight, visible: $inlineActionVisible))
         }
         .disabled(rendering)
     }
@@ -423,6 +439,10 @@ struct MobileComposeView: View {
 
     private func primaryAction(fullWidth: Bool) -> some View {
         MobileComposeActionButton(action: action, fullWidth: fullWidth, run: performPrimaryAction)
+            .modifier(InlineActionTracker(viewport: Self.viewport, visible: $inlineActionVisible))
+            // Never two live primary buttons: while the dock shows, the inline one is inert.
+            .allowsHitTesting(!showsDock)
+            .accessibilityHidden(showsDock)
     }
 
     @ViewBuilder private func recording(_ input: MobileAudioInput?, slot: MobileComposeAudioSlot,
@@ -569,7 +589,8 @@ struct MobileComposeView: View {
             disclosure("Style & lyrics", icon: "square.3.layers.3d", expanded: $styleExpanded) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Style tags").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    MobileStyleTagEditor(tags: $studio.draft.tags, focus: $editing)
+                    MobileStyleTagEditor(tags: $studio.draft.tags, pending: $studio.pendingTag,
+                                         focus: $editing, commit: studio.commitPendingTag)
                     Text("Lyrics").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
                     TextField("Lyrics (optional)", text: $studio.draft.lyrics, axis: .vertical)
                         .lineLimit(2...8)
@@ -590,6 +611,7 @@ struct MobileComposeView: View {
         VStack(alignment: .leading, spacing: 1) {
             Button {
                 if expanded.wrappedValue { editing = nil }
+                if expanded.wrappedValue { studio.commitPendingTag() }
                 expanded.wrappedValue.toggle()
             } label: {
                 HStack(spacing: 12) {
@@ -934,18 +956,20 @@ private struct MobileJacketButtonStyle: ButtonStyle {
     }
 }
 
-/// Reports whether the inline length and action row is fully inside the visible page,
+/// Reports whether the inline primary button is fully inside the visible page,
 /// below the scroll-edge bar and above the tab bar, status pills and keyboard.
 private struct InlineActionTracker: ViewModifier {
     let viewport: String
-    let topInset: CGFloat
     @Binding var visible: Bool
+    @Environment(\.studioScrollEdgeInset) private var topInset
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: Bool.self) { proxy in
+        let inset = topInset
+        let viewport = viewport
+        return content.onGeometryChange(for: Bool.self) { proxy in
             guard let page = proxy.bounds(of: .named(viewport)) else { return true }
             let row = CGRect(origin: .zero, size: proxy.size)
-            return row.minY >= page.minY + topInset - 1 && row.maxY <= page.maxY + 1
+            return row.minY >= page.minY + inset - 1 && row.maxY <= page.maxY + 1
         } action: { visible = $0 }
     }
 }
