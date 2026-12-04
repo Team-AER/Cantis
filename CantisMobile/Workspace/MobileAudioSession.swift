@@ -33,10 +33,10 @@ final class MobileAudioSession {
         self.mix = mix
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
-        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session,
-                                            queue: .main) { [weak self] note in
-            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            guard raw.flatMap(AVAudioSession.InterruptionType.init) == .began else { return }
+        // A call or another app took the session. When Cantis deactivates it itself nothing is playing, so pausing
+        // then is harmless. Playback does not resume on its own afterwards.
+        observers.append(center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: session,
+                                            queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.pauseAll() }
         })
         // Unplugged headphones or a disconnected speaker must not move playback to the built-in speaker.
