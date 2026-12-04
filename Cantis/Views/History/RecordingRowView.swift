@@ -38,7 +38,8 @@ struct RecordingRowView: View {
             .buttonStyle(.plain)
             .disabled(!available)
             .help(playing ? "Pause" : "Play")
-            .accessibilityLabel(playing ? "Pause \(recording.title)" : "Play \(recording.title)")
+            // The row offers Play or pause as a VoiceOver action, so its label stays the recording's own.
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(recording.title).font(.headline).lineLimit(1).truncationMode(.middle)

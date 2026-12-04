@@ -351,7 +351,7 @@ struct MusicEditorView: View {
             }
             .coordinateSpace(.named(trackReorderSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
-            .onDrop(of: [.fileURL], delegate: LaneDropDelegate(enabled: !model.busy, hover: { location in
+            .onDrop(of: [.url], delegate: LaneDropDelegate(enabled: !model.busy, hover: { location in
                 let target = location.flatMap { insertion(at: $0, moving: []) }
                 if target != trackInsertion { trackInsertion = target }
             }, drop: { urls, location in
@@ -685,7 +685,8 @@ private struct LaneDropDelegate: DropDelegate {
     let hover: (CGPoint?) -> Void
     let drop: ([URL], CGPoint) -> Void
 
-    func validateDrop(info: DropInfo) -> Bool { enabled && info.hasItemsConforming(to: [.fileURL]) }
+    // File URLs conform to `.url`, which also covers in-app drags that declare only a URL.
+    func validateDrop(info: DropInfo) -> Bool { enabled && info.hasItemsConforming(to: [.url]) }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         hover(info.location)
@@ -696,7 +697,7 @@ private struct LaneDropDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         hover(nil)
-        let providers = info.itemProviders(for: [.fileURL])
+        let providers = info.itemProviders(for: [.url])
         guard enabled, !providers.isEmpty else { return false }
         let location = info.location
         Task { @MainActor in
