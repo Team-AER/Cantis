@@ -4,13 +4,14 @@ import SwiftUI
 struct StudioInstrument: View {
     enum Page { case audio, library, history, editor, settings }
     let page: Page
+    var animatesEntrance = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
     var body: some View {
         GeometryReader { proxy in
             let unit = min(proxy.size.width / 160, proxy.size.height / 84)
-            let settled = reduceMotion || appeared
+            let settled = !animatesEntrance || reduceMotion || appeared
             Group {
                 switch page {
                 case .library, .history:
@@ -24,7 +25,7 @@ struct StudioInstrument: View {
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
         .task {
-            guard !appeared else { return }
+            guard animatesEntrance, !appeared else { return }
             if !reduceMotion {
                 try? await Task.sleep(for: .milliseconds(35))
                 guard !Task.isCancelled else { return }

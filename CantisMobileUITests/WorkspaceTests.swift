@@ -1,0 +1,161 @@
+import XCTest
+
+@MainActor
+final class WorkspaceTests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func testComposeAndModelSetupAreReachable() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
+        navigate("Models", in: app)
+        XCTAssertTrue(app.buttons["Import SFT folder"].exists || app.staticTexts["Installed"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "memory limit")).firstMatch.exists)
+        let check = app.buttons["Check installed files"]
+        reveal(check, in: app)
+        check.tap()
+        navigate("Library", in: app)
+        XCTAssertTrue(app.buttons["Recordings"].waitForExistence(timeout: 5))
+        navigate("Mix", in: app)
+        XCTAssertTrue(app.buttons["Mix options"].waitForExistence(timeout: 5))
+    }
+
+    func testComposeKeyboardLeavesTheBriefAndDismissButtonReachable() {
+        let app = XCUIApplication()
+        app.launch()
+        let brief = app.descendants(matching: .any)["composeBrief"].firstMatch
+        XCTAssertTrue(brief.waitForExistence(timeout: 6))
+        brief.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 4))
+        XCTAssertTrue(done.isHittable)
+        XCTAssertLessThan(brief.frame.maxY, done.frame.maxY)
+        done.tap()
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    func testTappingStarterArtworkAppliesItsBrief() {
+        let app = XCUIApplication()
+        app.launch()
+        let browser = app.buttons["Choose a preset"]
+        reveal(browser, in: app)
+        browser.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Late Night Lofi'")).firstMatch.tap()
+        let short = app.buttons["15 seconds"]
+        reveal(short, in: app)
+        short.tap()
+        let jacket = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Neon Drive'")).firstMatch
+        XCTAssertTrue(jacket.isHittable)
+        jacket.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.35)).tap()
+        XCTAssertTrue(app.buttons["30 seconds"].isSelected)
+        let brief = app.descendants(matching: .any)["composeBrief"].firstMatch
+        XCTAssertTrue((brief.value as? String)?.contains("synthwave") == true)
+    }
+
+    func testPresetAndMixHandoffSurviveRelaunch() {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let originalOrientation = XCUIDevice.shared.orientation
+        defer { if isPad { XCUIDevice.shared.orientation = originalOrientation } }
+        let app = XCUIApplication()
+        app.launch()
+        let presets = app.buttons["Choose a preset"]
+        reveal(presets, in: app)
+        presets.tap()
+        let starter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Late Night Lofi")).firstMatch
+        XCTAssertTrue(starter.waitForExistence(timeout: 5))
+        starter.tap()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 5))
+        app.swipeDown()
+        snapshot("Compose", in: app)
+        navigate("Mix", in: app)
+        let demo = app.buttons["Try the piano recording"]
+        if !demo.exists {
+            app.buttons["Mix options"].tap()
+            app.buttons["New mix"].tap()
+            let alert = app.alerts.firstMatch
+            alert.textFields.firstMatch.tap()
+            alert.textFields.firstMatch.typeText("Piano sketch")
+            alert.buttons["Create"].tap()
+        }
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        demo.tap()
+        let play = app.buttons["Play mix"]
+        XCTAssertTrue(play.waitForExistence(timeout: 30))
+        snapshot("Mix", in: app)
+        let expand = app.buttons["Expand track controls"]
+        if !app.buttons["Reimagine in Compose"].isHittable {
+            let selected = app.buttons["mix-selected-track"]
+            reveal(selected, in: app)
+            selected.tap()
+            if expand.exists && expand.isHittable { expand.tap() }
+        }
+        let reimagine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reimagine'")).firstMatch
+        reveal(reimagine, in: app)
+        reimagine.tap()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 30))
+        reveal(app.buttons["Replace source"], in: app)
+        app.terminate()
+        app.launch()
+        reveal(app.buttons["Replace source"], in: app)
+        navigate("Library", in: app)
+        app.buttons["Recordings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'piano'")).firstMatch.waitForExistence(timeout: 5))
+        if isPad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            let recording = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recording-row-'")).firstMatch
+            XCTAssertTrue(recording.waitForExistence(timeout: 5))
+            recording.tap()
+            let player = app.descendants(matching: .any)["recording-detail"].firstMatch
+            XCTAssertTrue(player.exists)
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 5))
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(app.buttons["Recordings"].waitForExistence(timeout: 5))
+            XCTAssertTrue(player.exists)
+        }
+        let clearSearch = app.buttons["Clear search"]
+        if clearSearch.isHittable { clearSearch.tap() }
+        let search = app.textFields["library-search"]
+        search.tap()
+        search.typeText("Piano")
+        let recording = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recording-row-'")).firstMatch
+        recording.tap()
+        let reference = app.buttons["Use as reference"].firstMatch
+        if !reference.exists { recording.tap() }
+        reveal(reference, in: app)
+        reference.tap()
+        let waveform = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == 'Recording waveform' AND value CONTAINS 'seconds of audio'"
+        )).firstMatch
+        XCTAssertTrue(waveform.waitForExistence(timeout: 10))
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 {
+            if element.exists && element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable, app.debugDescription)
+    }
+
+    private func navigate(_ title: String, in app: XCUIApplication) {
+        let side = app.buttons["workspace-nav-" + title]
+        if side.exists && side.isHittable { side.tap(); return }
+        let tab = app.tabBars.buttons[title]
+        if tab.exists { tab.tap(); return }
+        let sidebar = app.collectionViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
+        if sidebar.waitForExistence(timeout: 2) { sidebar.tap(); return }
+        let showSidebar = app.buttons["Show Sidebar"]
+        if showSidebar.exists { showSidebar.tap() }
+        app.staticTexts[title].firstMatch.tap()
+    }
+
+    private func snapshot(_ name: String, in app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

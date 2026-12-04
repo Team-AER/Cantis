@@ -1,0 +1,129 @@
+import SwiftUI
+
+struct MobileRecordingDetail: View {
+    let recording: MobilePersonalRecording
+    let url: URL
+    let studio: MobileStudio
+    let player: MobilePlayer
+    let wide: Bool
+    let useReference: () -> Void
+    let addToMix: () -> Void
+    let importRecording: () -> Void
+    let onDelete: () -> Void
+
+    @State private var confirmingDeletion = false
+    @State private var deleting = false
+    @State private var deletionError: String?
+
+    private var available: Bool { MobileLibraryStore.hasFile(at: url) }
+    private var editingEnabled: Bool { studio.active == nil && !studio.importingAudio }
+
+    private var referenced: Bool {
+        let path = url.standardizedFileURL.path
+        func usesRecording(_ composition: MobileComposition) -> Bool {
+            [composition.source, composition.reference, composition.coverReference].contains {
+                $0?.url.standardizedFileURL.path == path
+            }
+        }
+        return usesRecording(studio.draft)
+            || studio.presets.contains { usesRecording($0.composition) }
+            || studio.history.contains { $0.composition.map(usesRecording) ?? false }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ListeningJacket(name: recording.title, tags: [], wide: wide)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(recording.title)
+                        .font(.system(.title, design: .serif, weight: .semibold).italic())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(recording.createdAt, format: .dateTime.year().month(.abbreviated).day())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if available {
+                    MobilePreviewControls(player: player, url: url, nominalDuration: recording.duration,
+                                          playbackEnabled: studio.active == nil)
+                } else {
+                    Label("The saved audio is missing. Import the original file to listen again.", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.secondary)
+                }
+                actions
+            }
+            .padding(.horizontal, wide ? 28 : 20)
+            .padding(.top, wide ? 28 : 10)
+            .padding(.bottom, 24)
+        }
+        .background(StudioPalette.backdrop)
+        .disabled(deleting)
+        .accessibilityIdentifier("recording-detail")
+        .alert("Couldn’t delete recording", isPresented: Binding(
+            get: { deletionError != nil }, set: { if !$0 { deletionError = nil } }
+        )) {
+            Button("OK", role: .cancel) { deletionError = nil }
+        } message: {
+            Text(deletionError ?? "")
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
+            if available {
+                if studio.active == nil {
+                    Button("Use as reference", systemImage: "waveform", action: useReference)
+                        .buttonStyle(MobileStudioButtonStyle(.secondary))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .disabled(!editingEnabled)
+                        .padding(.bottom, 8)
+                    MobileLibraryAction("Add to Mix", systemImage: "slider.horizontal.3", action: addToMix)
+                    Divider().overlay(StudioPalette.rule)
+                }
+                ShareLink(item: url) {
+                    Label("Share recording", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                Divider().overlay(StudioPalette.rule)
+            } else if editingEnabled {
+                Button("Import original file", systemImage: "plus", action: importRecording)
+                    .buttonStyle(MobileStudioButtonStyle(.primary))
+                    .disabled(!editingEnabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if editingEnabled {
+                Button("Delete recording", systemImage: "trash", role: .destructive) {
+                    confirmingDeletion = true
+                }
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .confirmationDialog("Delete this recording?", isPresented: $confirmingDeletion, titleVisibility: .visible) {
+                    Button("Delete recording", role: .destructive, action: deleteRecording)
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    if referenced {
+                        Text("This removes the Cantis copy. Any draft, preset, or take brief that uses it will need a replacement recording.")
+                    } else {
+                        Text("This removes the Cantis copy of \(recording.originalName).")
+                    }
+                }
+            }
+            if deleting { ProgressView("Deleting recording…").padding(.vertical, 12) }
+        }
+    }
+
+    private func deleteRecording() {
+        guard !deleting, editingEnabled else { return }
+        deleting = true
+        if player.url?.standardizedFileURL == url.standardizedFileURL { player.stop() }
+        Task {
+            defer { deleting = false }
+            do {
+                try await studio.libraryStore.deleteRecording(recording.id)
+                studio.recordingsDidChange()
+                onDelete()
+            } catch {
+                deletionError = error.localizedDescription
+            }
+        }
+    }
+}

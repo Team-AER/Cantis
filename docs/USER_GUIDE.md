@@ -2,6 +2,18 @@
 
 Cantis is Team AER's native macOS music studio. The [product page](https://aer.app/cantis/) presents the studio; this guide covers the controls available in the application source.
 
+## iPhone and iPad
+
+Use **Cantis Mobile** on iOS or iPadOS 27. The iPhone uses tabs. A wide iPad window adds a sidebar. Each device keeps its own library and mixes. Use the system share sheet or Files to move an export between devices.
+
+1. **Try Mix immediately.** Open **Mix → Try the piano recording** or import recordings from Files. Select a lane to trim, move, adjust gain and pan, mute or solo. Split at the playhead, separate stereo channels, or separate tonal and transient material. Open **Mix Check** to audition headroom, mono compatibility or tonal issues and preview a suggested change. Use **Mix options** to reopen saved sessions. Export the stereo mix or write time-aligned track WAVs to a folder.
+2. **Install a model to generate.** In **Models**, select the prepared SFT folder, or copy it into Cantis using Files or Finder and tap **Check installed files**. Prepare about 9.5 GB of storage for SFT. An optional Turbo add-on takes about 6.4 GB. The simulator supports the editing workflows. Generation needs a physical device. [Pack preparation](../tools/coreai/README.md#iphone-and-ipad)
+3. **Compose a take.** Write a brief or choose a starter preset, add style tags and lyrics, and choose 15 or 30 seconds. Advanced offers seed, schedule shift and guidance for SFT. Save your settings as a named preset. SFT uses 60 steps and the GPU-preferred denoiser by default.
+4. **Work from audio.** Choose **Reimagine a clip**, **Change part of a clip**, or **Match a clip’s sound**. Select a recording from Files. The source starts at its beginning and is cropped or silence-padded to the selected preset. Matching uses a bounded reference excerpt. Repaint requires a valid range within the recording. **Reimagine in Compose** starts with the trimmed audio from a Mix lane.
+5. **Review and share.** Keep the app foregrounded during generation. Compose shows the current stage and a percentage during measured stages. Tap the activity above the tabs to return to the render, or open **Library** to listen to a finished take or recover an interrupted brief. Search, favorite, play, scrub, share WAV, AAC or Apple Lossless, reuse the brief, or add the audio to a mix. **Recordings** holds personal audio for reference and editing.
+
+The mobile pack uses the 2B checkpoint and fixed-duration decoder programs. The app checks its process footprint against a 2.5 GB limit and requests cancellation if the limit is reached. Each take’s folder in Files retains its timing and memory measurements in `metrics.json`. Physical peak can change between checks. Personal adapter training, learned instrument separation and Base-only generation are available on the Mac. [Mobile product requirements](MOBILE_PRD.md)
+
 ## First launch
 
 Use an Apple Silicon Mac with macOS 26 or later for playback and editing. Music generation requires macOS 27 or later with Core AI. Get [Cantis on the Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) or follow the [source-build instructions](DEVELOPMENT.md).

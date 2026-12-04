@@ -9,6 +9,10 @@ struct StudioPressing: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var presented = false
+    #if os(iOS)
+    @Environment(MobileSleeveSession.self) private var session: MobileSleeveSession?
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
 
     var body: some View {
         GeometryReader { proxy in
@@ -39,13 +43,29 @@ struct StudioPressing: View {
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+        #if os(iOS)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            guard !reduceMotion, session?.hasPresented != true else {
+                presented = true
+                session?.hasPresented = true
+                return
+            }
+            // Commit the tucked pose before animating the next frame.
+            try? await Task.sleep(for: .milliseconds(24))
+            guard !Task.isCancelled else { return }
+            session?.hasPresented = true
+            withAnimation(.spring(duration: 0.8, bounce: 0.08)) { presented = true }
+        }
+        #else
         .onAppear {
             withAnimation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.08)) { presented = true }
         }
+        #endif
     }
 }
 
-private struct PressedVinyl: View {
+struct PressedVinyl: View {
     var body: some View {
         Canvas { context, size in
             let side = min(size.width, size.height)

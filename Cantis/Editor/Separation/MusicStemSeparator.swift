@@ -23,12 +23,18 @@ enum StemSeparationError: LocalizedError {
 
 enum MusicStemSeparator {
     static var supportsInstruments: Bool {
-        #if canImport(CoreAI) && arch(arm64)
+        #if os(macOS) && canImport(CoreAI) && arch(arm64)
         if #available(macOS 27.0, *) { return true }
         #endif
         return false
     }
-    static var canExtractInstruments: Bool { supportsInstruments && StemModelStore.installed != nil }
+    static var canExtractInstruments: Bool {
+        #if os(macOS)
+        supportsInstruments && StemModelStore.installed != nil
+        #else
+        false
+        #endif
+    }
 
     /// Results live in a new subdirectory owned by the caller. An optional
     /// model URL lets integration tests exercise exactly the shipped asset.
@@ -51,7 +57,7 @@ enum MusicStemSeparator {
                 let second = try StemPCM.writer(urls[1], format: format)
                 try SpectralStemFilter.separate(source: file, first: first, remainder: second, progress: progress)
             case .instruments:
-                #if canImport(CoreAI) && arch(arm64)
+                #if os(macOS) && canImport(CoreAI) && arch(arm64)
                 guard #available(macOS 27.0, *) else { throw StemSeparationError.unsupportedSystem }
                 let asset: URL
                 let installationShare: Double

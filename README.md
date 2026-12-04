@@ -6,7 +6,7 @@
 
 **An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags, and reference audio into music using ACE-Step v1.5. Apple Core AI renders tracks on macOS 27 or later. MLX trains personal sounds locally on the built-in Turbo model.
 
-The iPhone and iPad app renders 15- and 30-second clips on iOS and iPadOS 27. SFT uses the full 60-step schedule and guidance 15. Each render shows peak memory and elapsed time. An optional Turbo checkpoint is also supported. Open the **Cantis Mobile** scheme in Xcode for device testing. [Mobile setup](tools/coreai/README.md#iphone-and-ipad)
+Cantis for iPhone and iPad brings Compose, Library and the multitrack Mix editor to iOS and iPadOS 27. The mobile SFT pack renders 15- and 30-second takes with all 60 steps, mapped GPU weights and a timing and memory report saved with each take in Files. Open the **Cantis Mobile** scheme in Xcode. [Mobile guide](docs/USER_GUIDE.md#iphone-and-ipad) · [Model setup](tools/coreai/README.md#iphone-and-ipad) · [Product requirements](docs/MOBILE_PRD.md) · [Storyboard](docs/MOBILE_STORYBOARD.md)
 
 [Product overview](https://aer.app/cantis/) · [Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) · [User guide](docs/USER_GUIDE.md) · [Development](docs/DEVELOPMENT.md) · [Issues](https://github.com/Team-AER/Cantis/issues)
 

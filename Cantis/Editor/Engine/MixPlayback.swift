@@ -65,7 +65,15 @@ final class MixPlayback {
             let graph = AVAudioEngine()
             let node = AVAudioPlayerNode()
             graph.attach(node)
+            #if os(iOS)
+            if #available(iOS 27.0, *) {
+                try graph.connectNode(node, to: graph.mainMixerNode, format: first.buffer.format)
+            } else {
+                graph.connect(node, to: graph.mainMixerNode, format: first.buffer.format)
+            }
+            #else
             graph.connect(node, to: graph.mainMixerNode, format: first.buffer.format)
+            #endif
             self.graph = graph
             self.node = node
             graph.prepare()
@@ -83,8 +91,8 @@ final class MixPlayback {
             }
             guard ticket == run else { return }
             try Task.checkCancellation()
-            #if canImport(CoreAI)
-            if #available(macOS 27.0, *) { try node.playAudio() } else { node.play() }
+            #if os(iOS) || canImport(CoreAI)
+            if #available(macOS 27.0, iOS 27.0, *) { try node.playAudio() } else { node.play() }
             #else
             node.play()
             #endif

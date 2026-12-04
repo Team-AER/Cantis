@@ -103,6 +103,7 @@ struct StudioTurntable: View, Animatable {
     }
 }
 
+#if os(macOS)
 /// The artwork follows the draft, so loading a new preset changes its sleeve.
 struct StudioIntroduction: View {
     @Environment(SettingsViewModel.self) private var settings
@@ -155,6 +156,8 @@ extension View {
             .frame(maxWidth: .infinity)
     }
 }
+
+#endif
 
 struct StudioTitle: View {
     let lead: String
