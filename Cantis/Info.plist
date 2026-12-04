@@ -37,6 +37,19 @@
         </dict>
     </array>
 
+    <!-- Marks a recording dragged out of Library, so its own list does not offer to import it again -->
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>app.aer.cantis.library-recording</string>
+            <key>UTTypeDescription</key>
+            <string>Cantis library recording</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.data</string></array>
+        </dict>
+    </array>
+
     <!-- Versioning -->
     <key>CFBundleShortVersionString</key>
     <string>$(MARKETING_VERSION)</string>

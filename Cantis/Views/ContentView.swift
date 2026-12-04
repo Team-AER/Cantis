@@ -239,7 +239,7 @@ struct ContentView: View {
                     case .generate, .audioToAudio:
                         GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
                     case .history:
-                        HistoryBrowserView { addToMix($0) }
+                        HistoryBrowserView()
                     case .musicEditor:
                         MusicEditorView(model: editor) { source, redraw in
                             mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,

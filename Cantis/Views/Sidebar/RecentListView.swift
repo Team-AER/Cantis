@@ -18,6 +18,7 @@ struct RecentListView: View {
                     Button {
                         if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
                         didChoose()
+                        history.collection = .takes
                         history.selectedTrack = track
                         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = true }
                     } label: {

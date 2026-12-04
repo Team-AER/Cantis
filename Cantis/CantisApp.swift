@@ -53,6 +53,7 @@ struct CantisApp: App {
     @State private var settingsViewModel: SettingsViewModel
     @State private var soundTraining: SoundTrainingService
     private let soundLibrary: SoundLibraryStore
+    @State private var recordings: RecordingLibraryViewModel
     @State private var engine: NativeInferenceEngine
 
     private let modelContainer: ModelContainer?
@@ -80,18 +81,23 @@ struct CantisApp: App {
         soundLibrary = Self.isLayoutAudit
             ? SoundLibraryStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Audit-\(UUID())"))
             : SoundLibraryStore()
+        _recordings = State(initialValue: RecordingLibraryViewModel(store: Self.isLayoutAudit
+            ? RecordingLibraryStore(root: FileManager.default.temporaryDirectory.appending(path: "Cantis-Recordings-Audit-\(UUID())"))
+            : RecordingLibraryStore()))
         _engine = State(initialValue: engine)
         let draft = GenerationViewModel(engine: engine)
         _settingsViewModel = State(initialValue: settings)
         _generationViewModel = State(initialValue: draft)
 
         do {
-            modelContainer = try ModelContainer(
+            let container = try ModelContainer(
                 for: GeneratedTrack.self,
                 Preset.self,
                 Tag.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: Self.isLayoutAudit)
             )
+            editor.trackTitle = { HistoryService(context: container.mainContext).track(forAudioAt: $0)?.title }
+            modelContainer = container
             modelContainerError = nil
         } catch {
             modelContainer = nil
@@ -105,7 +111,7 @@ struct CantisApp: App {
     /// The studio window's scene ID. AppKit names its windows with this prefix.
     static let studioWindowID = "studio"
 
-    static var isLayoutAudit: Bool {
+    nonisolated static var isLayoutAudit: Bool {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("--ui-layout-audit")
         #else
@@ -121,6 +127,7 @@ struct CantisApp: App {
                     .environment(sidebarViewModel)
                     .environment(generationViewModel)
                     .environment(historyViewModel)
+                    .environment(recordings)
                     .environment(playerViewModel)
                     .environment(editor)
                     .environment(settingsViewModel)

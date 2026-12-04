@@ -77,11 +77,9 @@ struct MusicEditorView: View {
                     .padding(8).allowsHitTesting(false)
             }
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard !model.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-            model.importFiles(urls)
-            return true
-        } isTargeted: { isTargeted = $0 }
+        .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: !model.busy, targeted: { isTargeted = $0 }) { audio, _ in
+            model.importFiles(audio)
+        })
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): model.importFiles(urls)
@@ -350,6 +348,18 @@ struct MusicEditorView: View {
             }
             .coordinateSpace(.named(trackReorderSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
+            // Audio dropped on the lanes lands between them: the hovered half of a lane shows the
+            // insertion line, and a drop below the last lane adds to the end.
+            .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: !model.busy, hover: { location in
+                let target = location.flatMap { insertion(at: $0, moving: []) }
+                if target != trackInsertion { trackInsertion = target }
+            }) { audio, location in
+                let target = insertion(at: location, moving: [])
+                let index = target.flatMap { target in
+                    trackIDs.firstIndex(of: target.trackID).map { $0 + (target.edge == .bottom ? 1 : 0) }
+                }
+                model.importFiles(audio, at: index)
+            })
         }.disabled(model.busy)
     }
 

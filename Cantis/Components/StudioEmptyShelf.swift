@@ -4,10 +4,12 @@ import SwiftUI
 /// An empty library laid out as the shelf it will become. The starter jackets
 /// sit at low ink in the first slots and write their brief into Compose, the
 /// remaining slots wait for the first result, and the page's one primary
-/// action sits beside the heading.
+/// action sits beside the heading. A shelf for audio the musician brings in
+/// leaves the jackets out and shows only the waiting slots.
 struct StudioEmptyShelf<Action: View>: View {
     let title: String
     let message: String
+    var showsStarters = true
     @ViewBuilder let action: Action
 
     @Environment(GenerationViewModel.self) private var draft
@@ -17,7 +19,7 @@ struct StudioEmptyShelf<Action: View>: View {
     private let slots = 6
 
     var body: some View {
-        let starters = StudioStarterPreset.shelf(from: presets, limit: 3)
+        let starters = showsStarters ? StudioStarterPreset.shelf(from: presets, limit: 3) : []
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 16) {

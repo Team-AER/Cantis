@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct WorkspaceToolbar: ToolbarContent {
     let tasks: [WorkspaceTaskActivity]
@@ -85,8 +86,11 @@ private struct WorkspaceHeader: View {
     let density: WorkspaceTabDensity
     @Environment(SidebarViewModel.self) private var sidebar
     @Environment(GenerationViewModel.self) private var draft
+    @Environment(MusicEditorViewModel.self) private var editor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selection
+    /// True while a drag hovers over the Mix tab.
+    @State private var mixTargeted = false
 
     var body: some View {
         HStack(spacing: 2) {
@@ -103,6 +107,12 @@ private struct WorkspaceHeader: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspace navigation")
         .accessibilityIdentifier("workspace-navigation")
+        // Spring-loaded: a drag that rests on the Mix tab opens Mix, where it can land on a lane.
+        .task(id: mixTargeted) {
+            guard mixTargeted, sidebar.selectedSection != .musicEditor else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { sidebar.selectedSection = .musicEditor }
+        }
     }
 
     private func symbol(for section: SidebarSection) -> String {
@@ -114,14 +124,29 @@ private struct WorkspaceHeader: View {
         }
     }
 
+    @ViewBuilder
     private func destination(_ section: SidebarSection, symbol: String, shortcut: KeyEquivalent) -> some View {
-        WorkspaceHeaderButton(title: section.title, symbol: symbol, selected: sidebar.selectedSection?.destination == section,
-                              density: density, selection: selection) {
+        let tab = WorkspaceHeaderButton(title: section.title, symbol: symbol, selected: sidebar.selectedSection?.destination == section,
+                                        dropTargeted: section == .musicEditor && mixTargeted,
+                                        density: density, selection: selection) {
             sidebar.open(section, in: draft)
         }
         .keyboardShortcut(shortcut, modifiers: .command)
         .accessibilityIdentifier("rail-" + section.rawValue)
-        .help(section.title + " (⌘" + String(shortcut.character) + ")")
+        if section == .musicEditor {
+            tab
+                .help(section.title + " (⌘" + String(shortcut.character) + ") · Drop audio here to add it to the mix")
+                .onDrop(of: [.url], delegate: AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) })
+        } else {
+            tab.help(section.title + " (⌘" + String(shortcut.character) + ")")
+        }
+    }
+
+    /// A drop on the tab itself adds the audio after the last track and opens Mix. If the editor
+    /// can't take it, Mix opens on the reason.
+    private func addToMix(_ audio: [URL]) {
+        editor.importFiles(audio)
+        sidebar.selectedSection = .musicEditor
     }
 }
 
@@ -135,13 +160,18 @@ private func workspaceToolbarIcon(_ symbol: String, width: CGFloat) -> some View
 private struct WorkspacePlayerButton: View {
     let width: CGFloat
     @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(HistoryViewModel.self) private var history
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let open = sidebar.showPlayer && (sidebar.selectedSection?.offersPlayer ?? true)
         let title = open ? "Hide player" : "Show player"
         Button {
-            if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
+            if sidebar.selectedSection?.offersPlayer == false {
+                // The take player sits beside the takes.
+                history.collection = .takes
+                sidebar.selectedSection = .history
+            }
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) { sidebar.showPlayer = !open }
         } label: {
             workspaceToolbarIcon("sidebar.right", width: width)
@@ -176,6 +206,7 @@ private struct WorkspaceHeaderButton: View {
     let title: String
     let symbol: String
     let selected: Bool
+    let dropTargeted: Bool
     let density: WorkspaceTabDensity
     let selection: Namespace.ID
     let action: () -> Void
@@ -207,11 +238,19 @@ private struct WorkspaceHeaderButton: View {
                         Capsule().fill(.primary.opacity(0.075))
                     }
                 }
+                .overlay {
+                    if dropTargeted {
+                        Capsule().fill(StudioPalette.cobalt.opacity(0.24))
+                            .overlay { Capsule().strokeBorder(StudioPalette.ink, lineWidth: 1.5) }
+                            .allowsHitTesting(false)
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: dropTargeted)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

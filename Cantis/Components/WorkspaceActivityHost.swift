@@ -55,6 +55,21 @@ struct WorkspaceActivityHost<Content: View>: View {
                 }, open: { openPlayer(for: track) }
             )
         }
+        // A recording has no take panel. Its row shows progress while its list is on screen.
+        let recordingsVisible = sidebar.selectedSection == .history && history.collection == .recordings
+        if !recordingsVisible, player.hasActivePlayback, player.loadedTrack == nil, let path = player.loadedPath {
+            return WorkspacePlaybackActivity(
+                source: .library, title: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent,
+                isPlaying: player.isPlaying, elapsed: player.currentTime, duration: player.duration,
+                returnLabel: "Open recordings", toggle: player.playPause, seek: { seconds in
+                    guard player.duration > 0 else { return }
+                    player.seek(to: seconds / player.duration)
+                }, open: {
+                    history.collection = .recordings
+                    sidebar.selectedSection = .history
+                }
+            )
+        }
         return nil
     }
 
@@ -99,6 +114,8 @@ struct WorkspaceActivityHost<Content: View>: View {
     private func openPlayer(for track: GeneratedTrack?) {
         guard let track, !track.isDeleted, track.modelContext != nil else { return }
         if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
+        // The player shows a take, so Library shows takes beside it.
+        history.collection = .takes
         history.selectedTrack = track
         sidebar.showPlayer = true
     }

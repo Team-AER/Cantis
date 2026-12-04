@@ -96,8 +96,7 @@ struct RecordSleeve: View {
     }
 
     private func drawFolds(in context: GraphicsContext) {
-        let paper = Color(white: 0.91)
-        context.fill(square, with: .color(paper))
+        context.fill(square, with: .color(StudioPalette.paper))
         let vanishingPoint = CGPoint(x: 20 + offset, y: 94)
         for index in 0..<7 {
             let x = CGFloat(index) * 29 - 27

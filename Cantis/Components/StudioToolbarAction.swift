@@ -8,6 +8,9 @@ enum StudioAction: Equatable {
 
     @MainActor
     init(draft: GenerationViewModel, engine: NativeInferenceEngine, settings: SettingsViewModel) {
+        #if DEBUG
+        if DemoRender.isEnabled { self = draft.state.isBusy ? .cancel : .generate; return }
+        #endif
         if !MusicRenderer.isAvailable { self = .requiresCoreAI; return }
         if draft.mode == .instrumentLayer {
             if draft.state.isBusy { self = .cancel }

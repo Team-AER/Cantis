@@ -2,13 +2,28 @@ import Foundation
 import Observation
 import SwiftData
 
+/// Library's two collections: generated takes and recordings the musician brought in.
+enum LibraryCollection: String, CaseIterable, Identifiable {
+    case takes = "Takes"
+    case recordings = "Recordings"
+    var id: Self { self }
+}
+
 @MainActor
 @Observable
 final class HistoryViewModel {
+    var collection: LibraryCollection = .takes
     var query = ""
     var tracks: [GeneratedTrack] = []
+    @ObservationIgnored private let generatedDirectory = FileUtilities.generatedAudioDirectory
     var selectedTrack: GeneratedTrack?
     var errorMessage: String?
+
+    /// Where a take's audio lives, worked out from its stored path without touching the disk, so
+    /// rows can offer it on every redraw. Whoever opens the file finds out whether it is there.
+    func audioURL(stored path: String) -> URL {
+        path.hasPrefix("/") ? URL(fileURLWithPath: path) : generatedDirectory.appending(path: path)
+    }
 
     func refresh(context: ModelContext) {
         let service = HistoryService(context: context)
