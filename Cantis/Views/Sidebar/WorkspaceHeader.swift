@@ -143,10 +143,15 @@ private struct WorkspaceHeader: View {
         if section == .musicEditor {
             tab
                 .help(section.title + " (⌘" + String(shortcut.character) + ") · Drop audio here to add it to the mix")
-                .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) })
+                .onDrop(of: AudioDropDelegate.types, delegate: mixTabDrop)
+                .studioDemoDropTarget("mix-tab", mixTabDrop)
         } else {
             tab.help(section.title + " (⌘" + String(shortcut.character) + ")")
         }
+    }
+
+    private var mixTabDrop: AudioDropDelegate {
+        AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) }
     }
 
     /// A drop on the tab itself adds the audio after the last track and opens Mix. If the editor

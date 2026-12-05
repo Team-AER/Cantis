@@ -7,6 +7,7 @@ struct HistoryItemView: View {
     let selected: Bool
     let playing: Bool
     @State private var hovered = false
+    @Environment(\.studioDemoHovered) private var demoHovered
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -33,6 +34,7 @@ struct HistoryItemView: View {
         .background { LibraryShelfSelection(selected: selected) }
         .contentShape(.rect)
         .onHover { hovered = $0 }
+        .onAppear { if demoHovered { hovered = true } }
         .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.select, value: selected)
         .accessibilityElement(children: .ignore)

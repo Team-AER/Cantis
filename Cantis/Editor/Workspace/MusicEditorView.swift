@@ -350,17 +350,22 @@ struct MusicEditorView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
             // Audio dropped on the lanes lands between them: the hovered half of a lane shows the
             // insertion line, and a drop below the last lane adds to the end.
-            .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(enabled: !model.busy, hover: { location in
-                let target = location.flatMap { insertion(at: $0, moving: []) }
-                if target != trackInsertion { trackInsertion = target }
-            }) { audio, location in
-                let target = insertion(at: location, moving: [])
-                let index = target.flatMap { target in
-                    trackIDs.firstIndex(of: target.trackID).map { $0 + (target.edge == .bottom ? 1 : 0) }
-                }
-                model.importFiles(audio, at: index)
-            })
+            .onDrop(of: AudioDropDelegate.types, delegate: laneDrop)
+            .studioDemoDropTarget("mix-lanes", laneDrop)
         }.disabled(model.busy)
+    }
+
+    private var laneDrop: AudioDropDelegate {
+        AudioDropDelegate(enabled: !model.busy, hover: { location in
+            let target = location.flatMap { insertion(at: $0, moving: []) }
+            if target != trackInsertion { trackInsertion = target }
+        }) { audio, location in
+            let target = insertion(at: location, moving: [])
+            let index = target.flatMap { target in
+                trackIDs.firstIndex(of: target.trackID).map { $0 + (target.edge == .bottom ? 1 : 0) }
+            }
+            model.importFiles(audio, at: index)
+        }
     }
 
     private func updateTrackDrag(_ drag: EditorTrackDrag, moving ids: Set<UUID>) {

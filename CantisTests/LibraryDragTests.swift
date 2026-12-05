@@ -120,6 +120,21 @@ final class LibraryDropTests: XCTestCase {
         XCTAssertEqual(resolved, url)
     }
 
+    func testDeliveringALibraryItemHandsTheLibraryFileToTheDropTarget() async {
+        let url = URL(fileURLWithPath: "/tmp/Generated/generated-2.wav")
+        let delivered = expectation(description: "delivered")
+        var received: [URL] = []
+        let delegate = AudioDropDelegate { urls, _ in
+            received = urls
+            delivered.fulfill()
+        }
+        XCTAssertTrue(delegate.deliver([provider(for: url, recording: false)], at: .zero))
+        await fulfillment(of: [delivered], timeout: 5)
+        XCTAssertEqual(received, [url])
+        XCTAssertFalse(AudioDropDelegate(refusesLibraryRecordings: true) { _, _ in }
+            .deliver([provider(for: url, recording: true)], at: .zero))
+    }
+
     func testTheRecordingsListRefusesItsOwnRecordings() {
         let url = URL(fileURLWithPath: "/tmp/Recordings/a/take.wav")
         let list = AudioDropDelegate(refusesLibraryRecordings: true) { _, _ in }

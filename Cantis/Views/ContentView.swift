@@ -107,7 +107,8 @@ struct ContentView: View {
         #if DEBUG
         .task {
             await DemoDriver.drive(draft: generationViewModel, sidebar: sidebarViewModel, history: historyViewModel,
-                                   recordings: recordings, context: modelContext, openSettings: openSettings)
+                                   recordings: recordings, editor: editor, settings: settings, context: modelContext,
+                                   openSettings: openSettings)
         }
         #endif
         .task {

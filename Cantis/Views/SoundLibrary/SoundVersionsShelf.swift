@@ -65,6 +65,7 @@ struct SoundVersionsShelf: View {
                                 arrival: arrival, marks: marks, actions: actions,
                                 requestDelete: { deletion = version }
                             )
+                            .studioDemoHover("version", versions.firstIndex { $0.id == version.id })
                             Divider().padding(.leading, 10)
                         }
                         .transition(rowTransition)
