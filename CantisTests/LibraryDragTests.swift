@@ -135,6 +135,32 @@ final class LibraryDropTests: XCTestCase {
             .deliver([provider(for: url, recording: true)], at: .zero))
     }
 
+    /// SwiftUI hands a drop target the Library item, which also carries a file promise, as a provider it cannot read,
+    /// so drop targets read a Library drag from the pasteboard the drag wrote.
+    func testALibraryDragIsReadFromItsPasteboard() async throws {
+        let url = URL(fileURLWithPath: "/tmp/Generated/generated-3.wav")
+        let pasteboard = NSPasteboard(name: .init("LibraryDropTests-\(UUID())"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.writeObjects([LibraryDragItem(source: url, title: "Warm piano", isRecording: true)]))
+        let items = LibraryDrag.items(on: pasteboard)
+        XCTAssertEqual(items.map(\.url), [url])
+        XCTAssertEqual(items.map(\.isRecording), [true])
+
+        XCTAssertEqual(AudioDropDelegate { _, _ in }.libraryFiles(on: pasteboard), [url])
+        XCTAssertEqual(AudioDropDelegate(refusesLibraryRecordings: true) { _, _ in }.libraryFiles(on: pasteboard), [])
+
+        let delivered = expectation(description: "delivered")
+        var received: [URL] = []
+        let delegate = AudioDropDelegate { urls, _ in
+            received = urls
+            delivered.fulfill()
+        }
+        XCTAssertTrue(delegate.deliverLibraryDrag(on: pasteboard, at: .zero))
+        await fulfillment(of: [delivered], timeout: 5)
+        XCTAssertEqual(received, [url])
+    }
+
     func testTheRecordingsListRefusesItsOwnRecordings() {
         let url = URL(fileURLWithPath: "/tmp/Recordings/a/take.wav")
         let list = AudioDropDelegate(refusesLibraryRecordings: true) { _, _ in }

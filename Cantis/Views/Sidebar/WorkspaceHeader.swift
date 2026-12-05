@@ -89,8 +89,8 @@ private struct WorkspaceHeader: View {
     @Environment(MusicEditorViewModel.self) private var editor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selection
-    /// True while a drag hovers over the Mix tab.
-    @State private var mixTargeted = false
+    /// The spring-loaded tab, Mix or Compose, that a drag of audio is resting on.
+    @State private var springTarget: SidebarSection?
     /// The destination the capsule sits on. It follows the sidebar's selection inside an explicit animation:
     /// a toolbar item does not animate a model change through `.animation(_:value:)`, so the capsule would jump.
     @State private var shownSection: SidebarSection?
@@ -114,11 +114,12 @@ private struct WorkspaceHeader: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspace navigation")
         .accessibilityIdentifier("workspace-navigation")
-        // Spring-loaded: a drag that rests on the Mix tab opens Mix, where it can land on a lane.
-        .task(id: mixTargeted) {
-            guard mixTargeted, sidebar.selectedSection != .musicEditor else { return }
+        // Spring-loaded: a drag that rests on Mix opens Mix, where it can land on a lane, and one that rests on
+        // Compose opens Compose, where it can land on a clip slot. The same dwell as the iPhone and iPad.
+        .task(id: springTarget) {
+            guard let target = springTarget, sidebar.selectedSection?.destination != target else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            if !Task.isCancelled { sidebar.selectedSection = .musicEditor }
+            if !Task.isCancelled { sidebar.open(target, in: draft) }
         }
     }
 
@@ -134,25 +135,47 @@ private struct WorkspaceHeader: View {
     @ViewBuilder
     private func destination(_ section: SidebarSection, symbol: String, shortcut: KeyEquivalent) -> some View {
         let tab = WorkspaceHeaderButton(title: section.title, symbol: symbol, selected: shownDestination == section,
-                                        dropTargeted: section == .musicEditor && mixTargeted,
+                                        dropTargeted: springTarget == section,
                                         density: density, selection: selection) {
             sidebar.open(section, in: draft)
         }
         .keyboardShortcut(shortcut, modifiers: .command)
         .accessibilityIdentifier("rail-" + section.rawValue)
         .studioDemoCell("tab", SidebarSection.destinations.firstIndex(of: section))
-        if section == .musicEditor {
+        switch section {
+        case .musicEditor:
             tab
                 .help(section.title + " (⌘" + String(shortcut.character) + ") · Drop audio here to add it to the mix")
                 .onDrop(of: AudioDropDelegate.types, delegate: mixTabDrop)
                 .studioDemoDropTarget("mix-tab", mixTabDrop)
-        } else {
+        case .generate:
+            tab
+                .help(section.title + " (⌘" + String(shortcut.character) + ")")
+                .onDrop(of: AudioDropDelegate.types, delegate: composeTabDrop)
+                .studioDemoDropTarget("compose-tab", composeTabDrop)
+        default:
             tab.help(section.title + " (⌘" + String(shortcut.character) + ")")
         }
     }
 
     private var mixTabDrop: AudioDropDelegate {
-        AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) }
+        AudioDropDelegate(targeted: { spring(.musicEditor, $0) }) { audio, _ in addToMix(audio) }
+    }
+
+    /// Compose only opens: its clip slots are on the page, so the tab takes no drop of its own.
+    private var composeTabDrop: AudioDropDelegate {
+        AudioDropDelegate(takesDrops: false, targeted: { spring(.generate, $0) }) { _, _ in }
+    }
+
+    private func spring(_ section: SidebarSection, _ resting: Bool) {
+        #if DEBUG
+        DemoMouse.noteDrop((resting ? "marked " : "unmarked ") + section.title)
+        #endif
+        if resting {
+            springTarget = section
+        } else if springTarget == section {
+            springTarget = nil
+        }
     }
 
     /// A drop on the tab itself adds the audio after the last track and opens Mix. If the editor

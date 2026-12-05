@@ -22,8 +22,9 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-drag-check`: builds a Library drag for a demo take, checks it can only copy outside the app and never
 ///   carries the library file in a public type, fulfils its file promise and checks the library file is untouched.
 ///   Prints one `LIBRARY DRAG CHECK: PASS` or `FAIL` line to standard output.
-/// - `--ui-demo-drag-drop`: hands the pasteboard item a Library drag builds to the real drop handlers of the
+/// - `--ui-demo-drag-drop`: hands a pasteboard holding what a Library drag writes to the real drop handlers of the
 ///   Recordings list, the Mix tab, the Mix lanes and Compose's source slot, and prints a `DROP CHECK` line for each.
+///   It calls the handlers directly, so it does not show that a drag reaches them: `--ui-demo-mouse dragover:` does.
 ///   Needs a take and recordings: pair it with `--ui-demo-autorender` and `--ui-demo-recordings`.
 /// - `--ui-demo-reduce-motion`: the whole app behaves as if the system's Reduce Motion setting were on.
 /// - `--ui-demo-hover <take|version|preset>:<n>`: the nth cell of that kind takes the hovered state its pointer
@@ -111,7 +112,7 @@ enum DemoDriver {
         }
     }
 
-    @MainActor private static func open(_ page: String?, sidebar: SidebarViewModel, history: HistoryViewModel) {
+    @MainActor static func open(_ page: String?, sidebar: SidebarViewModel, history: HistoryViewModel) {
         switch page {
         case "compose": sidebar.selectedSection = .generate
         case "sounds": sidebar.selectedSection = .soundLibrary
@@ -159,22 +160,15 @@ enum DemoDriver {
     /// The drop handlers views register, keyed by name, as they build them for `onDrop`.
     @MainActor static var dropTargets: [String: AudioDropDelegate] = [:]
 
-    /// The items SwiftUI hands a drop target for a Library drag: one provider carrying every type the drag's
-    /// pasteboard item writes.
-    @MainActor private static func droppedItems(_ item: LibraryDragItem) -> [NSItemProvider] {
+    /// Lets go of a Library drag on `target`: the item goes on a pasteboard as the drag writes it, and the target reads
+    /// it from there. Drop targets read a Library drag from the pasteboard itself, because SwiftUI hands them the
+    /// item, which also carries a file promise, as a provider they cannot read.
+    @MainActor private static func drop(_ item: LibraryDragItem, on target: AudioDropDelegate, at location: CGPoint = .zero) -> Bool {
         let pasteboard = NSPasteboard(name: .init("Cantis-Drop-Check-\(UUID())"))
         defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
-        let provider = NSItemProvider()
-        for type in pasteboard.types ?? [] {
-            guard let data = pasteboard.data(forType: type) else { continue }
-            provider.registerDataRepresentation(forTypeIdentifier: type.rawValue, visibility: .all) { completion in
-                completion(data, nil)
-                return nil
-            }
-        }
-        return [provider]
+        return target.deliverLibraryDrag(on: pasteboard, at: location)
     }
 
     private static func report(_ name: String, _ passed: Bool, _ detail: String) {
@@ -195,15 +189,15 @@ enum DemoDriver {
             return report("setup", false, "no take to drag; add --ui-demo-autorender")
         }
         let takeURL = history.audioURL(stored: path)
-        let takeItem = { droppedItems(LibraryDragItem(source: takeURL, title: take.title, isRecording: false)) }
+        let takeItem = { LibraryDragItem(source: takeURL, title: take.title, isRecording: false) }
 
         // The Recordings list refuses its own recordings.
         open("recordings", sidebar: sidebar, history: history)
         try? await Task.sleep(for: .seconds(1.5))
         if let recording = recordings.recordings.first, let list = dropTargets["recordings-list"] {
             let before = recordings.recordings.count
-            let item = droppedItems(LibraryDragItem(source: recordings.url(for: recording), title: recording.title, isRecording: true))
-            let accepted = list.deliver(item, at: .zero)
+            let item = LibraryDragItem(source: recordings.url(for: recording), title: recording.title, isRecording: true)
+            let accepted = drop(item, on: list)
             try? await Task.sleep(for: .seconds(1))
             report("recordings-list", !accepted && recordings.recordings.count == before,
                    "own recording \"\(recording.title)\" \(accepted ? "accepted" : "refused"), recordings \(before) → \(recordings.recordings.count)")
@@ -215,7 +209,7 @@ enum DemoDriver {
         // The Mix tab opens Mix and adds the take as a lane named after it.
         if let tab = dropTargets["mix-tab"] {
             let before = editor.session.tracks.count
-            let accepted = tab.deliver(takeItem(), at: .zero)
+            let accepted = drop(takeItem(), on: tab)
             let added = await waitFor { editor.session.tracks.count == before + 1 }
             let name = editor.session.tracks.last?.name ?? "none"
             report("mix-tab", accepted && added && sidebar.selectedSection == .musicEditor && name == take.title,
@@ -228,7 +222,7 @@ enum DemoDriver {
         // A drop on the lanes adds another.
         if let lanes = dropTargets["mix-lanes"] {
             let before = editor.session.tracks.count
-            let accepted = lanes.deliver(takeItem(), at: CGPoint(x: 40, y: 10_000))
+            let accepted = drop(takeItem(), on: lanes, at: CGPoint(x: 40, y: 10_000))
             let added = await waitFor { editor.session.tracks.count == before + 1 }
             report("mix-lane", accepted && added && editor.session.tracks.last?.name == take.title,
                    "lanes \(before) → \(editor.session.tracks.count), last lane \"\(editor.session.tracks.last?.name ?? "none")\"")
@@ -241,10 +235,12 @@ enum DemoDriver {
         draft.mode = .cover
         draft.sourceAudioURL = nil
         sidebar.open(.audioToAudio, in: draft)
-        let slotReady = await waitFor { dropTargets.keys.contains { $0.hasPrefix("compose-") } }
-        if slotReady, let slot = dropTargets.first(where: { $0.key.hasPrefix("compose-") }) {
+        // A clip slot, not the Compose tab.
+        let isSlot = { (name: String) in name.hasPrefix("compose-") && name != "compose-tab" }
+        let slotReady = await waitFor { dropTargets.keys.contains(where: isSlot) }
+        if slotReady, let slot = dropTargets.first(where: { isSlot($0.key) }) {
             let size = (try? FileManager.default.attributesOfItem(atPath: takeURL.path))?[.size] as? Int
-            let accepted = slot.value.deliver(takeItem(), at: .zero)
+            let accepted = drop(takeItem(), on: slot.value)
             let filled = await waitFor { draft.sourceAudioURL != nil }
             // The slot keeps chosen clips in Library's recordings and points the draft at that copy.
             _ = await waitFor(2) { draft.sourceAudioURL.map(recordings.store.holds) ?? false }
@@ -352,6 +348,7 @@ extension View {
     @ViewBuilder func studioDemoDropTarget(_ name: String, _ delegate: AudioDropDelegate) -> some View {
         #if DEBUG
         onAppear { DemoDriver.dropTargets[name] = delegate }
+            .studioDemoCell("drop", name: name)
         #else
         self
         #endif

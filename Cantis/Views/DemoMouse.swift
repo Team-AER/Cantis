@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 #if DEBUG
 
@@ -18,6 +19,12 @@ import SwiftUI
 ///   small steps 16 ms apart, then releases. The drag must open an AppKit dragging session.
 /// - `drag:<take|recording>:<n>:<kind>:<m>`: drags the cell onto another named cell, such as `tab:mix` or
 ///   `recording:2`, and releases there. The check lists what the drop targets under the drag were asked.
+/// - `dragover:<kind>:<name>` and `dropon:<kind>:<name>`: a Library drag (the first take, else the first recording)
+///   arrives on a cell the way a drag session delivers it, rests past the spring-load dwell, then leaves or is let
+///   go. The cell is a tab or a drop target: `drop:mix-page`, `drop:mix-lanes`, `drop:compose-source audio` or
+///   `drop:compose-reference clip`. The check names the view AppKit picks as the destination and what the drop did.
+///   See `dragOnto`.
+/// - `page:<compose|sounds|library|recordings|mix|cover>`: opens a page between steps.
 ///
 /// Tabs are named `compose`, `sounds`, `library` and `mix`, or numbered from 0 in toolbar order. A `click` or
 /// `doubleclick` step ending in `:caption` aims at the cell's title instead of its centre: a recording's whole
@@ -198,6 +205,7 @@ import SwiftUI
         let recordings: RecordingLibraryViewModel
         let editor: MusicEditorViewModel
         let player: PlayerViewModel
+        let draft: GenerationViewModel
     }
 
     static func run(_ models: Models) async {
@@ -214,6 +222,7 @@ import SwiftUI
     private static func run(_ step: String, _ models: Models) async {
         let parts = step.split(separator: ":")
         if parts.first == "dragwindow", parts.count == 2 { return await dragWindow(step, offset: parts[1]) }
+        if parts.first == "page", parts.count == 2 { return open(String(parts[1]), models) }
         guard parts.count >= 3 else { return report(step, false, "unreadable step") }
         let action = parts[0], kind = parts[1], cellKey = key(kind, parts[2])
         guard let cell = locate(cellKey, caption: parts.last == "caption") else {
@@ -260,9 +269,25 @@ import SwiftUI
             report(step, result.0 && !interrupted, result.1 + "; " + changes + "; " + route)
         case "drag":
             await drag(step, cell: cell, rest: parts.dropFirst(3), models)
+        case "dragover", "dropon":
+            await dragOnto(step, cell: cell, drop: action == "dropon", models)
         default:
             report(step, false, "unknown action")
         }
+    }
+
+    /// `page:<name>`: opens a page between steps, as its tab does. `cover` opens Compose on a cover, whose source slot
+    /// takes a dropped clip.
+    private static func open(_ page: String, _ models: Models) {
+        switch page {
+        case "cover":
+            models.draft.mode = .cover
+            models.draft.sourceAudioURL = nil
+            models.sidebar.open(.audioToAudio, in: models.draft)
+        default:
+            DemoDriver.open(page, sidebar: models.sidebar, history: models.history)
+        }
+        say("opened \(page)")
     }
 
     private static func clickResult(kind: Substring, index: Int?, count: Int, wasPlaying: Bool,
@@ -433,6 +458,131 @@ import SwiftUI
         report(step, passed, notes.joined(separator: "; "))
     }
 
+    // MARK: Drop targets
+
+    /// `dragover:` and `dropon:` steps. A posted drag does not reach drop targets: once AppKit's drag session starts,
+    /// the window server follows the hardware pointer, not posted events. So this check takes the session's part.
+    /// It writes the item a Library drag writes to the drag pasteboard, asks the window which view AppKit's drag
+    /// tracking makes the destination at the cell's centre, using AppKit's own lookup, and sends that view the
+    /// entered, updated and (for `dropon`) perform calls a session sends, resting 0.9 s in between, longer than the
+    /// spring-load dwell. Only the dragging info is synthetic; hit testing, SwiftUI's drop handling and the delegate
+    /// are the real ones. This is the path the Mix tab failed on: SwiftUI refused the real pasteboard item.
+    private static func dragOnto(_ step: String, cell: (view: NSView, window: NSWindow, point: NSPoint),
+                                 drop: Bool, _ models: Models) async {
+        let window = cell.window
+        guard let item = libraryItem(models) else { return report(step, false, "no take or recording to drag") }
+        let pasteboard = NSPasteboard(name: .drag)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+        sequence += 1
+        let info = DemoDraggingInfo(window: window, location: cell.point, pasteboard: pasteboard, sequence: sequence)
+        guard let destination = dragDestination(in: window, for: info) else {
+            return report(step, false, "AppKit's drag tracking finds no destination at \(describe(cell.point))")
+        }
+        var notes: [String] = []
+        let frame = destination.convert(destination.bounds, to: nil)
+        let cellFrame = cell.view.convert(cell.view.bounds, to: nil)
+        // The destination must be the cell's own, not the window or a neighbour.
+        let own = cellFrame.insetBy(dx: -2, dy: -2).contains(frame)
+        let registered = destination.registeredDraggedTypes.compactMap { UTType($0.rawValue) }
+        let matching = (pasteboard.types ?? []).filter { type in
+            UTType(type.rawValue).map { pasted in registered.contains { pasted.conforms(to: $0) } } ?? false
+        }
+        notes.append("AppKit's destination is \(name(destination)) at \(describe(frame)), \(own ? "the cell's own" : "NOT the cell's")")
+        notes.append("registered for \(registered.map(\.identifier).joined(separator: ", ")), which \(item.source.lastPathComponent)'s drag matches with \(matching.contains(.init(UTType.libraryItem.identifier)) ? "the private library type" : matching.isEmpty ? "nothing" : "only \(matching.map(\.rawValue))")")
+        guard let target = destination as? NSDraggingDestination else {
+            return report(step, false, notes.joined(separator: "; ") + "; it is not a dragging destination")
+        }
+        dropCalls = []
+        let lanes = models.editor.session.tracks.count
+        let slots = (models.draft.sourceAudioURL, models.draft.referAudioURL)
+        let entered = target.draggingEntered?(info) ?? []
+        // AppKit keeps updating a destination while the pointer rests on it.
+        for _ in 0..<18 {
+            _ = target.draggingUpdated?(info)
+            await pause(50)
+        }
+        let operation = target.draggingUpdated?(info) ?? []
+        let page = models.sidebar.selectedSection
+        var performed = false
+        if drop {
+            if target.prepareForDragOperation?(info) ?? true {
+                performed = target.performDragOperation?(info) ?? false
+                target.concludeDragOperation?(info)
+            }
+        } else {
+            target.draggingExited?(info)
+        }
+        target.draggingEnded?(info)
+        pasteboard.clearContents()
+        await pause(600)
+        notes.append("entered with \(describe(entered)), resting on \(describe(operation))")
+        notes.append("delegate: " + (dropCalls.isEmpty ? "never asked" : dropCalls.joined(separator: ", ")))
+        notes.append("page after resting \(page?.rawValue ?? "none")")
+        var passed = own && !matching.isEmpty && dropCalls.contains("validated") && dropCalls.contains("entered")
+        let cellKey = anchors.first { $0.value.view === cell.view }?.key ?? ""
+        switch cellKey {
+        case "tab:3":
+            passed = passed && operation == .copy && page == .musicEditor && dropCalls.contains("marked Mix")
+        case "tab:0":
+            // Compose only opens; it offers no operation, so letting go there returns the sleeve.
+            passed = passed && operation.isEmpty && page?.destination == .generate && dropCalls.contains("marked Compose")
+        default:
+            passed = passed && operation == .copy
+        }
+        if drop {
+            notes.append("drop \(performed ? "taken" : "refused")")
+            if cellKey == "tab:3" || cellKey.hasPrefix("drop:mix-") {
+                let added = await waitFor { models.editor.session.tracks.count == lanes + 1 }
+                passed = passed && performed && added && models.sidebar.selectedSection == .musicEditor
+                notes.append("lanes \(lanes) → \(models.editor.session.tracks.count), last \"\(models.editor.session.tracks.last?.name ?? "none")\", page \(models.sidebar.selectedSection?.rawValue ?? "none")")
+            } else if cellKey.hasPrefix("drop:compose-") {
+                let filled = await waitFor { (models.draft.sourceAudioURL, models.draft.referAudioURL) != slots }
+                passed = passed && performed && filled
+                notes.append("slot holds \((cellKey.contains("source") ? models.draft.sourceAudioURL : models.draft.referAudioURL)?.lastPathComponent ?? "nothing")")
+            } else {
+                passed = passed && performed
+            }
+        }
+        report(step, passed, notes.joined(separator: "; "))
+    }
+
+    private static var sequence = 9000
+
+    /// What a Library drag carries: the first take, or with none the first recording.
+    private static func libraryItem(_ models: Models) -> LibraryDragItem? {
+        if let take = models.history.tracks.first, let path = take.audioFilePath {
+            return LibraryDragItem(source: models.history.audioURL(stored: path), title: take.title, isRecording: false)
+        }
+        if let recording = models.recordings.recordings.first {
+            return LibraryDragItem(source: models.recordings.url(for: recording), title: recording.title, isRecording: true)
+        }
+        return nil
+    }
+
+    /// The view AppKit's drag tracking makes the destination for `info`: NSWindow's own lookup, which hit-tests for
+    /// the views registered for the pasteboard's types. It is private, so a Debug build calls it only if it exists.
+    private static func dragDestination(in window: NSWindow, for info: NSDraggingInfo) -> NSView? {
+        let selector = NSSelectorFromString("_findDragTargetFrom:")
+        guard let method = class_getInstanceMethod(type(of: window), selector) else { return nil }
+        typealias Lookup = @convention(c) (AnyObject, Selector, AnyObject) -> AnyObject?
+        return unsafeBitCast(method_getImplementation(method), to: Lookup.self)(window, selector, info) as? NSView
+    }
+
+    private static func waitFor(_ seconds: Double = 3, _ condition: () -> Bool) async -> Bool {
+        let end = Date.now.addingTimeInterval(seconds)
+        while !condition(), Date.now < end { await pause(100) }
+        return condition()
+    }
+
+    private static func name(_ view: NSView) -> String {
+        String(describing: type(of: view)).components(separatedBy: "<").first ?? ""
+    }
+
+    private static func describe(_ rect: NSRect) -> String {
+        "(\(Int(rect.minX)), \(Int(rect.minY)), \(Int(rect.width))×\(Int(rect.height)))"
+    }
+
     // MARK: Output
 
     private static func describe(_ point: NSPoint) -> String { "(\(Int(point.x)), \(Int(point.y)))" }
@@ -458,6 +608,48 @@ import SwiftUI
 
     private static func report(_ step: String, _ passed: Bool, _ detail: String) {
         FileHandle.standardOutput.write(Data("MOUSE CHECK \(step): \(passed ? "PASS" : "FAIL") \(detail)\n".utf8))
+    }
+}
+
+/// The dragging info a drag session hands its destinations, for the `dragover:` and `dropon:` checks: a location in
+/// the window and the session's pasteboard. A Library drag offers copy inside the app, as `LibraryDrag` allows.
+private final class DemoDraggingInfo: NSObject, NSDraggingInfo {
+    let window: NSWindow
+    let location: NSPoint
+    let pasteboard: NSPasteboard
+    let sequence: Int
+
+    init(window: NSWindow, location: NSPoint, pasteboard: NSPasteboard, sequence: Int) {
+        self.window = window
+        self.location = location
+        self.pasteboard = pasteboard
+        self.sequence = sequence
+    }
+
+    var draggingDestinationWindow: NSWindow? { window }
+    var draggingSourceOperationMask: NSDragOperation { LibraryDrag.operationMask(for: .withinApplication) }
+    var draggingLocation: NSPoint { location }
+    var draggedImageLocation: NSPoint { location }
+    var draggedImage: NSImage? { nil }
+    var draggingPasteboard: NSPasteboard { pasteboard }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { sequence }
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions = [], for view: NSView?,
+                                classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        var stop = ObjCBool(false)
+        for (index, object) in (pasteboard.readObjects(forClasses: classArray, options: searchOptions) ?? []).enumerated() {
+            guard let writer = object as? NSPasteboardWriting else { continue }
+            block(NSDraggingItem(pasteboardWriter: writer), index, &stop)
+            if stop.boolValue { break }
+        }
     }
 }
 
