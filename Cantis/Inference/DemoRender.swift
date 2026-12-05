@@ -13,9 +13,10 @@ enum DemoRender {
     private static let sampleRate = 48_000.0
     /// A session with a temporary track library (the layout audit, the sound demo) keeps its demo takes out of the
     /// real library too, or they'd be left there with nothing pointing at them. The render check's Generated folder
-    /// is already in its isolated home.
+    /// is already in its isolated home. The sound demo's folder shares its prefix, so its own clean-up removes it.
     static let takes = CantisApp.usesTemporaryStorage && !CantisApp.isRenderCheck
-        ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Demo-Takes-\(UUID())", directoryHint: .isDirectory)
+        ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Demo-\(CantisApp.isSoundDemo ? "Sounds-Takes" : "Takes")-\(UUID())",
+                                                           directoryHint: .isDirectory)
         : FileUtilities.generatedAudioDirectory
 
     /// Progress events in the engine's shape. Cancelling the consumer stops the render and removes

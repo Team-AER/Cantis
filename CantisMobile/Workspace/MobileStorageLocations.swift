@@ -82,6 +82,8 @@ struct MobileStorageLocations: StorageInventory {
                 }
             }
         }
-        return found
+        // An unfinished save inside a folder that goes whole is not listed twice.
+        let folders = found.map { $0.url.standardizedFileURL.path + "/" }
+        return found.filter { leftover in !folders.contains { leftover.url.standardizedFileURL.path.hasPrefix($0) } }
     }
 }
