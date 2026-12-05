@@ -77,7 +77,7 @@ struct MusicEditorView: View {
                     .padding(8).allowsHitTesting(false)
             }
         }
-        .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: !model.busy, targeted: { isTargeted = $0 }) { audio, _ in
+        .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(enabled: !model.busy, targeted: { isTargeted = $0 }) { audio, _ in
             model.importFiles(audio)
         })
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
@@ -350,7 +350,7 @@ struct MusicEditorView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
             // Audio dropped on the lanes lands between them: the hovered half of a lane shows the
             // insertion line, and a drop below the last lane adds to the end.
-            .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: !model.busy, hover: { location in
+            .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(enabled: !model.busy, hover: { location in
                 let target = location.flatMap { insertion(at: $0, moving: []) }
                 if target != trackInsertion { trackInsertion = target }
             }) { audio, location in

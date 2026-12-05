@@ -2,6 +2,7 @@
 import AppKit
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Debug-only launch arguments that put the studio into a state to look at or capture, without touching the window.
 /// Always pair them with `--ui-layout-audit`, which keeps every store in temporary folders.
@@ -16,6 +17,9 @@ import SwiftUI
 /// - `--ui-demo-settings <general|models|advanced>`: opens the Settings window on that pane.
 /// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts.
 /// - `--ui-demo-sounds`: a seeded Sounds page (see `DemoSounds`).
+/// - `--ui-demo-drag-check`: builds a Library drag for a demo take, checks it can only copy outside the app and never
+///   carries the library file in a public type, fulfils its file promise and checks the library file is untouched.
+///   Prints one `LIBRARY DRAG CHECK: PASS` or `FAIL` line to standard output.
 enum DemoDriver {
     private static let arguments = ProcessInfo.processInfo.arguments
 
@@ -40,6 +44,7 @@ enum DemoDriver {
     static func drive(draft: GenerationViewModel, sidebar: SidebarViewModel, history: HistoryViewModel,
                       recordings: RecordingLibraryViewModel, context: ModelContext, openSettings: OpenSettingsAction) async {
         guard CantisApp.isLayoutAudit || CantisApp.usesTemporaryStorage else { return }
+        if has("--ui-demo-drag-check") { checkLibraryDrag() }
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
         if has("--ui-demo-recordings") { await importRecordings(into: recordings) }
         if let pane = value(after: "--ui-demo-settings") {
@@ -79,6 +84,58 @@ enum DemoDriver {
             sidebar.selectedSection = .history
         case "mix": sidebar.selectedSection = .musicEditor
         default: break
+        }
+    }
+
+    /// The self-check behind `--ui-demo-drag-check`.
+    @MainActor private static func checkLibraryDrag() {
+        var failures: [String] = []
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appending(path: "Cantis-Audit-Drag-Check-\(UUID())", directoryHint: .isDirectory)
+        defer { try? manager.removeItem(at: root) }
+        let library = root.appending(path: "Generated", directoryHint: .isDirectory)
+        let desktop = root.appending(path: "Desktop", directoryHint: .isDirectory)
+        do {
+            try manager.createDirectory(at: library, withIntermediateDirectories: true)
+            try manager.createDirectory(at: desktop, withIntermediateDirectories: true)
+            let source = try DemoRender.writeTones(seed: 11, in: library)
+            let before = try manager.attributesOfItem(atPath: source.path)
+            let item = LibraryDragItem(source: source, title: "synthwave track with pulsing bass arpeggios", isRecording: false)
+
+            let outside = LibraryDrag.operationMask(for: .outsideApplication)
+            let inside = LibraryDrag.operationMask(for: .withinApplication)
+            if outside != .copy { failures.append("outside mask is \(outside.rawValue), not copy") }
+            if !inside.isDisjoint(with: [.move, .delete]) { failures.append("inside mask allows move or delete") }
+
+            let pasteboard = NSPasteboard(name: .init("Cantis-Drag-Check-\(UUID())"))
+            defer { pasteboard.releaseGlobally() }
+            pasteboard.clearContents()
+            if !pasteboard.writeObjects([item]) { failures.append("could not write the drag item") }
+            let types = (pasteboard.types ?? []).map(\.rawValue)
+            let leaks = types.filter { [NSPasteboard.PasteboardType.fileURL.rawValue, NSPasteboard.PasteboardType.URL.rawValue,
+                                        "NSFilenamesPboardType", NSPasteboard.PasteboardType.string.rawValue].contains($0) }
+            if !leaks.isEmpty { failures.append("public file types on the pasteboard: \(leaks)") }
+            if !types.contains("com.apple.NSFilePromiseItemMetaData") { failures.append("no file promise on the pasteboard") }
+            let inApp = pasteboard.data(forType: .init(UTType.libraryItem.identifier)).flatMap(LibraryDrag.libraryURL(from:))
+            if inApp?.standardizedFileURL != source.standardizedFileURL { failures.append("in-app type does not resolve to the library file") }
+
+            let name = item.filePromiseProvider(item, fileNameForType: item.fileType)
+            var promiseError: Error?
+            item.filePromiseProvider(item, writePromiseTo: desktop.appending(path: name)) { promiseError = $0 }
+            if let promiseError { failures.append("promise failed: \(promiseError.localizedDescription)") }
+            let copy = desktop.appending(path: name)
+            let after = try manager.attributesOfItem(atPath: source.path)
+            let copySize = (try? manager.attributesOfItem(atPath: copy.path))?[.size] as? Int
+            if !manager.fileExists(atPath: source.path) { failures.append("library file is gone") }
+            if (after[.size] as? Int) != (before[.size] as? Int) { failures.append("library file size changed") }
+            if (after[.modificationDate] as? Date) != (before[.modificationDate] as? Date) { failures.append("library file was modified") }
+            if copySize != (before[.size] as? Int) { failures.append("copy is missing or a different size") }
+            let summary = "outside mask=copy(\(outside.rawValue)) types=\(types.joined(separator: ",")) copy=\"\(name)\" \(copySize ?? -1) bytes, "
+                + "library file \(source.lastPathComponent) intact \(after[.size] as? Int ?? -1) bytes"
+            let line = failures.isEmpty ? "LIBRARY DRAG CHECK: PASS \(summary)\n" : "LIBRARY DRAG CHECK: FAIL \(failures.joined(separator: "; "))\n"
+            FileHandle.standardOutput.write(Data(line.utf8))
+        } catch {
+            FileHandle.standardOutput.write(Data("LIBRARY DRAG CHECK: FAIL \(error.localizedDescription)\n".utf8))
         }
     }
 

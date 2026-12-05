@@ -125,7 +125,7 @@ struct HistoryBrowserView: View {
             }
             // A recording dragged within its own shelf is already here, so it neither lights the outline
             // nor imports again.
-            .onDrop(of: [.url], delegate: AudioDropDelegate(enabled: collection == .recordings, refusesLibraryRecordings: true,
+            .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(enabled: collection == .recordings, refusesLibraryRecordings: true,
                                                             targeted: { dropTargeted = $0 }) { audio, _ in
                 let incoming = audio.filter { !recordings.store.holds($0) }
                 if !incoming.isEmpty { importRecordings(incoming) }
@@ -328,7 +328,8 @@ struct HistoryBrowserView: View {
                 Divider()
                 Button("Delete…", role: .destructive) { pendingDelete = track }
             }
-            .audioDraggable(viewModel.audioURL(stored: track.audioFilePath ?? ""), enabled: track.audioFilePath != nil) {
+            .libraryDraggable(viewModel.audioURL(stored: track.audioFilePath ?? ""), title: track.title,
+                              enabled: track.audioFilePath != nil) {
                 RecordSleeve(name: track.title, tags: track.tags).frame(width: 64, height: 64)
             }
     }
@@ -481,7 +482,7 @@ struct HistoryBrowserView: View {
             Button("Delete") { requestDelete(recording) }
         }
         .contextMenu { recordingMenu(recording, url: url, available: available) }
-        .audioDraggable(LibraryRecordingDrag(url: url), enabled: available) {
+        .libraryDraggable(url, title: recording.title, isRecording: true, enabled: available) {
             RecordingSleeve(title: recording.title, peaks: recordings.waveforms[recording.id])
                 .frame(width: 64, height: 64)
         }
