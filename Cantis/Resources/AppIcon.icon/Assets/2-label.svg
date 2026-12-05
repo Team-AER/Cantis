@@ -1,4 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>Label</title>
-  <path fill="#FF5B9C" fill-rule="evenodd" d="M576,454.5 a84,84 0 1 0 168,0 a84,84 0 1 0 -168,0 Z M648,454.5 a12,12 0 1 0 24,0 a12,12 0 1 0 -24,0 Z"/>
+  <path fill="#FF5B9C" d="M352,512 a160,160 0 1 0 320,0 a160,160 0 1 0 -320,0 Z"/>
 </svg>

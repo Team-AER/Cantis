@@ -3,19 +3,19 @@
 
     python3 tools/app-icon/make_layers.py [Cantis/Resources/AppIcon.icon]
 
-The icon is a cobalt record sleeve on a paper field. A black record slides out of
-the sleeve's open edge, up and to the right, and its pink label shows whole in the
-thumb notch. A cream wave starts inside the sleeve and runs one and a half cycles
-into the notch, where it meets the label. Each element is a flat, opaque vector
-layer on the 1024 pt canvas; Icon Composer and the system add the Liquid Glass,
-highlights and shadows, so none are drawn here. The background is the document
-fill, so no layer paints it.
+The icon is a record seen straight on, centred on a cobalt field. The black disc
+fills the outer keyline of Apple's icon grid, two grooves sit in it, and its pink
+label carries a five-bar cream waveform, the mark the app prints on its records.
+Every shape is concentric with the canvas and symmetric about both axes.
 
-Layers are numbered back to front. Strokes are outlined to filled paths because
-the OS 26 icon renderer reads open stroked paths as fills.
+Each element is a flat, opaque vector layer on the 1024 pt canvas; Icon Composer
+and the system add the Liquid Glass, highlights and shadows, so none are drawn
+here. The background is the document fill, so no layer paints it.
+
+Layers are numbered back to front. Everything is a filled path, because the OS 26
+icon renderer reads open stroked paths as fills.
 """
 import json
-import math
 import os
 import sys
 
@@ -23,116 +23,58 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
     os.path.dirname(__file__), "..", "..", "Cantis", "Resources", "AppIcon.icon")
 
 # Brand inks, from StudioPalette in Cantis/Components/StudioArtwork.swift.
-COBALT, PINK = "#1F5CFF", "#FF5B9C"
-CREAM = "#F4ECDC"                     # the wave
-RECORD, GROOVE = "#0B0B0E", "#2A2B33"
-PAPER_TOP, PAPER_BOTTOM = "#F7F2E8", "#E7DFCF"
-NIGHT_TOP, NIGHT_BOTTOM = "#1D2236", "#0A0B12"
-DARK_RECORD, DARK_GROOVE = "#3A3D4C", "#5C6176"   # lifted so the disc keeps its edge on the night field
+COBALT_TOP, COBALT_BOTTOM = "#3A72FF", "#1448E6"   # the field, around cobalt #1F5CFF
+NIGHT_TOP, NIGHT_BOTTOM = "#1F3DAE", "#0A1858"     # dark: a deeper cobalt, still blue
+PINK = "#FF5B9C"
+CREAM = "#F7F0E1"
+RECORD, GROOVE = "#0B0B0E", "#24262F"
+DARK_RECORD, DARK_GROOVE = "#2C2F3B", "#454959"    # lifted so the disc keeps its edge at night
 
-# Geometry on the 1024 pt canvas. Apple's app icon grid (Icon Composer's overlay) has
-# 128 pt cells and keyline circles of radius 411, 256 and 100 around the centre.
-S = 568.0          # sleeve side
-SR = 50.0          # sleeve corner radius
-RR = 272.0         # record radius, a little under half the sleeve like a real LP
-NOFF = 193.0       # record centre below the sleeve top, so the record peeks up and right
-LR, HR = 84.0, 12.0          # label and spindle hole radii
-NR = LR + 20.0               # thumb notch, concentric with the label with an even 20 pt gap
-GR, GW = 196.0, 22.0         # groove band radius and width
-WW = 66.0                    # wave weight: 1 px at 16 px, the smallest Mac size
-# The wave: 1.5 even cycles from a rounded start inside the sleeve, crest to crest
-# level with the label. Its baseline rises RISE pt along the sleeve-to-record diagonal.
-CYCLES, AMPLITUDE, RISE = 1.5, 46.0, 36.0
-START = 0.06                 # gap between the sleeve's left edge and the wave, in sleeves
+# Geometry in points from the canvas centre. Apple's app icon grid (Icon Composer's
+# overlay) has 128 pt cells and keyline circles of radius about 410, 256 and 100.
+RECORD_R = 410.0                                    # the outer keyline
+GROOVES = ((338.0, 318.0), (268.0, 248.0))          # outer and inner radius of each groove
+LABEL_R = 160.0
+BAR_W, BAR_GAP = 30.0, 20.0
+BAR_H = (84.0, 140.0, 196.0, 140.0, 84.0)           # the waveform, mirrored about the centre bar
 
-W, H = S + RR, S + RR - NOFF            # the pair's bounding box, centred on the canvas,
-SX0 = (1024 - W) / 2                    # then raised 6 pt to sit on the optical centre
-SY0 = (1024 - H) / 2 + (RR - NOFF) - 6
-SX1, SY1 = SX0 + S, SY0 + S
-CX, CY = SX1, SY0 + NOFF                # record, label and notch centre
+C = 512.0
 
 
 def n(v):
-    return f"{v:.2f}".rstrip("0").rstrip(".")
+    s = f"{v:.2f}".rstrip("0").rstrip(".")
+    return "0" if s in ("-0", "") else s
 
 
-def svg(title, path):
+def circle(r):
+    return f"M{n(C - r)},{n(C)} a{n(r)},{n(r)} 0 1 0 {n(2 * r)},0 a{n(r)},{n(r)} 0 1 0 {n(-2 * r)},0 Z"
+
+
+def capsule(cx, h):
+    """A vertical capsule of width BAR_W and height h, centred on (cx, 0)."""
+    r = BAR_W / 2
+    x0, x1, y0, y1 = C + cx - r, C + cx + r, C - h / 2, C + h / 2
+    return (f"M{n(x0)},{n(y0 + r)} A{n(r)},{n(r)} 0 0 1 {n(x1)},{n(y0 + r)} V{n(y1 - r)} "
+            f"A{n(r)},{n(r)} 0 0 1 {n(x0)},{n(y1 - r)} Z")
+
+
+def waveform():
+    step = BAR_W + BAR_GAP
+    first = -(len(BAR_H) - 1) / 2 * step
+    return " ".join(capsule(first + i * step, h) for i, h in enumerate(BAR_H))
+
+
+def svg(title, fill, d, evenodd=False):
+    rule = ' fill-rule="evenodd"' if evenodd else ""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">\n'
-            f"  <title>{title}</title>\n  {path}\n</svg>\n")
-
-
-def circle(x, y, r):
-    return f"M{n(x - r)},{n(y)} a{n(r)},{n(r)} 0 1 0 {n(2 * r)},0 a{n(r)},{n(r)} 0 1 0 {n(-2 * r)},0 Z"
-
-
-def sleeve():
-    a, b = CY - NR, CY + NR
-    return (f"M{n(SX0 + SR)},{n(SY0)} H{n(SX1 - SR)} A{n(SR)},{n(SR)} 0 0 1 {n(SX1)},{n(SY0 + SR)} "
-            f"V{n(a)} A{n(NR)},{n(NR)} 0 0 0 {n(SX1)},{n(b)} V{n(SY1 - SR)} "
-            f"A{n(SR)},{n(SR)} 0 0 1 {n(SX1 - SR)},{n(SY1)} H{n(SX0 + SR)} "
-            f"A{n(SR)},{n(SR)} 0 0 1 {n(SX0)},{n(SY1 - SR)} V{n(SY0 + SR)} "
-            f"A{n(SR)},{n(SR)} 0 0 1 {n(SX0 + SR)},{n(SY0)} Z")
-
-
-def wave():
-    hw = WW / 2
-    x0, x1 = SX0 + START * S + hw, CX - NR      # start cap centre; the notch edge
-    phase0 = -math.pi / 2 - 2 * math.pi * CYCLES  # ends on a crest, so it meets the label level
-    end_y = CY + AMPLITUDE
-
-    def y(t):
-        ease = t * t * (3 - 2 * t)
-        return end_y + RISE * (1 - ease) + AMPLITUDE * math.sin(phase0 + 2 * math.pi * CYCLES * t)
-
-    steps = 1200
-    centre = [(x0 + (x1 - x0) * i / steps, y(i / steps)) for i in range(steps + 1)]
-    centre += [(x1 + 2.0 * k, CY) for k in range(1, 80)]   # runs on level into the notch
-
-    def tangent(i):
-        (ax, ay), (bx, by) = centre[max(i - 1, 0)], centre[min(i + 1, len(centre) - 1)]
-        length = math.hypot(bx - ax, by - ay)
-        return (bx - ax) / length, (by - ay) / length
-
-    def edge(side):
-        samples = []
-        for i, (x, yy) in enumerate(centre):
-            tx, ty = tangent(i)
-            samples.append(((x + side * ty * hw, yy - side * tx * hw), (tx, ty)))
-        for i, (q, _) in enumerate(samples):           # stop where the edge meets the notch
-            if math.hypot(q[0] - CX, q[1] - CY) <= NR:
-                (q0, t0), (q1, _) = samples[i - 1], samples[i]
-                lo, hi = 0.0, 1.0
-                for _ in range(40):
-                    mid = (lo + hi) / 2
-                    m = (q0[0] + (q1[0] - q0[0]) * mid, q0[1] + (q1[1] - q0[1]) * mid)
-                    lo, hi = (mid, hi) if math.hypot(m[0] - CX, m[1] - CY) > NR else (lo, mid)
-                end = (q0[0] + (q1[0] - q0[0]) * lo, q0[1] + (q1[1] - q0[1]) * lo)
-                return samples[:i - 1:24] + [(end, t0)]
-        raise SystemExit("The wave never reaches the notch.")
-
-    def curves(seq):
-        out = []
-        for (p0, t0), (p1, t1) in zip(seq, seq[1:]):
-            h = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 3
-            out.append(f"C{n(p0[0] + t0[0] * h)},{n(p0[1] + t0[1] * h)} "
-                       f"{n(p1[0] - t1[0] * h)},{n(p1[1] - t1[1] * h)} {n(p1[0])},{n(p1[1])}")
-        return out
-
-    top, bottom = edge(+1), edge(-1)
-    back = [(q, (-t[0], -t[1])) for q, t in reversed(bottom)]
-    end, start = bottom[-1][0], top[0][0]
-    return (f"M{n(start[0])},{n(start[1])} " + " ".join(curves(top))
-            + f" A{n(NR)},{n(NR)} 0 0 0 {n(end[0])},{n(end[1])} " + " ".join(curves(back))
-            + f" A{n(hw)},{n(hw)} 0 0 1 {n(start[0])},{n(start[1])} Z")
+            f"  <title>{title}</title>\n  <path fill=\"{fill}\"{rule} d=\"{d}\"/>\n</svg>\n")
 
 
 LAYERS = {
-    "0-record": svg("Record", f'<path fill="{RECORD}" d="{circle(CX, CY, RR)}"/>'),
-    "1-grooves": svg("Grooves", f'<path fill="{GROOVE}" fill-rule="evenodd" '
-                                f'd="{circle(CX, CY, GR + GW / 2)} {circle(CX, CY, GR - GW / 2)}"/>'),
-    "2-label": svg("Label", f'<path fill="{PINK}" fill-rule="evenodd" d="{circle(CX, CY, LR)} {circle(CX, CY, HR)}"/>'),
-    "3-sleeve": svg("Sleeve", f'<path fill="{COBALT}" d="{sleeve()}"/>'),
-    "4-wave": svg("Wave", f'<path fill="{CREAM}" d="{wave()}"/>'),
+    "0-record": svg("Record", RECORD, circle(RECORD_R)),
+    "1-grooves": svg("Grooves", GROOVE, " ".join(f"{circle(a)} {circle(b)}" for a, b in GROOVES), evenodd=True),
+    "2-label": svg("Label", PINK, circle(LABEL_R)),
+    "3-wave": svg("Wave", CREAM, waveform()),
 }
 
 
@@ -159,12 +101,12 @@ def layer(name, glass=True, dark=None, mono=None):
     return entry
 
 
-def group(name, layers):
+def group(name, layers, shadow="layer-color"):
     return {
         "layers": layers,
         "name": name,
-        # Chromatic shadows suit colour on the light paper; dark and mono keep neutral ones.
-        "shadow": {"kind": "layer-color", "opacity": 0.5},
+        # Chromatic shadows suit colour on the cobalt field; dark and mono keep neutral ones.
+        "shadow": {"kind": shadow, "opacity": 0.5},
         "shadow-specializations": [
             {"appearance": "dark", "value": {"kind": "neutral", "opacity": 0.5}},
             {"appearance": "tinted", "value": {"kind": "neutral", "opacity": 0.5}},
@@ -173,26 +115,32 @@ def group(name, layers):
     }
 
 
+# Mono (clear and tinted) tones: the waveform is white, the label next, and the
+# record is lifted well off black so the disc separates from the glass field; the
+# grooves sit between the record and the label.
+MONO_WAVE, MONO_LABEL, MONO_GROOVE, MONO_RECORD = 1.0, 0.7, 0.5, 0.32
+
 DOCUMENT = {
     "fill-specializations": [
-        {"value": gradient(PAPER_TOP, PAPER_BOTTOM)},
+        {"value": gradient(COBALT_TOP, COBALT_BOTTOM)},
         {"appearance": "dark", "value": gradient(NIGHT_TOP, NIGHT_BOTTOM)},
     ],
-    # Groups and layers run front to back. Mono annotations keep the wave and label
-    # brightest so clear and tinted icons still read as wave, sleeve and record.
+    # Groups and layers run front to back.
     "groups": [
-        group("Wave", [layer("4-wave", dark=CREAM, mono=1.0)]),
-        group("Sleeve", [layer("3-sleeve", mono=0.42)]),
+        group("Wave", [layer("3-wave", mono=MONO_WAVE)]),
+        group("Label", [layer("2-label", mono=MONO_LABEL)]),
         group("Record", [
-            layer("2-label", mono=0.92),
-            layer("1-grooves", glass=False, dark=DARK_GROOVE, mono=0.24),
-            layer("0-record", dark=DARK_RECORD, mono=0.12),
-        ]),
+            layer("1-grooves", glass=False, dark=DARK_GROOVE, mono=MONO_GROOVE),
+            layer("0-record", dark=DARK_RECORD, mono=MONO_RECORD),
+        ], shadow="neutral"),
     ],
     "supported-platforms": {"squares": "shared"},
 }
 
 os.makedirs(os.path.join(OUT, "Assets"), exist_ok=True)
+for stale in os.listdir(os.path.join(OUT, "Assets")):
+    if stale.endswith(".svg") and stale[:-4] not in LAYERS:
+        os.remove(os.path.join(OUT, "Assets", stale))
 for name, body in LAYERS.items():
     with open(os.path.join(OUT, "Assets", f"{name}.svg"), "w") as f:
         f.write(body)
