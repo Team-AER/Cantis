@@ -39,6 +39,7 @@ struct PresetListView: View {
                                        pressed: pressedID == preset.id && draft.typingBrief != nil) {
                         choose(preset)
                     }
+                    .studioDemoHover("preset", items.firstIndex { $0.id == preset.id })
                 }
             }
         }

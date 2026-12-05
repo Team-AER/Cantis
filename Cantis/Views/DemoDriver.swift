@@ -1,8 +1,9 @@
-#if DEBUG
 import AppKit
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
+
+#if DEBUG
 
 /// Debug-only launch arguments that put the studio into a state to look at or capture, without touching the window.
 /// Always pair them with `--ui-layout-audit`, which keeps every store in temporary folders.
@@ -20,6 +21,18 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-drag-check`: builds a Library drag for a demo take, checks it can only copy outside the app and never
 ///   carries the library file in a public type, fulfils its file promise and checks the library file is untouched.
 ///   Prints one `LIBRARY DRAG CHECK: PASS` or `FAIL` line to standard output.
+/// - `--ui-demo-drag-drop`: hands the pasteboard item a Library drag builds to the real drop handlers of the
+///   Recordings list, the Mix tab, the Mix lanes and Compose's source slot, and prints a `DROP CHECK` line for each.
+///   Needs a take and recordings: pair it with `--ui-demo-autorender` and `--ui-demo-recordings`.
+/// - `--ui-demo-reduce-motion`: the whole app behaves as if the system's Reduce Motion setting were on.
+/// - `--ui-demo-hover <take|version|preset>:<n>`: the nth cell of that kind takes the hovered state its pointer
+///   handler sets.
+/// - `--ui-demo-activate take:<n>`: when Library shows its takes, calls the handler double-click and Return call on
+///   the nth take (muted, so the demo makes no sound).
+/// - `--ui-demo-page-sequence <step>,<step>,…`: after everything else, takes one step every 1.5 s. A step is a page
+///   (compose, sounds, library, recordings, mix) or `easy` / `advanced` for Compose's studio controls.
+/// - `--ui-demo-delete take:<n>`: after the renders, deletes the nth take as its confirmation's Delete does.
+/// - `--ui-demo-train`: with `--ui-demo-sounds`, presses Train on the demo sound once.
 enum DemoDriver {
     private static let arguments = ProcessInfo.processInfo.arguments
 
@@ -42,7 +55,8 @@ enum DemoDriver {
 
     @MainActor
     static func drive(draft: GenerationViewModel, sidebar: SidebarViewModel, history: HistoryViewModel,
-                      recordings: RecordingLibraryViewModel, context: ModelContext, openSettings: OpenSettingsAction) async {
+                      recordings: RecordingLibraryViewModel, editor: MusicEditorViewModel, settings: SettingsViewModel,
+                      context: ModelContext, openSettings: OpenSettingsAction) async {
         guard CantisApp.isLayoutAudit || CantisApp.usesTemporaryStorage else { return }
         if has("--ui-demo-drag-check") { checkLibraryDrag() }
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
@@ -73,7 +87,26 @@ enum DemoDriver {
             }
             try? await Task.sleep(for: .seconds(2.5))
         }
-        switch value(after: "--ui-demo-page") {
+        open(value(after: "--ui-demo-page"), sidebar: sidebar, history: history)
+        if let index = target("--ui-demo-delete", kind: "take"), history.tracks.indices.contains(index) {
+            try? await Task.sleep(for: .seconds(1.5))
+            history.delete(history.tracks[index], context: context)
+        }
+        if has("--ui-demo-drag-drop") {
+            await checkDrops(history: history, recordings: recordings, editor: editor, draft: draft, sidebar: sidebar)
+        }
+        for step in value(after: "--ui-demo-page-sequence")?.split(separator: ",") ?? [] {
+            try? await Task.sleep(for: .seconds(1.5))
+            switch step {
+            case "easy": settings.advancedStudio = false
+            case "advanced": settings.advancedStudio = true
+            default: open(String(step), sidebar: sidebar, history: history)
+            }
+        }
+    }
+
+    @MainActor private static func open(_ page: String?, sidebar: SidebarViewModel, history: HistoryViewModel) {
+        switch page {
         case "compose": sidebar.selectedSection = .generate
         case "sounds": sidebar.selectedSection = .soundLibrary
         case "library":
@@ -84,6 +117,141 @@ enum DemoDriver {
             sidebar.selectedSection = .history
         case "mix": sidebar.selectedSection = .musicEditor
         default: break
+        }
+    }
+
+    // MARK: Hover and activation
+
+    private static func target(_ flag: String, kind: String) -> Int? {
+        guard let value = value(after: flag), value.hasPrefix(kind + ":") else { return nil }
+        return Int(value.dropFirst(kind.count + 1))
+    }
+
+    static func hovers(_ kind: String, _ index: Int?) -> Bool {
+        index != nil && target("--ui-demo-hover", kind: kind) == index
+    }
+
+    @MainActor private static var activated = false
+    @MainActor private static var trained = false
+
+    /// Whether to press Train on the demo sound; true once.
+    @MainActor static func claimTraining() -> Bool {
+        guard !trained, has("--ui-demo-train") else { return false }
+        trained = true
+        return true
+    }
+
+    /// The take to activate, once, as soon as Library shows that many takes.
+    @MainActor static func takeToActivate(among count: Int) -> Int? {
+        guard !activated, let index = target("--ui-demo-activate", kind: "take"), index < count else { return nil }
+        activated = true
+        return index
+    }
+
+    // MARK: Drops
+
+    /// The drop handlers views register, keyed by name, as they build them for `onDrop`.
+    @MainActor static var dropTargets: [String: AudioDropDelegate] = [:]
+
+    /// The items SwiftUI hands a drop target for a Library drag: one provider carrying every type the drag's
+    /// pasteboard item writes.
+    @MainActor private static func droppedItems(_ item: LibraryDragItem) -> [NSItemProvider] {
+        let pasteboard = NSPasteboard(name: .init("Cantis-Drop-Check-\(UUID())"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+        let provider = NSItemProvider()
+        for type in pasteboard.types ?? [] {
+            guard let data = pasteboard.data(forType: type) else { continue }
+            provider.registerDataRepresentation(forTypeIdentifier: type.rawValue, visibility: .all) { completion in
+                completion(data, nil)
+                return nil
+            }
+        }
+        return [provider]
+    }
+
+    private static func report(_ name: String, _ passed: Bool, _ detail: String) {
+        FileHandle.standardOutput.write(Data("DROP CHECK \(name): \(passed ? "PASS" : "FAIL") \(detail)\n".utf8))
+    }
+
+    @MainActor private static func waitFor(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+        let end = Date.now.addingTimeInterval(seconds)
+        while !condition(), Date.now < end { try? await Task.sleep(for: .milliseconds(100)) }
+        return condition()
+    }
+
+    /// The self-check behind `--ui-demo-drag-drop`.
+    @MainActor private static func checkDrops(history: HistoryViewModel, recordings: RecordingLibraryViewModel,
+                                              editor: MusicEditorViewModel, draft: GenerationViewModel,
+                                              sidebar: SidebarViewModel) async {
+        guard let take = history.tracks.first, let path = take.audioFilePath else {
+            return report("setup", false, "no take to drag; add --ui-demo-autorender")
+        }
+        let takeURL = history.audioURL(stored: path)
+        let takeItem = { droppedItems(LibraryDragItem(source: takeURL, title: take.title, isRecording: false)) }
+
+        // The Recordings list refuses its own recordings.
+        open("recordings", sidebar: sidebar, history: history)
+        try? await Task.sleep(for: .seconds(1.5))
+        if let recording = recordings.recordings.first, let list = dropTargets["recordings-list"] {
+            let before = recordings.recordings.count
+            let item = droppedItems(LibraryDragItem(source: recordings.url(for: recording), title: recording.title, isRecording: true))
+            let accepted = list.deliver(item, at: .zero)
+            try? await Task.sleep(for: .seconds(1))
+            report("recordings-list", !accepted && recordings.recordings.count == before,
+                   "own recording \"\(recording.title)\" \(accepted ? "accepted" : "refused"), recordings \(before) → \(recordings.recordings.count)")
+        } else {
+            report("recordings-list", false, "no recording or no registered drop target; add --ui-demo-recordings")
+        }
+        try? await Task.sleep(for: .seconds(1.5))
+
+        // The Mix tab opens Mix and adds the take as a lane named after it.
+        if let tab = dropTargets["mix-tab"] {
+            let before = editor.session.tracks.count
+            let accepted = tab.deliver(takeItem(), at: .zero)
+            let added = await waitFor { editor.session.tracks.count == before + 1 }
+            let name = editor.session.tracks.last?.name ?? "none"
+            report("mix-tab", accepted && added && sidebar.selectedSection == .musicEditor && name == take.title,
+                   "page \(sidebar.selectedSection?.rawValue ?? "none"), lanes \(before) → \(editor.session.tracks.count), last lane \"\(name)\"")
+        } else {
+            report("mix-tab", false, "no registered drop target")
+        }
+        try? await Task.sleep(for: .seconds(1.5))
+
+        // A drop on the lanes adds another.
+        if let lanes = dropTargets["mix-lanes"] {
+            let before = editor.session.tracks.count
+            let accepted = lanes.deliver(takeItem(), at: CGPoint(x: 40, y: 10_000))
+            let added = await waitFor { editor.session.tracks.count == before + 1 }
+            report("mix-lane", accepted && added && editor.session.tracks.last?.name == take.title,
+                   "lanes \(before) → \(editor.session.tracks.count), last lane \"\(editor.session.tracks.last?.name ?? "none")\"")
+        } else {
+            report("mix-lane", false, "no registered drop target")
+        }
+        try? await Task.sleep(for: .seconds(1.5))
+
+        // Compose's source slot takes the library file itself.
+        draft.mode = .cover
+        draft.sourceAudioURL = nil
+        sidebar.open(.audioToAudio, in: draft)
+        let slotReady = await waitFor { dropTargets.keys.contains { $0.hasPrefix("compose-") } }
+        if slotReady, let slot = dropTargets.first(where: { $0.key.hasPrefix("compose-") }) {
+            let size = (try? FileManager.default.attributesOfItem(atPath: takeURL.path))?[.size] as? Int
+            let accepted = slot.value.deliver(takeItem(), at: .zero)
+            let filled = await waitFor { draft.sourceAudioURL != nil }
+            // The slot keeps chosen clips in Library's recordings and points the draft at that copy.
+            _ = await waitFor(2) { draft.sourceAudioURL.map(recordings.store.holds) ?? false }
+            let held = draft.sourceAudioURL
+            let fromTake = held?.standardizedFileURL == takeURL.standardizedFileURL
+                || (held.map(recordings.store.holds) == true && held?.lastPathComponent == takeURL.lastPathComponent)
+            let intact = FileManager.default.fileExists(atPath: takeURL.path)
+                && (try? FileManager.default.attributesOfItem(atPath: takeURL.path))?[.size] as? Int == size
+            let place = held.map { recordings.store.holds($0) ? "its kept copy in Recordings" : $0.deletingLastPathComponent().lastPathComponent } ?? "-"
+            report("compose-slot", accepted && filled && fromTake && intact,
+                   "\(slot.key) holds \(held?.lastPathComponent ?? "nothing") (\(place)); the take's library file is \(intact ? "intact" : "CHANGED")")
+        } else {
+            report("compose-slot", false, "no registered drop target")
         }
     }
 
@@ -160,3 +328,48 @@ enum DemoDriver {
     }
 }
 #endif
+
+#if DEBUG
+extension DemoDriver {
+    /// `--ui-demo-reduce-motion`: the app behaves as if the system's Reduce Motion setting were on.
+    static var reducesMotion: Bool { has("--ui-demo-reduce-motion") }
+}
+#endif
+
+extension EnvironmentValues {
+    /// A Debug launch argument asks this cell to show its hovered state. Always false in Release.
+    @Entry var studioDemoHovered = false
+}
+
+extension View {
+    /// Debug only: the cell shows the hovered state `--ui-demo-hover <kind>:<index>` asks for.
+    @ViewBuilder func studioDemoHover(_ kind: String, _ index: Int?) -> some View {
+        #if DEBUG
+        environment(\.studioDemoHovered, DemoDriver.hovers(kind, index))
+        #else
+        self
+        #endif
+    }
+
+    /// Debug only: registers the drop handler a view builds, so `--ui-demo-drag-drop` can hand it a Library drag.
+    @ViewBuilder func studioDemoDropTarget(_ name: String, _ delegate: AudioDropDelegate) -> some View {
+        #if DEBUG
+        onAppear { DemoDriver.dropTargets[name] = delegate }
+        #else
+        self
+        #endif
+    }
+
+    /// Applies the Debug-only environment overrides the demo launch arguments ask for. Release builds pass through.
+    @ViewBuilder func studioDemoEnvironment() -> some View {
+        #if DEBUG
+        if DemoDriver.reducesMotion {
+            environment(\._accessibilityReduceMotion, true)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}

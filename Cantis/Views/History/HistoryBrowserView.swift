@@ -125,11 +125,8 @@ struct HistoryBrowserView: View {
             }
             // A recording dragged within its own shelf is already here, so it neither lights the outline
             // nor imports again.
-            .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(enabled: collection == .recordings, refusesLibraryRecordings: true,
-                                                            targeted: { dropTargeted = $0 }) { audio, _ in
-                let incoming = audio.filter { !recordings.store.holds($0) }
-                if !incoming.isEmpty { importRecordings(incoming) }
-            })
+            .onDrop(of: AudioDropDelegate.types, delegate: recordingsDrop)
+            .studioDemoDropTarget("recordings-list", recordingsDrop)
             .overlay {
                 if dropTargeted && collection == .recordings {
                     RoundedRectangle(cornerRadius: 14)
@@ -143,6 +140,14 @@ struct HistoryBrowserView: View {
         .onAppear {
             viewModel.refresh(context: modelContext)
         }
+        #if DEBUG
+        .task(id: viewModel.tracks.count) {
+            // --ui-demo-activate: the same handler double-click and Return call, muted.
+            guard let index = DemoDriver.takeToActivate(among: viewModel.tracks.count) else { return }
+            player.volume = 0
+            play(viewModel.tracks[index])
+        }
+        #endif
         .task { await recordings.reload() }
         .onDisappear { recordings.cancelWaveforms() }
         .onChange(of: viewModel.query) { _, _ in
@@ -227,6 +232,15 @@ struct HistoryBrowserView: View {
         } message: { Text(recordings.errorMessage ?? "") }
     }
 
+    /// The Recordings list takes audio from Finder and takes from Library, but not its own recordings back.
+    private var recordingsDrop: AudioDropDelegate {
+        AudioDropDelegate(enabled: collection == .recordings, refusesLibraryRecordings: true,
+                          targeted: { dropTargeted = $0 }) { audio, _ in
+            let incoming = audio.filter { !recordings.store.holds($0) }
+            if !incoming.isEmpty { importRecordings(incoming) }
+        }
+    }
+
     /// A shelf's heading and grid. The cells arrive and leave with the shelf transition and their neighbours
     /// reflow on the layout curve.
     private func shelfGrid<Heading: View>(_ cells: [Cell], @ViewBuilder heading: () -> Heading) -> some View {
@@ -238,6 +252,10 @@ struct HistoryBrowserView: View {
                         .transition(StudioShelf.transition(reduceMotion: reduceMotion))
                 }
             }
+            // With Reduce Motion nothing travels: the shelf cross-fades to its new arrangement as a whole, so
+            // neighbours never slide into a removed cell's place.
+            .id(reduceMotion ? cells.map(\.id).joined(separator: "|") : "")
+            .transition(.opacity)
             .onGeometryChange(for: Int.self) { StudioShelf.columnCount(for: $0.size.width) } action: { columnCount = $0 }
         }
         .animation(shelfAnimation, value: cells.map(\.id))
@@ -306,6 +324,7 @@ struct HistoryBrowserView: View {
     private func takeCell(_ track: GeneratedTrack) -> some View {
         let playing = player.loadedTrack?.id == track.id && player.isPlaying
         return HistoryItemView(track: track, selected: visibleTrack?.id == track.id, playing: playing)
+            .studioDemoHover("take", viewModel.tracks.firstIndex { $0.id == track.id })
             .onTapGesture { select(track) }
             // A double-click also plays; the first click has already chosen the take.
             .simultaneousGesture(TapGesture(count: 2).onEnded { play(track) })

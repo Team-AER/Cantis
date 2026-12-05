@@ -62,6 +62,13 @@ struct SoundLibraryView: View {
             await reload()
             if selectedID == nil, training.isBusy { selectedID = training.activeProjectID }
             if selectedID == nil, training.simulatesTraining { selectedID = projects.first?.id }
+            #if DEBUG
+            // --ui-demo-train: the same action as Train, once.
+            if DemoDriver.claimTraining(), let selected {
+                try? await Task.sleep(for: .seconds(2))
+                startTraining(selected)
+            }
+            #endif
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await reload() } }

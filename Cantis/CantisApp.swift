@@ -181,6 +181,7 @@ struct CantisApp: App {
                     .environment(soundTraining)
                     .environment(\.soundLibrary, soundLibrary)
                     .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
+                    .studioDemoEnvironment()
                     .modelContainer(modelContainer)
                     .onAppear {
                         appDelegate.onTerminate = {
@@ -221,6 +222,7 @@ struct CantisApp: App {
             SettingsView()
                 .environment(settingsViewModel)
                 .environment(engine)
+                .studioDemoEnvironment()
         }
     }
 }

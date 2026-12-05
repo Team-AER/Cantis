@@ -33,6 +33,7 @@ struct SoundVersionRow: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+    @Environment(\.studioDemoHovered) private var demoHovered
 
     static let sleeveHeight: CGFloat = 58
 
@@ -90,6 +91,7 @@ struct SoundVersionRow: View {
         }
         .contentShape(.rect)
         .onHover { hovered = $0 }
+        .onAppear { if demoHovered { hovered = true } }
         .contextMenu { menu(advanced: advanced) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityTitle)

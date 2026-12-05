@@ -91,6 +91,11 @@ private struct WorkspaceHeader: View {
     @Namespace private var selection
     /// True while a drag hovers over the Mix tab.
     @State private var mixTargeted = false
+    /// The destination the capsule sits on. It follows the sidebar's selection inside an explicit animation:
+    /// a toolbar item does not animate a model change through `.animation(_:value:)`, so the capsule would jump.
+    @State private var shownSection: SidebarSection?
+
+    private var shownDestination: SidebarSection? { (shownSection ?? sidebar.selectedSection)?.destination }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -102,7 +107,9 @@ private struct WorkspaceHeader: View {
         .padding(3)
         .fixedSize()
         .glassEffect(.regular, in: Capsule())
-        .animation(reduceMotion ? nil : StudioMotion.quick, value: sidebar.selectedSection)
+        .onChange(of: sidebar.selectedSection, initial: true) { _, section in
+            withAnimation(reduceMotion ? nil : StudioMotion.quick) { shownSection = section }
+        }
         .animation(reduceMotion ? nil : StudioMotion.quick, value: density)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspace navigation")
@@ -126,7 +133,7 @@ private struct WorkspaceHeader: View {
 
     @ViewBuilder
     private func destination(_ section: SidebarSection, symbol: String, shortcut: KeyEquivalent) -> some View {
-        let tab = WorkspaceHeaderButton(title: section.title, symbol: symbol, selected: sidebar.selectedSection?.destination == section,
+        let tab = WorkspaceHeaderButton(title: section.title, symbol: symbol, selected: shownDestination == section,
                                         dropTargeted: section == .musicEditor && mixTargeted,
                                         density: density, selection: selection) {
             sidebar.open(section, in: draft)
@@ -136,10 +143,15 @@ private struct WorkspaceHeader: View {
         if section == .musicEditor {
             tab
                 .help(section.title + " (⌘" + String(shortcut.character) + ") · Drop audio here to add it to the mix")
-                .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) })
+                .onDrop(of: AudioDropDelegate.types, delegate: mixTabDrop)
+                .studioDemoDropTarget("mix-tab", mixTabDrop)
         } else {
             tab.help(section.title + " (⌘" + String(shortcut.character) + ")")
         }
+    }
+
+    private var mixTabDrop: AudioDropDelegate {
+        AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) }
     }
 
     /// A drop on the tab itself adds the audio after the last track and opens Mix. If the editor

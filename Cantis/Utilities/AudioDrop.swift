@@ -70,9 +70,15 @@ struct AudioDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         targeted(false)
         hover(nil)
-        let providers = info.itemProviders(for: Self.types).filter(accepts)
+        return deliver(info.itemProviders(for: Self.types), at: info.location)
+    }
+
+    /// The drop itself: the accepted items' files, filtered to audio, reach `perform`. Shared by `performDrop` and
+    /// the Debug drop check, which hands it the same items a drag from Library puts on the pasteboard.
+    @discardableResult
+    func deliver(_ items: [NSItemProvider], at location: CGPoint) -> Bool {
+        let providers = items.filter(accepts)
         guard enabled, !providers.isEmpty else { return false }
-        let location = info.location
         Task { @MainActor in
             var urls: [URL] = []
             for provider in providers {

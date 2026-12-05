@@ -99,6 +99,7 @@ struct StudioPresetJacket: View {
     let apply: () -> Void
 
     @State private var hovered = false
+    @Environment(\.studioDemoHovered) private var demoHovered
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -134,6 +135,7 @@ struct StudioPresetJacket: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
+        .onAppear { if demoHovered { hovered = true } }
         .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
         .animation(reduceMotion ? nil : StudioMotion.hover, value: selected)
         .animation(reduceMotion ? nil : StudioMotion.tapBounce, value: pressed)
