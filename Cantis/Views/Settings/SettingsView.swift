@@ -1,71 +1,177 @@
+import AppKit
 import SwiftUI
 
-/// One form in the main window. Every label sits in a single right-aligned
-/// column, so Easy and Advanced share an edge and Advanced only adds rows.
+/// The panes of the Settings window. Other windows choose one before opening it.
+enum SettingsPane: String {
+    case general, models, advanced
+
+    static let storageKey = "settings.pane"
+}
+
+/// The macOS Settings window (⌘,). Each pane draws its labels in one
+/// trailing-aligned column, so rows line up across panes.
 struct SettingsView: View {
-    @Environment(SettingsViewModel.self) private var viewModel
-    @Environment(NativeInferenceEngine.self) private var engine
-
-    @State private var showModelSetup = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let labelWidth: CGFloat = 170
+    @AppStorage(SettingsPane.storageKey) private var pane = SettingsPane.general
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                StudioMasthead(lead: "Studio", accent: "settings.") {
-                    Text("Choose a music model, how Cantis saves your tracks, and how much it shows.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    StudioModePicker()
-                } artwork: {
-                    StudioInstrument(page: .settings)
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 22) {
-                    generationSection
-                    exportSection
-                    performanceSection
-                    welcomeSection
-                    if viewModel.advancedStudio {
-                        section("Models", systemImage: "internaldrive") {
-                            ModelSettingsView()
-                        }
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -10)), removal: .opacity))
-                    }
-                }
-                .frame(maxWidth: 720, alignment: .leading)
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: viewModel.advancedStudio)
-            .padding(.vertical, 24)
-            .studioPageWidth()
+        TabView(selection: $pane) {
+            GeneralSettingsPane(showModels: { pane = .models })
+                .tabItem { Label("General", systemImage: "gearshape") }
+                .tag(SettingsPane.general)
+            ModelsSettingsPane()
+                .tabItem { Label("Models", systemImage: "internaldrive") }
+                .tag(SettingsPane.models)
+            AdvancedSettingsPane()
+                .tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
+                .tag(SettingsPane.advanced)
         }
         .background(StudioPalette.backdrop)
-        .sheet(isPresented: $showModelSetup) {
-            ModelDownloadSheet(variant: viewModel.ditVariant, customModel: engine.activeCustomModel)
+        .preferredColorScheme(.dark)
+        .tint(StudioPalette.cobalt)
+    }
+}
+
+private struct GeneralSettingsPane: View {
+    let showModels: () -> Void
+    @Environment(SettingsViewModel.self) private var viewModel
+    @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SettingsForm {
+            SettingsSection("Generation", systemImage: "waveform") {
+                SettingsRow("Music model") { MusicModelPicker(showsLabel: false) }
+                if let modelStep {
+                    SettingsRow(nil) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(modelStep)
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if MusicRenderer.isAvailable {
+                                Button("Set up in Models", action: showModels)
+                                    .buttonStyle(.studioSecondary)
+                            }
+                        }
+                    }
+                }
+                SettingsRow("Studio controls") { StudioModePicker() }
+            }
+            SettingsSection("Export", systemImage: "square.and.arrow.up") {
+                SettingsRow("Default format") {
+                    Picker("Default format", selection: Bindable(viewModel).defaultExportFormat) {
+                        ForEach(AudioExportFormat.allCases.filter(\.isAvailable)) { format in
+                            Text(format.rawValue.uppercased()).tag(format)
+                        }
+                    }
+                    .labelsHidden()
+                    .tint(StudioPalette.ink)
+                    .fixedSize()
+                }
+            }
+            SettingsSection("Performance", systemImage: "gauge.with.dots.needle.50percent") {
+                SettingsRow("Use less memory") {
+                    Toggle("Use less memory", isOn: Bindable(viewModel).lowMemoryMode)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+            }
+            SettingsSection("Welcome", systemImage: "pianokeys") {
+                SettingsRow("Welcome tour") {
+                    Button("Replay the tour", action: replayTour)
+                        .buttonStyle(.studioSecondary)
+                }
+            }
         }
     }
 
-    // MARK: - Sections
+    /// What the selected model still needs, if anything.
+    private var modelStep: String? {
+        guard MusicRenderer.isAvailable else {
+            return "Making new music needs macOS 27. Playback, your library and Mix work now."
+        }
+        guard !engine.selectedCustomModelMissing else { return nil }
+        let request = ModelDownloadRequest(variant: viewModel.ditVariant, customModel: engine.activeCustomModel, engine: engine)
+        if let name = request.downloadingName {
+            return "Downloading " + name + ". Playback, your library and Mix work meanwhile."
+        }
+        if engine.activeDownloadID != nil {
+            return "Another model is downloading. You can set up this one when it finishes."
+        }
+        if !engine.weightsExist {
+            return "Download this model to make new music. Playback, your library and Mix work without it."
+        }
+        if !engine.hasCoreAIPack {
+            return "Add this model’s Core AI pack to make new music. Playback, your library and Mix work without it."
+        }
+        return nil
+    }
 
-    private var generationSection: some View {
-        section("Generation", systemImage: "waveform") {
-            row("Music model") { MusicModelPicker(showsLabel: false) }
-            if needsModelStep {
-                row(nil) { modelAction }
+    /// The tour is a sheet on the studio window, so that window comes forward
+    /// (or opens) before the tour starts and Settings closes.
+    private func replayTour() {
+        let studio = Self.studioWindow { $0.isVisible || $0.isMiniaturized }
+        if let studio {
+            if studio.isMiniaturized { studio.deminiaturize(nil) }
+            studio.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: CantisApp.studioWindowID)
+        }
+        engine.isOnboarding = true
+        // Close Settings only once a studio window is on screen, or the app would quit with its last window.
+        // If none appears, Settings stays open.
+        Task { @MainActor in
+            for _ in 0..<40 {
+                if Self.studioWindow(where: \.isVisible) != nil {
+                    dismiss()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(50))
             }
-            if viewModel.advancedStudio {
-                row("Default starting point") {
+        }
+    }
+
+    private static func studioWindow(where matches: (NSWindow) -> Bool) -> NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(CantisApp.studioWindowID) == true && matches($0) }
+    }
+}
+
+private struct ModelsSettingsPane: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                ModelSetupCard()
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("All models", systemImage: "internaldrive")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    ModelSettingsView()
+                }
+            }
+            .padding(24)
+        }
+        .frame(width: settingsWidth, height: 620)
+    }
+}
+
+private struct AdvancedSettingsPane: View {
+    @Environment(SettingsViewModel.self) private var viewModel
+
+    var body: some View {
+        SettingsForm {
+            SettingsSection("Generation defaults", systemImage: "waveform") {
+                SettingsRow("Default starting point") {
                     Picker("Default starting point", selection: Bindable(viewModel).defaultMode) {
                         ForEach(GenerationMode.studioModes) { mode in
                             Text(mode.taskName).tag(mode)
                         }
                     }
                     .labelsHidden()
+                    .tint(StudioPalette.ink)
                     .fixedSize()
                 }
-                row("Default steps") {
+                SettingsRow("Default steps") {
                     Stepper(
                         "\(viewModel.defaultNumSteps)",
                         value: Bindable(viewModel).defaultNumSteps,
@@ -74,26 +180,22 @@ struct SettingsView: View {
                     .monospacedDigit()
                     .fixedSize()
                 }
-                row("Default schedule shift") {
-                    Picker("Default schedule shift", selection: Bindable(viewModel).defaultScheduleShift) {
-                        Text("1.0").tag(1.0)
-                        Text("2.0").tag(2.0)
-                        Text("3.0").tag(3.0)
+                SettingsRow("Default schedule shift") {
+                    StudioChips(label: "Default schedule shift", options: [1.0, 2.0, 3.0],
+                                selection: Bindable(viewModel).defaultScheduleShift) {
+                        $0.formatted(.number.precision(.fractionLength(1)))
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 160)
                 }
-                row("Default guidance") {
+                SettingsRow("Default guidance") {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 10) {
-                            Slider(value: Bindable(viewModel).defaultCfgScale, in: 1.0...20.0)
+                            StudioSlider("Default guidance", value: Bindable(viewModel).defaultCfgScale, in: 1.0...20.0,
+                                         valueText: String(format: "%.1f", viewModel.defaultCfgScale))
                                 .frame(width: 160)
-                                .accessibilityLabel("Default guidance")
-                                .accessibilityValue(String(format: "%.1f", viewModel.defaultCfgScale))
                             Text(String(format: "%.1f", viewModel.defaultCfgScale))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
                         .disabled(!viewModel.ditVariant.respectsCFG)
                         Text(viewModel.ditVariant.respectsCFG
@@ -104,101 +206,72 @@ struct SettingsView: View {
                     }
                 }
             }
-        }
-    }
-
-    private var needsModelStep: Bool {
-        !MusicRenderer.isAvailable
-            || (!engine.selectedCustomModelMissing && (!engine.weightsExist || engine.activeDownloadID != nil || !engine.hasCoreAIPack))
-    }
-
-    /// The next step for the selected model, when it still needs one.
-    @ViewBuilder
-    private var modelAction: some View {
-        if !MusicRenderer.isAvailable {
-            Text("Making new music needs macOS 27. Playback, your library and Mix work now.")
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if !engine.weightsExist || engine.activeDownloadID != nil {
-            Button("Review model download…") { showModelSetup = true }
-                .buttonStyle(.studioSecondary)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Needed to make new music. Playback, your library and Mix work without it.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                CoreAIPackInstallButton(replacing: false)
-            }
-        }
-    }
-
-    private var exportSection: some View {
-        section("Export", systemImage: "square.and.arrow.up") {
-            row("Default format") {
-                Picker("Default format", selection: Bindable(viewModel).defaultExportFormat) {
-                    ForEach(AudioExportFormat.allCases.filter(\.isAvailable)) { format in
-                        Text(format.rawValue.uppercased()).tag(format)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-        }
-    }
-
-    private var performanceSection: some View {
-        section("Performance", systemImage: "gauge.with.dots.needle.50percent") {
-            if viewModel.advancedStudio {
-                row("Quantization") {
+            SettingsSection("Performance", systemImage: "gauge.with.dots.needle.50percent") {
+                SettingsRow("Quantization") {
                     Text("FP16").foregroundStyle(.secondary)
                 }
             }
-            row("Use less memory") {
-                Toggle("Use less memory", isOn: Bindable(viewModel).lowMemoryMode)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
         }
     }
+}
 
-    private var welcomeSection: some View {
-        section("Welcome", systemImage: "pianokeys") {
-            row("Welcome tour") {
-                Button("Replay the tour") { engine.isOnboarding = true }
-                    .buttonStyle(.studioSecondary)
-            }
-        }
+// MARK: - Form builders
+
+private let settingsWidth: CGFloat = 620
+
+/// A pane's column of sections at the Settings window's width.
+private struct SettingsForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) { content }
+            .padding(24)
+            .frame(width: settingsWidth, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct SettingsSection<Content: View>: View {
+    let title: String
+    let systemImage: String
+    let content: Content
+
+    init(_ title: String, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.systemImage = systemImage
+        self.content = content()
     }
 
-    // MARK: - Form builders
-
-    private func section<Content: View>(
-        _ title: String,
-        systemImage: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: 12) {
-                content()
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(StudioPalette.rule, lineWidth: 0.7) }
+            VStack(alignment: .leading, spacing: 12) { content }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(StudioPalette.rule, lineWidth: 0.7) }
         }
     }
+}
 
-    /// A label in the shared trailing-aligned column, then its control.
-    private func row<Control: View>(_ label: String?, @ViewBuilder control: () -> Control) -> some View {
+/// A label in the shared trailing-aligned column, then its control.
+private struct SettingsRow<Control: View>: View {
+    let label: String?
+    let control: Control
+
+    init(_ label: String?, @ViewBuilder control: () -> Control) {
+        self.label = label
+        self.control = control()
+    }
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Text(label ?? "")
-                .frame(width: labelWidth, alignment: .trailing)
+                .frame(width: 170, alignment: .trailing)
                 .accessibilityHidden(label == nil)
-            control()
+            control
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

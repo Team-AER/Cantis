@@ -13,8 +13,8 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var audio: AVAudioPlayer?
     @ObservationIgnored private var clock: Task<Void, Never>?
     /// Names a file for the system's Now Playing surfaces. Takes supply their brief and style tags so
-    /// Control Centre shows the same sleeve as Library. Playback stops when the app leaves the foreground,
-    /// so these controls apply while the app is active.
+    /// Control Centre and the Lock Screen show the same sleeve as Library. Playback continues in the
+    /// background; a paused take is released when the app leaves the foreground.
     @ObservationIgnored var describe: @MainActor (URL) -> (title: String, tags: [String]) = {
         ($0.deletingPathExtension().lastPathComponent, [])
     }
@@ -78,6 +78,15 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
         }
         audio.currentTime = target
         currentTime = target
+        publishNowPlaying()
+    }
+
+    /// Pauses in place, for example when a call interrupts playback. The system may already have paused the audio.
+    func pause() {
+        guard isPlaying else { return }
+        audio?.pause()
+        updateTime()
+        stopClock()
         publishNowPlaying()
     }
 

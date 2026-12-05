@@ -26,7 +26,7 @@ struct WorkspaceActivityHost<Content: View>: View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
             .toolbar { WorkspaceToolbar(tasks: tasks, playback: playback, windowWidth: windowWidth) }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: playback?.source)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: playback?.source)
             .onChange(of: draft.state) { _, state in
                 switch state {
                 case .completed: AccessibilityNotification.Announcement("Track saved to the track library.").post()
@@ -55,14 +55,30 @@ struct WorkspaceActivityHost<Content: View>: View {
                 }, open: { openPlayer(for: track) }
             )
         }
+        // A recording has no take panel. Its row shows progress while its list is on screen.
+        let recordingsVisible = sidebar.selectedSection == .history && history.collection == .recordings
+        if !recordingsVisible, player.hasActivePlayback, player.loadedTrack == nil, let path = player.loadedPath {
+            return WorkspacePlaybackActivity(
+                source: .library, title: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent,
+                isPlaying: player.isPlaying, elapsed: player.currentTime, duration: player.duration,
+                returnLabel: "Open recordings", toggle: player.playPause, seek: { seconds in
+                    guard player.duration > 0 else { return }
+                    player.seek(to: seconds / player.duration)
+                }, open: {
+                    history.collection = .recordings
+                    sidebar.selectedSection = .history
+                }
+            )
+        }
         return nil
     }
 
     private var backgroundTasks: [WorkspaceTaskActivity] {
         var tasks: [WorkspaceTaskActivity] = []
         if draft.state.isBusy {
+            // No fraction while the model loads, so the pill sweeps rather than holding at 0 %.
             tasks.append(.init(id: "generation", title: draft.progressMessage,
-                               progress: draft.state == .generating ? draft.progress : nil,
+                               progress: draft.progressIsIndeterminate ? nil : draft.progress,
                                returnLabel: "Return to Compose", open: {
                 sidebar.selectedSection = draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio ? .audioToAudio : .generate
             }, cancel: draft.cancel))
@@ -99,6 +115,8 @@ struct WorkspaceActivityHost<Content: View>: View {
     private func openPlayer(for track: GeneratedTrack?) {
         guard let track, !track.isDeleted, track.modelContext != nil else { return }
         if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
+        // The player shows a take, so Library shows takes beside it.
+        history.collection = .takes
         history.selectedTrack = track
         sidebar.showPlayer = true
     }

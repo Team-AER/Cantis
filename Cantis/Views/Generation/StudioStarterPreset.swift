@@ -70,10 +70,11 @@ struct StudioStarterPreset: Identifiable, Equatable {
     var styles: String { tags.prefix(2).map(\.capitalized).joined(separator: " · ") }
     var length: String { Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) }
 
+    /// A brief that is still typing in counts as written.
     @MainActor
     func matches(_ draft: GenerationViewModel) -> Bool {
-        draft.prompt == prompt && draft.lyrics == lyricTemplate && draft.tags == tags
-            && draft.duration == duration && draft.variance == variance
+        (draft.typingBrief ?? draft.prompt) == prompt && draft.lyrics == lyricTemplate && draft.tags == tags
+            && draft.duration == duration
     }
 
     @MainActor
@@ -91,17 +92,24 @@ struct StudioStarterPreset: Identifiable, Equatable {
 struct StudioPresetJacket: View {
     let preset: StudioStarterPreset
     var selected = false
+    /// Pressed in while its brief types into the draft.
+    var pressed = false
     var ghost = false
     var hint = "Write this brief into your draft."
     let apply: () -> Void
 
     @State private var hovered = false
+    #if DEBUG
+    @Environment(\.studioDemoKey) private var demoKey
+    #endif
+    @Environment(\.studioDemoHovered) private var demoHovered
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: apply) {
             VStack(alignment: .leading, spacing: 9) {
                 RecordSleeve(name: preset.name, tags: preset.tags, lifted: hovered || selected)
+                    .scaleEffect(pressed ? 0.98 : 1)
                     .opacity(ghost && !hovered ? 0.42 : 1)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
@@ -130,8 +138,13 @@ struct StudioPresetJacket: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
+        #if DEBUG
+        .onChange(of: hovered) { _, now in DemoMouse.noteHover(demoKey, now) }
+        #endif
+        .onAppear { if demoHovered { hovered = true } }
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
+        .animation(reduceMotion ? nil : StudioMotion.hover, value: selected)
+        .animation(reduceMotion ? nil : StudioMotion.tapBounce, value: pressed)
         .help(preset.summary)
         .accessibilityLabel(preset.name)
         .accessibilityValue("\(preset.summary), \(Int(preset.duration)) seconds")

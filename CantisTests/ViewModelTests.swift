@@ -51,6 +51,39 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.tags, ["rock"])
     }
 
+    // MARK: - Preset brief typing
+
+    func testPresetBriefTypesOnAndFinishesWithTheWholeBrief() async throws {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.typeBrief("Warm tape piano", over: .milliseconds(120))
+        XCTAssertEqual(draft.prompt, "W")
+        XCTAssertEqual(draft.typingBrief, "Warm tape piano")
+        XCTAssertNil(draft.missingInput, "The brief being typed counts, so Generate stays available.")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(draft.prompt, "Warm tape piano")
+        XCTAssertNil(draft.typingBrief)
+    }
+
+    func testEditingTheBriefStopsTypingWhereItStands() async throws {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.typeBrief("Warm tape piano", over: .seconds(5))
+        draft.prompt = "My own words"
+        XCTAssertNil(draft.typingBrief)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(draft.prompt, "My own words")
+    }
+
+    func testFinishingOrRestartingTypingLeavesOneWholeBrief() async throws {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.typeBrief("First brief", over: .seconds(5))
+        draft.typeBrief("Second brief", over: .seconds(5))
+        draft.finishTypingBrief()
+        XCTAssertEqual(draft.prompt, "Second brief")
+        XCTAssertNil(draft.typingBrief)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(draft.prompt, "Second brief")
+    }
+
     func testBlankDraftAndExplicitExample() {
         let draft = GenerationViewModel(engine: NativeInferenceEngine())
         XCTAssertTrue(draft.prompt.isEmpty && draft.lyrics.isEmpty && draft.tags.isEmpty)
@@ -418,7 +451,7 @@ final class ViewModelTests: XCTestCase {
         sidebar.hasLibraryActivity = { true }
         sidebar.selectedSection = .soundLibrary
         XCTAssertFalse(sidebar.showPlayer)
-        sidebar.selectedSection = .settings
+        sidebar.selectedSection = .musicEditor
         XCTAssertFalse(sidebar.showPlayer)
         sidebar.selectedSection = .history
         XCTAssertTrue(sidebar.showPlayer)
@@ -429,7 +462,7 @@ final class ViewModelTests: XCTestCase {
         sidebar.selectedSection = .generate
         XCTAssertTrue(sidebar.showPlayer)
 
-        sidebar.selectedSection = .settings
+        sidebar.selectedSection = .musicEditor
         sidebar.hasLibraryActivity = { false }
         sidebar.selectedSection = .generate
         XCTAssertFalse(sidebar.showPlayer)

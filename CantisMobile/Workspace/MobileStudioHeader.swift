@@ -54,4 +54,53 @@ struct MobileStudioHeader<Details: View, Artwork: View>: View {
 @MainActor @Observable
 final class MobileSleeveSession {
     var hasPresented = false
+    /// The take Compose is pressing on screen. Until Compose hands its sleeve over, Compose's take-ready pill waits.
+    var pressing: UUID?
+    /// A pressed take's sleeve on its way from Compose's pressing into the take-ready pill.
+    var handoff: MobileSleeveHandoff?
+    /// A finished take's sleeve leaving the take-ready pill for the take's page in Library, which flies it.
+    var opening: MobileSleeveOpening?
+    /// A sleeve on its way into a take page's jacket, from Library's grid or from the take-ready pill.
+    var flight: MobileSleeveFlight?
+}
+
+/// A take's sleeve on its way into its page's jacket, in global coordinates. It is drawn at its origin until the
+/// page's jacket has been laid out, then travels there on `arrival`.
+struct MobileSleeveFlight {
+    let token = UUID()
+    let id: UUID
+    let title: String
+    let tags: [String]
+    let origin: CGRect
+    /// A short hop across the page from the grid, or the longer travel from the pill.
+    let arrival: Animation
+    /// The sleeve left a place in Library's grid, which stays empty until it lands.
+    let fromGrid: Bool
+    var destination: CGRect?
+
+    init(take: RenderMeasurement, origin: CGRect, arrival: Animation, fromGrid: Bool) {
+        id = take.id
+        title = take.libraryTitle
+        tags = take.libraryTags
+        self.origin = origin
+        self.arrival = arrival
+        self.fromGrid = fromGrid
+    }
+}
+
+/// Where a finished take's sleeve sat in the take-ready pill when it was opened, in global coordinates.
+struct MobileSleeveOpening: Equatable {
+    let id: UUID
+    let origin: CGRect
+}
+
+/// A finished take's sleeve leaving Compose's pressing for the take-ready pill, in global coordinates. The
+/// destination is known once the pill has been laid out.
+struct MobileSleeveHandoff: Equatable {
+    let id: UUID
+    let title: String
+    let tags: [String]
+    let origin: CGRect
+    var destination: CGRect?
+    var landed = false
 }

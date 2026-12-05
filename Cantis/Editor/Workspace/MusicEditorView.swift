@@ -70,18 +70,15 @@ struct MusicEditorView: View {
             .studioPageWidth()
         }
         .background(StudioPalette.backdrop)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showingMixer)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: showingMixer)
         .overlay {
             if isTargeted {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.ink, style: .init(lineWidth: 2, dash: [6, 4]))
                     .padding(8).allowsHitTesting(false)
             }
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard !model.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-            model.importFiles(urls)
-            return true
-        } isTargeted: { isTargeted = $0 }
+        .onDrop(of: AudioDropDelegate.types, delegate: pageDrop)
+        .studioDemoDropTarget("mix-page", pageDrop)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): model.importFiles(urls)
@@ -199,7 +196,7 @@ struct MusicEditorView: View {
             Button("Generate…", systemImage: "waveform.badge.plus") { generate(nil, false) }
                 .accessibilityIdentifier("editor-generate")
             Menu {
-                Button("Check mix…", systemImage: "waveform.path") {
+                Button("Mix check…", systemImage: "waveform.path") {
                     model.endMixAudition()
                     mixCheck = MixCheckRequest(trackID: model.selectedID, position: model.playback.position)
                 }.accessibilityIdentifier("editor-check-mix")
@@ -245,6 +242,7 @@ struct MusicEditorView: View {
                     .buttonStyle(.plain).accessibilityLabel("Return to start").help("Return to start")
                 Button(action: model.togglePlayback) {
                     Image(systemName: model.isPlaybackRequested ? "pause.fill" : "play.fill")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 32)
                         .foregroundStyle(.black).background(.white, in: .circle)
                 }.buttonStyle(.plain)
@@ -349,7 +347,31 @@ struct MusicEditorView: View {
             }
             .coordinateSpace(.named(trackReorderSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
+            // Audio dropped on the lanes lands between them: the hovered half of a lane shows the
+            // insertion line, and a drop below the last lane adds to the end.
+            .onDrop(of: AudioDropDelegate.types, delegate: laneDrop)
+            .studioDemoDropTarget("mix-lanes", laneDrop)
         }.disabled(model.busy)
+    }
+
+    /// Anywhere on the page, including an empty mix: the audio is added after the last track.
+    private var pageDrop: AudioDropDelegate {
+        AudioDropDelegate(enabled: !model.busy, targeted: { isTargeted = $0 }) { audio, _ in
+            model.importFiles(audio)
+        }
+    }
+
+    private var laneDrop: AudioDropDelegate {
+        AudioDropDelegate(enabled: !model.busy, hover: { location in
+            let target = location.flatMap { insertion(at: $0, moving: []) }
+            if target != trackInsertion { trackInsertion = target }
+        }) { audio, location in
+            let target = insertion(at: location, moving: [])
+            let index = target.flatMap { target in
+                trackIDs.firstIndex(of: target.trackID).map { $0 + (target.edge == .bottom ? 1 : 0) }
+            }
+            model.importFiles(audio, at: index)
+        }
     }
 
     private func updateTrackDrag(_ drag: EditorTrackDrag, moving ids: Set<UUID>) {
@@ -360,7 +382,7 @@ struct MusicEditorView: View {
         case .dropped(let location):
             trackInsertion = nil
             guard let target = insertion(at: location, moving: ids) else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+            withAnimation(reduceMotion ? nil : StudioMotion.quick) {
                 model.reorderTracks(ids, beside: target.trackID, after: target.edge == .bottom)
             }
         case .cancelled:

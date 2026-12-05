@@ -3,6 +3,30 @@ import XCTest
 @testable import CantisMobile
 
 final class MobileLibraryStoreTests: XCTestCase {
+    func testDeletingATakeRemovesItsFolderAndFavorite() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = MobileLibraryStore(root: directory.appending(path: "library"))
+        let id = UUID()
+        let renders = directory.appending(path: "Renders")
+        let folder = renders.appending(path: id.uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: folder.appending(path: "track.wav"))
+        try await store.setFavorite(id, isFavorite: true)
+
+        try await store.deleteTake(id, in: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: renders.path), [])
+        let favorites = await store.contents().favorites
+        XCTAssertFalse(favorites.contains(id))
+
+        // A deletion interrupted after its rename is finished by the next sweep.
+        let leftover = renders.appending(path: ".deleting-" + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        await store.sweepDiscardedTakes(in: renders)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
+    }
+
     func testImportingTheSameFileTwiceReusesTheExistingRecording() async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

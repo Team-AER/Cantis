@@ -4,6 +4,9 @@ struct CompositionBrief: View {
     let action: StudioAction
     var redraw = false
     let showSetup: () -> Void
+    /// What the render is doing, set on the Length row between the chips and Generate so a render starting or
+    /// ending never adds a row.
+    var status: AnyView? = nil
 
     @Environment(GenerationViewModel.self) private var draft
 
@@ -31,14 +34,18 @@ struct CompositionBrief: View {
                 AudioImportView()
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    lengthControl
-                    Spacer(minLength: 0)
+                HStack(alignment: .center, spacing: 18) {
+                    // The chips keep their one-line layout; the status takes what is left.
+                    lengthControl.fixedSize(horizontal: true, vertical: false)
+                    statusSlot(minimum: 120)
                     renderAction
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     lengthControl
-                    renderAction.frame(maxWidth: .infinity, alignment: .trailing)
+                    HStack(alignment: .center, spacing: 18) {
+                        statusSlot(minimum: 0)
+                        renderAction
+                    }
                 }
             }
             if !draft.mode.requiresSourceAudio && draft.duration > 240 {
@@ -46,6 +53,14 @@ struct CompositionBrief: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// The status takes the room between the chips and the action, or is a spacer when there is none.
+    private func statusSlot(minimum: CGFloat) -> some View {
+        Group {
+            if let status { status } else { Color.clear.frame(height: 1) }
+        }
+        .frame(minWidth: status == nil ? 0 : minimum, maxWidth: .infinity, alignment: .leading)
     }
 
     private var renderAction: some View {
@@ -136,7 +151,7 @@ struct StudioWritingField: View {
                                   lineWidth: focused ? 1.5 : 1)
                     .allowsHitTesting(false)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
+            .animation(reduceMotion ? nil : StudioMotion.hover, value: focused)
     }
 }
 
@@ -168,28 +183,24 @@ private struct DurationSelector: View {
     }
 
     private var choices: some View {
-        HStack(spacing: 1) {
+        StudioChipTray {
             ForEach(options, id: \.self) { seconds in
-                Button {
+                StudioChip(selected: Double(seconds) == duration, highlight: selection) {
                     duration = Double(seconds)
                 } label: {
                     Text(seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m")
                         .frame(minWidth: 28).padding(.horizontal, 3)
-                        .frame(height: 25)
-                        .background { if Double(seconds) == duration { highlight } }
-                        .contentShape(.rect)
                 }
                 .accessibilityLabel("\(seconds) seconds")
-                .accessibilityAddTraits(Double(seconds) == duration ? .isSelected : [])
             }
-            Button { showExact = true } label: {
+            StudioChip(selected: isCustom, highlight: selection) {
+                showExact = true
+            } label: {
                 HStack(spacing: 3) {
                     Text(isCustom ? "\(Int(duration))s" : "Custom")
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                 }
-                .padding(.horizontal, 7).frame(height: 25)
-                .background { if isCustom { highlight } }
-                .contentShape(.rect)
+                .padding(.horizontal, 7)
             }
             .accessibilityLabel("Set exact length")
             .accessibilityValue("\(Int(duration)) seconds")
@@ -197,18 +208,7 @@ private struct DurationSelector: View {
                 ExactDurationEditor(duration: $duration)
             }
         }
-        .font(.caption.weight(.medium).monospacedDigit())
-        .buttonStyle(.plain)
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.06)))
-        .fixedSize()
-        .animation(reduceMotion ? nil : .smooth(duration: 0.21), value: duration)
-    }
-
-    private var highlight: some View {
-        RoundedRectangle(cornerRadius: 5)
-            .fill(StudioPalette.cobalt.opacity(0.52))
-            .matchedGeometryEffect(id: "length", in: selection)
+        .animation(reduceMotion ? nil : StudioMotion.select, value: duration)
     }
 }
 

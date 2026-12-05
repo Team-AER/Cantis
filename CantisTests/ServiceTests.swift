@@ -121,6 +121,22 @@ final class ServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testHistoryServiceFindsTheTakeForADroppedFile() throws {
+        let container = try makeInMemoryContainer()
+        let service = HistoryService(context: container.mainContext)
+        let take = makeTrack()
+        take.title = "Rainy Sunday"
+        take.audioFilePath = "generated-\(UUID().uuidString).wav"
+        try service.insert(take)
+        try service.insert(makeTrack())
+        let generated = FileUtilities.generatedAudioDirectory
+
+        XCTAssertEqual(service.track(forAudioAt: generated.appending(path: take.audioFilePath!))?.title, "Rainy Sunday")
+        XCTAssertNil(service.track(forAudioAt: generated.appending(path: "generated-other.wav")))
+        XCTAssertNil(service.track(forAudioAt: FileManager.default.temporaryDirectory.appending(path: take.audioFilePath!)))
+    }
+
+    @MainActor
     func testHistoryServiceDeleteRemovesRow() throws {
         let container = try makeInMemoryContainer()
         let service = HistoryService(context: container.mainContext)

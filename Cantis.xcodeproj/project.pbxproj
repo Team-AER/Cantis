@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		D5CB00000000000000000001 /* StudioArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000001 /* StudioArtwork.swift */; };
 		D5CB00000000000000000002 /* StudioPressing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000002 /* StudioPressing.swift */; };
+		D5CB0000000000000000A001 /* StudioMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000A001 /* StudioMotion.swift */; };
 		D5CB00000000000000000003 /* StudioInstrument.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000003 /* StudioInstrument.swift */; };
 		D5CB00000000000000000004 /* RecordSleeve.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000004 /* RecordSleeve.swift */; };
 		D5CB00000000000000000005 /* StudioSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000005 /* StudioSlider.swift */; };
@@ -44,6 +45,7 @@
 		31F83C53BF7C984140470BB7 /* RenderMeasurement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B383853AF04F965842CFF1 /* RenderMeasurement.swift */; };
 		9B7F7E9F5FAAB20DF9AAA852 /* Decoders in Resources */ = {isa = PBXBuildFile; fileRef = 30170F3E0FD43494BD373645 /* Decoders */; };
 		3181816AB5D6D7EC23B02BD8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6AD9355641BFE7DE8950A552 /* Assets.xcassets */; };
+		A1C0FF1C0000000000000002 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1C0FF1C0000000000000001 /* AppIcon.icon */; };
 		2310A67FE53925A9A123FCF5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 76DF7F81C9962696C702BDA5 /* PrivacyInfo.xcprivacy */; };
 		C7194463F8DB238A4BD2A562 /* MixSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90805B0DA8A5E36CB5633DC5 /* MixSession.swift */; };
 		BBD0A12F068AA1C678946B63 /* MixSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DF97D27665761763F6B6A38 /* MixSessionStore.swift */; };
@@ -76,6 +78,7 @@
 /* Begin PBXFileReference section */
 		D5CA00000000000000000001 /* StudioArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioArtwork.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA00000000000000000002 /* StudioPressing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioPressing.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000A001 /* StudioMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioMotion.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA00000000000000000003 /* StudioInstrument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioInstrument.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA00000000000000000004 /* RecordSleeve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/RecordSleeve.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA00000000000000000005 /* StudioSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioSlider.swift"; sourceTree = SOURCE_ROOT; };
@@ -105,6 +108,7 @@
 		19B383853AF04F965842CFF1 /* RenderMeasurement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CantisMobile/RenderMeasurement.swift"; sourceTree = SOURCE_ROOT; };
 		30170F3E0FD43494BD373645 /* Decoders */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "CantisMobile/Decoders"; sourceTree = SOURCE_ROOT; };
 		6AD9355641BFE7DE8950A552 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Cantis/Resources/Assets.xcassets"; sourceTree = SOURCE_ROOT; };
+		A1C0FF1C0000000000000001 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = "Cantis/Resources/AppIcon.icon"; sourceTree = SOURCE_ROOT; };
 		76DF7F81C9962696C702BDA5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "CantisMobile/PrivacyInfo.xcprivacy"; sourceTree = SOURCE_ROOT; };
 		293590EB287A4227B37612AA /* CantisMobile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "CantisMobile/CantisMobile.entitlements"; sourceTree = SOURCE_ROOT; };
 		5CEE3FD9A851EE3B27810A69 /* Cantis.app (iOS) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cantis.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -134,6 +138,7 @@
 			membershipExceptions = (
 				Entitlements.plist,
 				Info.plist,
+				Resources/AppIcon.icns,
 			);
 			target = 1C7263562FA2955B007D20ED /* Cantis */;
 		};
@@ -220,6 +225,7 @@
 				29CE29386AA4D8B354062900 /* CantisMobileApp.swift */,
 				D5CA00000000000000000001 /* StudioArtwork.swift */,
 				D5CA00000000000000000002 /* StudioPressing.swift */,
+				D5CA0000000000000000A001 /* StudioMotion.swift */,
 				D5CA00000000000000000003 /* StudioInstrument.swift */,
 				D5CA00000000000000000004 /* RecordSleeve.swift */,
 				D5CA00000000000000000005 /* StudioSlider.swift */,
@@ -229,6 +235,7 @@
 				19B383853AF04F965842CFF1 /* RenderMeasurement.swift */,
 				30170F3E0FD43494BD373645 /* Decoders */,
 				6AD9355641BFE7DE8950A552 /* Assets.xcassets */,
+				A1C0FF1C0000000000000001 /* AppIcon.icon */,
 				76DF7F81C9962696C702BDA5 /* PrivacyInfo.xcprivacy */,
 				3523360372E0E94F9B5E1FF0 /* Workspace */,
 				0E63C8E08DFE9A839FD88D43 /* Compose */,
@@ -368,6 +375,7 @@
 				48B47BFB1D306837ACE2A3EC /* starter_presets.json in Resources */,
 				9B7F7E9F5FAAB20DF9AAA852 /* Decoders in Resources */,
 				3181816AB5D6D7EC23B02BD8 /* Assets.xcassets in Resources */,
+				A1C0FF1C0000000000000002 /* AppIcon.icon in Resources */,
 				2310A67FE53925A9A123FCF5 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -421,6 +429,7 @@
 				6D8BCFCAAE280EE212D1D0CD /* CantisMobileApp.swift in Sources */,
 				D5CB00000000000000000001 /* StudioArtwork.swift in Sources */,
 				D5CB00000000000000000002 /* StudioPressing.swift in Sources */,
+				D5CB0000000000000000A001 /* StudioMotion.swift in Sources */,
 				D5CB00000000000000000003 /* StudioInstrument.swift in Sources */,
 				D5CB00000000000000000004 /* RecordSleeve.swift in Sources */,
 				D5CB00000000000000000005 /* StudioSlider.swift in Sources */,

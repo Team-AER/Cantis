@@ -217,14 +217,15 @@ final class TurboLoRATrainer {
         return lossValue
     }
 
-    func saveAdapter(to url: URL, trainingJobID: UUID? = nil) throws {
-        try save(to: url, checkpoint: false, trainingJobID: trainingJobID)
+    /// Annotations describe the version for the library. They never replace the adapter's own keys.
+    func saveAdapter(to url: URL, trainingJobID: UUID? = nil, annotations: [String: String] = [:]) throws {
+        try save(to: url, checkpoint: false, trainingJobID: trainingJobID, annotations: annotations)
     }
     func saveCheckpoint(to url: URL) throws { try save(to: url, checkpoint: true) }
     func restoreAdapter(from url: URL) throws { try restore(from: url, checkpoint: false) }
     func restoreCheckpoint(from url: URL) throws { try restore(from: url, checkpoint: true) }
 
-    private func save(to url: URL, checkpoint: Bool, trainingJobID: UUID? = nil) throws {
+    private func save(to url: URL, checkpoint: Bool, trainingJobID: UUID? = nil, annotations: [String: String] = [:]) throws {
         var tensors: [String: MLXArray] = [:]
         for (key, factor) in factorArrays {
             tensors["decoder." + key] = factor
@@ -239,6 +240,7 @@ final class TurboLoRATrainer {
             "dropout": String(dropout), "learningRate": String(learningRate), "steps": String(completedSteps), "seed": String(seed),
         ]
         if let trainingJobID { metadata["trainingJobID"] = trainingJobID.uuidString }
+        metadata.merge(annotations) { own, _ in own }
         try MLX.saveToData(arrays: tensors, metadata: metadata).write(to: url, options: .atomic)
     }
 

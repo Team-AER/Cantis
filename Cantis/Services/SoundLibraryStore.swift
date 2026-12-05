@@ -11,6 +11,10 @@ actor SoundLibraryStore {
 
     nonisolated func directory(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString) }
     nonisolated func adapterDirectory(_ id: UUID) -> URL { directory(id).appendingPathComponent("Adapter") }
+    nonisolated func versionsDirectory(_ id: UUID) -> URL { adapterDirectory(id).appendingPathComponent("Versions") }
+    nonisolated func versionURL(_ versionID: UUID, in id: UUID) -> URL {
+        versionsDirectory(id).appendingPathComponent(versionID.uuidString + "." + SoundVersionArchive.fileExtension)
+    }
     nonisolated func clipURL(_ clip: SoundSourceClip, in id: UUID) -> URL {
         directory(id).appendingPathComponent("Clips").appendingPathComponent(clip.filename)
     }
@@ -32,7 +36,12 @@ actor SoundLibraryStore {
             }
             guard let id = UUID(uuidString: folder.lastPathComponent) else { continue }
             do {
-                let sound = try project(id)
+                var sound = try project(id)
+                do {
+                    let reconciled = try reconcileVersions(of: sound)
+                    sound = reconciled.project
+                    listing.issues += reconciled.issues
+                } catch { listing.issues.append("Couldn’t check the versions of \(sound.name): \(error.localizedDescription)") }
                 listing.projects.append(sound)
                 do { try discardUncommittedCopies(in: sound) }
                 catch { listing.issues.append("Couldn’t clean up unfinished imports for \(sound.name): \(error.localizedDescription)") }
@@ -47,6 +56,7 @@ actor SoundLibraryStore {
         let value = try JSONDecoder().decode(SoundProject.self, from: Data(contentsOf: url))
         guard value.id == id,
               Set(value.clips.map(\.id)).count == value.clips.count,
+              Set(value.versions.map(\.id)).count == value.versions.count,
               value.clips.allSatisfy({ $0.fileExtension == Self.safeExtension($0.fileExtension) && $0.duration.isFinite && $0.duration > 0 && (0...$0.latestExcerptStart).contains($0.trainingStart) })
         else { throw LibraryError.invalidProject }
         return value
@@ -125,9 +135,222 @@ actor SoundLibraryStore {
         if files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
     }
 
-    private func commit(_ value: SoundProject) throws {
+    // MARK: - Versions
+
+    /// Record a version whose adapter is already at `versionURL`. Committing the same version again
+    /// keeps its press number and any name or note the musician gave it in the meantime.
+    @discardableResult
+    func commitVersion(_ version: SoundVersion, to id: UUID, activate: Bool = true) throws -> SoundVersion {
+        var value = try project(id)
+        guard files.fileExists(atPath: versionURL(version.id, in: id).path) else { throw LibraryError.missingVersion }
+        var record = version
+        record.name = record.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = value.versions.firstIndex(where: { $0.id == version.id }) {
+            let existing = value.versions.remove(at: index)
+            record.number = existing.number
+            if record.name.isEmpty || existing.name != SoundVersion.defaultName(existing.number) { record.name = existing.name }
+            if !existing.note.isEmpty { record.note = existing.note }
+        }
+        Self.press(&record, in: &value)
+        value.versions.append(record)
+        value.versions.sort { $0.number > $1.number }
+        if activate || value.version(value.activeVersionID) == nil { value.activeVersionID = record.id }
+        try commit(value)
+        return record
+    }
+
+    /// An empty name returns the version to its default, "Version N".
+    func renameVersion(_ versionID: UUID, in id: UUID, to name: String) throws {
+        var value = try project(id)
+        guard let index = value.versions.firstIndex(where: { $0.id == versionID }) else { throw LibraryError.missingVersion }
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(SoundVersion.maximumNameLength))
+        value.versions[index].name = trimmed.isEmpty ? SoundVersion.defaultName(value.versions[index].number) : trimmed
+        try commit(value)
+        relabel(value.versions[index], in: id)
+    }
+
+    func editVersionNote(_ versionID: UUID, in id: UUID, note: String) throws {
+        var value = try project(id)
+        guard let index = value.versions.firstIndex(where: { $0.id == versionID }) else { throw LibraryError.missingVersion }
+        value.versions[index].note = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(SoundVersion.maximumNoteLength))
+        try commit(value)
+        relabel(value.versions[index], in: id)
+    }
+
+    /// Write the name and note into the version's file too, so an older build or a lost manifest
+    /// still finds them. The manifest is the record; this copy is best effort. Only the header is
+    /// rewritten and the file is replaced atomically, so a renderer holding the old file is unaffected.
+    private func relabel(_ version: SoundVersion, in id: UUID) {
+        let url = versionURL(version.id, in: id)
+        try? SoundVersionArchive.copy(url, to: url, adding: SoundVersionArchive.labelMetadata(for: version))
+    }
+
+    func setActiveVersion(_ versionID: UUID, in id: UUID) throws {
+        var value = try project(id)
+        guard value.version(versionID) != nil else { throw LibraryError.missingVersion }
+        value.activeVersionID = versionID
+        try commit(value)
+    }
+
+    /// Remove one version. The training lock keeps a running job from losing the version it
+    /// continues from. The file is set aside before the manifest commit so a failed removal can
+    /// never bring the version back to the shelf.
+    @discardableResult
+    func deleteVersion(_ versionID: UUID, from id: UUID) throws -> SoundProject {
+        let lease = try SoundTrainingWorkspace(output: adapterDirectory(id))
+        return try withExtendedLifetime(lease) {
+            var value = try project(id)
+            guard let index = value.versions.firstIndex(where: { $0.id == versionID }) else { throw LibraryError.missingVersion }
+            let file = versionURL(versionID, in: id)
+            let detached = versionsDirectory(id).appendingPathComponent(".deleting-" + file.lastPathComponent)
+            let moved = files.fileExists(atPath: file.path)
+            if moved { try files.moveItem(at: file, to: detached) }
+            value.versions.remove(at: index)
+            if value.activeVersionID == versionID { value.activeVersionID = value.versions.first?.id }
+            do { try commit(value) }
+            catch {
+                if moved { try? files.moveItem(at: detached, to: file) }
+                throw error
+            }
+            if moved { try? files.removeItem(at: detached) }
+            // A job marker that published this version must not come back as a paused run.
+            SoundTrainingWorkspace.discardJob(publishing: versionID, output: adapterDirectory(id))
+            return value
+        }
+    }
+
+    /// A version's file as it is exported, for a save dialog to write.
+    func exportData(_ versionID: UUID, in id: UUID) throws -> Data {
+        guard let version = try project(id).version(versionID) else { throw LibraryError.missingVersion }
+        return try SoundVersionArchive.relabeled(versionURL(versionID, in: id), adding: SoundVersionArchive.exportMetadata(for: version))
+    }
+
+    /// Write a copy of a version, with its name, note and training record in the file's metadata.
+    func exportVersion(_ versionID: UUID, in id: UUID, to destination: URL) throws {
+        guard let version = try project(id).version(versionID) else { throw LibraryError.missingVersion }
+        let access = destination.startAccessingSecurityScopedResource()
+        defer { if access { destination.stopAccessingSecurityScopedResource() } }
+        try SoundVersionArchive.copy(versionURL(versionID, in: id), to: destination,
+                                     adding: SoundVersionArchive.exportMetadata(for: version))
+    }
+
+    /// Add an exported version file to a sound as its newest pressing.
+    @discardableResult
+    func importVersion(from source: URL, into id: UUID) throws -> SoundVersion {
+        var value = try project(id)
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        // Check the file before copying any of it.
+        let resolved = source.resolvingSymlinksInPath()
+        let properties = try resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard properties.isRegularFile == true else { throw SoundVersionArchive.InvalidAdapter("This isn’t a file Cantis can import.") }
+        guard let size = properties.fileSize, size <= SoundVersionArchive.maximumFileSize else {
+            throw SoundVersionArchive.InvalidAdapter("This file is far larger than a Cantis sound version.")
+        }
+        try SoundVersionArchive.validate(resolved)
+        let versionID = UUID()
+        let folder = versionsDirectory(id)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let staged = folder.appendingPathComponent(".importing-\(versionID.uuidString).\(SoundVersionArchive.fileExtension)")
+        let destination = versionURL(versionID, in: id)
+        try files.copyItem(at: resolved, to: staged)
+        let metadata: [String: String]
+        do {
+            metadata = try SoundVersionArchive.validate(staged).metadata
+            try files.moveItem(at: staged, to: destination)
+        } catch {
+            try? files.removeItem(at: staged)
+            throw error
+        }
+        var version = SoundVersionArchive.version(from: metadata, id: versionID,
+                                                  fallbackName: source.deletingPathExtension().lastPathComponent,
+                                                  createdAt: .now, origin: .imported)
+        Self.press(&version, in: &value)
+        value.versions.insert(version, at: 0)
+        if value.version(value.activeVersionID) == nil { value.activeVersionID = version.id }
+        do { try commit(value) }
+        catch { try? files.removeItem(at: destination); throw error }
+        return version
+    }
+
+    /// Bring the manifest and the version files into agreement: move a pre-versions adapter onto the
+    /// shelf as its first version, adopt version files a stopped process never recorded, drop entries
+    /// whose file has gone and keep an active version whenever any exist.
+    func reconcileVersions(of project: SoundProject) throws -> (project: SoundProject, issues: [String]) {
+        var value = project
+        var issues: [String] = []
+        var changed = false
+        let folder = versionsDirectory(project.id)
+        let legacy = adapterDirectory(project.id).appendingPathComponent("adapter.safetensors")
+        var migrated: UUID?
+        if files.fileExists(atPath: legacy.path) {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            // Reuse the training job's ID so a job marker left from before the move still reads as finished.
+            var versionID = (try? SafetensorsReader(url: legacy))?.metadata[SoundVersionArchive.Key.trainingJobID].flatMap(UUID.init) ?? UUID()
+            if value.version(versionID) != nil || files.fileExists(atPath: versionURL(versionID, in: project.id).path) { versionID = UUID() }
+            try files.moveItem(at: legacy, to: versionURL(versionID, in: project.id))
+            migrated = versionID
+        }
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .creationDateKey]
+        let entries = files.fileExists(atPath: folder.path)
+            ? try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) : []
+        var orphans: [(url: URL, id: UUID, created: Date)] = []
+        for entry in entries {
+            let name = entry.lastPathComponent
+            if name.hasPrefix(".deleting-") || name.hasPrefix(".importing-") {
+                try? files.removeItem(at: entry)
+                continue
+            }
+            guard entry.pathExtension == SoundVersionArchive.fileExtension,
+                  let versionID = UUID(uuidString: entry.deletingPathExtension().lastPathComponent),
+                  value.version(versionID) == nil,
+                  let properties = try? entry.resourceValues(forKeys: keys), properties.isRegularFile == true else { continue }
+            orphans.append((entry, versionID, properties.creationDate ?? .now))
+        }
+        for orphan in orphans.sorted(by: { $0.created < $1.created }) {
+            guard let reader = try? SoundVersionArchive.validate(orphan.url) else {
+                // Set it aside under a name the shelf ignores, so it is reported once and kept for recovery.
+                let quarantined = folder.appendingPathComponent(".unreadable-" + orphan.url.lastPathComponent)
+                try? files.moveItem(at: orphan.url, to: quarantined)
+                issues.append("A version file of \(project.name), \(orphan.url.lastPathComponent), couldn’t be read. It was set aside as \(quarantined.lastPathComponent) in the sound’s Versions folder.")
+                continue
+            }
+            var version = SoundVersionArchive.version(from: reader.metadata, id: orphan.id, fallbackName: "",
+                                                      createdAt: orphan.created,
+                                                      origin: orphan.id == migrated ? .migrated : .trained)
+            Self.press(&version, in: &value)
+            value.versions.append(version)
+            changed = true
+        }
+        let present = value.versions.filter { files.fileExists(atPath: versionURL($0.id, in: project.id).path) }
+        if present.count != value.versions.count {
+            let lost = value.versions.count - present.count
+            issues.append((lost == 1 ? "A version" : "\(lost) versions") + " of \(project.name) went missing from this Mac and left the shelf.")
+            value.versions = present
+            changed = true
+        }
+        value.versions.sort { $0.number > $1.number }
+        if value.version(value.activeVersionID) == nil, value.activeVersionID != value.versions.first?.id {
+            value.activeVersionID = value.versions.first?.id
+            changed = true
+        }
+        // Housekeeping is not an edit, so the library's order stays as the musician left it.
+        if changed { try commit(value, touch: false) }
+        return (value, issues)
+    }
+
+    /// Give a version its press number and, without a chosen name, the default "Version N".
+    private static func press(_ version: inout SoundVersion, in project: inout SoundProject) {
+        if version.number <= 0 { version.number = project.nextVersionNumber }
+        project.pressings = max(project.pressings, version.number)
+        if version.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            version.name = SoundVersion.defaultName(version.number)
+        }
+    }
+
+    private func commit(_ value: SoundProject, touch: Bool = true) throws {
         var latest = value
-        latest.updatedAt = .now
+        if touch { latest.updatedAt = .now }
         let data = try JSONEncoder().encode(latest)
         try data.write(to: directory(value.id).appendingPathComponent("project.json"), options: .atomic)
     }
@@ -190,7 +413,7 @@ actor SoundLibraryStore {
     }
 
     private enum LibraryError: LocalizedError {
-        case emptyName, invalidProject, invalidAudio, invalidExcerpt, duplicate, missingClip
+        case emptyName, invalidProject, invalidAudio, invalidExcerpt, duplicate, missingClip, missingVersion
         var errorDescription: String? {
             switch self {
             case .emptyName: "Enter a name for your sound."
@@ -199,6 +422,7 @@ actor SoundLibraryStore {
             case .invalidExcerpt: "Choose a passage within this recording."
             case .duplicate: "This recording is already in the sound."
             case .missingClip: "This clip has already been removed."
+            case .missingVersion: "This version is no longer on the shelf."
             }
         }
     }

@@ -3,10 +3,19 @@ import SwiftUI
 @main
 struct CantisMobileApp: App {
     @State private var studio = MobileStudio()
-    @State private var player = MobilePlayer()
-    @State private var mix = MobileMixStudio()
+    @State private var player: MobilePlayer
+    @State private var mix: MobileMixStudio
     @State private var installer = MobilePackInstaller()
+    private let audio: MobileAudioSession
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        let player = MobilePlayer()
+        let mix = MobileMixStudio()
+        _player = State(initialValue: player)
+        _mix = State(initialValue: mix)
+        audio = MobileAudioSession(player: player, mix: mix)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +23,8 @@ struct CantisMobileApp: App {
                 .preferredColorScheme(.dark)
                 .onAppear {
                     studio.open()
+                    let store = studio.libraryStore
+                    Task { await store.sweepDiscardedTakes(in: RenderMeasurement.renders) }
                     let studio = studio
                     player.describe = { url in
                         guard let take = studio.history.first(where: { $0.audio == url }) else {
@@ -21,15 +32,20 @@ struct CantisMobileApp: App {
                         }
                         return (take.libraryTitle, take.libraryTags)
                     }
+                    // A take's audio is a file named `track`; its lane takes the take's title instead.
+                    mix.describe = { url in studio.history.first { $0.audio == url }?.libraryTitle }
                 }
                 .onChange(of: phase) { _, next in
-                    if next == .active { studio.refreshModel() }
+                    if next == .active {
+                        studio.refreshModel()
+                        audio.enterForeground()
+                    }
                     if next == .background {
-                        // There is no background audio mode, so playback ends here and both players clear
-                        // Now Playing. System controls apply while the app is active.
+                        // A render cannot continue in the background. A playing take or mix keeps going on the
+                        // Lock Screen, and one a call paused stays there to resume. Anything the musician paused
+                        // is released so Now Playing does not show stale controls.
                         studio.cancelForBackground()
-                        player.stop()
-                        mix.stop()
+                        audio.enterBackground()
                     }
                 }
                 .onChange(of: studio.active?.id) { _, id in
@@ -45,5 +61,6 @@ struct CantisMobileApp: App {
                     if playing { mix.stop() }
                 }
         }
+        .commands { MobileWorkspaceCommands() }
     }
 }

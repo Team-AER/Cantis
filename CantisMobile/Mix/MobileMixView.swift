@@ -8,10 +8,32 @@ struct MobileMixView: View {
     private static let compactTimelineSpacing: CGFloat = 12
     private static let compactTimelineInset: CGFloat = 8
     private static let focusedHeaderHeight: CGFloat = 44
+    /// The mix's name is set like a take's or a recording's title: serif italic, the studio's display face.
+    private static let titleFont = Font.system(.title, design: .serif, weight: .semibold).italic()
+    /// Lanes above the short inspector are shorter so a third one fits on a phone.
+    static let focusedWaveformHeight: CGFloat = 56
+    /// The short inspector keeps at least this much height before a third lane is kept above it.
+    private static let thirdLaneInspectorHeight: CGFloat = 200
+
+    /// Up to three lanes stay visible above the short inspector, but never fewer than the two the layout
+    /// always kept; a third is shown only while the inspector keeps `thirdLaneInspectorHeight`.
+    static func focusedLaneCount(tracks: Int, height: CGFloat) -> Int {
+        var lanes = min(3, tracks)
+        while lanes > 2, height - focusedTimelineHeight(lanes: lanes) < thirdLaneInspectorHeight { lanes -= 1 }
+        return lanes
+    }
+
+    static func focusedTimelineHeight(lanes: Int) -> CGFloat {
+        MobileMixTimeline.compactHeight(lanes: lanes, waveformHeight: focusedWaveformHeight)
+            + compactTransportHeight + compactTimelineSpacing + 2 * compactTimelineInset
+    }
 
     @Bindable var mix: MobileMixStudio
+    /// True while this page shows a sheet, alert or file picker, so the workspace's shortcuts stand aside.
+    @Binding var presenting: Bool
     let onReimagine: @MainActor (URL) async throws -> Void
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.mobileFoldLine) private var foldLine
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pickerPurpose = PickerPurpose.audio
@@ -27,12 +49,23 @@ struct MobileMixView: View {
     @State private var resumeAfterScrub = false
     @State private var inspectorRequested = false
     @State private var inspectorExpanded = false
+    /// Where the empty mix's page starts, in global coordinates, so an unfolded hinge can split it.
+    @State private var emptyMinX: CGFloat = 0
     @State private var showingMixer = false
     @State private var dropTargeted = false
+    @State private var drops = 0
     @Environment(\.isEnabled) private var isEnabled
 
     private var playhead: Double { scrubPosition ?? mix.playback.position }
-    private var inspectorMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.16) }
+    private var isPresenting: Bool {
+        showingTitle || showingMixes || pickingFiles || editingTiming != nil || checkRequest != nil
+            || pendingRemoval != nil || mix.errorMessage != nil
+    }
+    private var inspectorMotion: Animation { MobileMixMotion.panel(reduceMotion) }
+    /// A finger dragging the inspector's grabber; the panel follows it and springs on from wherever it is let go.
+    @State private var panelDrag: CGFloat = 0
+    /// Where the hidden inspector waits: a short way below its place, or further if it was dragged away.
+    @State private var panelExit = MobileMixMotion.panelTravel
 
     var body: some View {
         GeometryReader { bounds in
@@ -41,9 +74,8 @@ struct MobileMixView: View {
             let hasTracks = !mix.session.tracks.isEmpty
             let selected = mix.selectedTrack
             let panelVisible = !inline && inspectorRequested && selected != nil
-            let laneCount = min(2, mix.session.tracks.count)
-            let timelineHeight = MobileMixTimeline.compactHeight(lanes: laneCount)
-                + Self.compactTransportHeight + Self.compactTimelineSpacing + 2 * Self.compactTimelineInset
+            let laneCount = Self.focusedLaneCount(tracks: mix.session.tracks.count, height: bounds.size.height)
+            let timelineHeight = Self.focusedTimelineHeight(lanes: laneCount)
             let availablePanelHeight = max(0, bounds.size.height - timelineHeight)
             let canUseShortPanel = !typeSize.isAccessibilitySize && availablePanelHeight >= 124
             let panelFull = inspectorExpanded || !canUseShortPanel
@@ -52,30 +84,43 @@ struct MobileMixView: View {
             let shortPanelHeight = min(332, availablePanelHeight - (showFocusedHeader ? headerRoom : 0))
 
             VStack(spacing: 0) {
-                if panelVisible, let selected {
-                    if !panelFull {
-                        focusedTimeline(selected: selected, gutter: gutter, showHeader: showFocusedHeader)
-                            .frame(maxHeight: .infinity)
+                if !inline && hasTracks {
+                    // The desk and the inspector are one arrangement whose geometry is driven by state, so a
+                    // tap on Done halfway through the panel's rise turns it around from where it is.
+                    ZStack(alignment: .bottom) {
+                        compactDesk(focused: panelVisible, showHeader: !panelVisible || showFocusedHeader, gutter: gutter)
+                            .padding(.bottom, panelVisible && canUseShortPanel ? max(0, shortPanelHeight) : 0)
+                            .opacity(panelVisible && panelFull ? 0 : 1)
+                            .accessibilityHidden(panelVisible && panelFull)
+                        if let selected {
+                            compactInspector(selected, full: panelFull, canExpand: canUseShortPanel)
+                                .frame(height: panelFull ? bounds.size.height : max(0, shortPanelHeight))
+                                .offset(y: panelVisible ? panelDrag : (reduceMotion ? 0 : panelExit))
+                                .opacity(panelVisible ? 1 : 0)
+                                .environment(\.mobileMixRevealed, panelVisible)
+                                .allowsHitTesting(panelVisible)
+                                .accessibilityHidden(!panelVisible)
+                        }
                     }
-                    compactInspector(selected, full: panelFull, canExpand: canUseShortPanel)
-                        .frame(height: panelFull ? bounds.size.height : shortPanelHeight)
-                        .transition(.move(edge: .bottom))
+                    .transition(.opacity)
                 } else if inline && hasTracks {
-                    regularDesk(width: max(0, bounds.size.width - 2 * gutter))
+                    regularDesk(width: max(0, bounds.size.width - 2 * gutter), minX: bounds.frame(in: .global).minX + gutter)
                         .padding(.horizontal, gutter)
                         .padding(.top, 8)
                         .frame(maxHeight: .infinity, alignment: .top)
+                        .transition(.opacity)
                 } else {
                     ScrollView {
-                        Group {
-                            if hasTracks { compactDesk } else { emptyWorkspace(inline: inline) }
-                        }
-                        .padding(.horizontal, gutter)
-                        .padding(.top, 8)
-                        .padding(.bottom, 28)
+                        emptyWorkspace(inline: inline)
+                            .padding(.horizontal, gutter)
+                            .padding(.top, 8)
+                            .padding(.bottom, 28)
                     }
+                    .transition(.opacity)
                 }
             }
+            // The first lane replaces the empty shelf (and the last one brings it back) as a cross-fade.
+            .animation(MobileMixMotion.layout(reduceMotion), value: hasTracks)
             .clipped()
             .onChange(of: inline) { wasInline, isInline in
                 if wasInline, !isInline {
@@ -85,19 +130,27 @@ struct MobileMixView: View {
             }
         }
         .background(StudioPalette.backdrop.ignoresSafeArea())
-        .background { keyboardCommands }
+        // Delete is a menu command; the workspace offers it only while Mix is the current destination.
+        .focusedSceneValue(\.mobileMix, mixActions)
         .overlay {
-            if dropTargeted {
-                RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(StudioPalette.ink, lineWidth: 2)
-                    .padding(6)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            // The drop outline answers a drag at hover speed, in and out.
+            ZStack {
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: 18)
+                        .strokeBorder(StudioPalette.ink, lineWidth: 2)
+                        .padding(6)
+                        .transition(.opacity)
+                }
             }
+            .animation(MobileStudioMotion.press, value: dropTargeted)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
+        // Lanes and the slot below them take drops of their own; anywhere else adds the audio at the end.
         .dropDestination(for: URL.self) { urls, _ in
-            addDroppedAudio(urls)
+            dropAudio(urls, after: nil)
         } isTargeted: { dropTargeted = $0 }
+        .sensoryFeedback(.impact(weight: .medium), trigger: drops)
         .toolbarVisibility(.hidden, for: .navigationBar)
         .fileImporter(isPresented: $pickingFiles,
                       allowedContentTypes: pickerPurpose == .audio ? [.audio] : [.folder],
@@ -133,6 +186,7 @@ struct MobileMixView: View {
         } message: {
             Text(mix.errorMessage ?? "")
         }
+        .onChange(of: isPresenting, initial: true) { _, presenting in self.presenting = presenting }
         .onDisappear {
             scrubPosition = nil
             resumeAfterScrub = false
@@ -148,66 +202,84 @@ struct MobileMixView: View {
 
     // MARK: Layouts
 
-    /// In the short inspector, the timeline and inspector occupy separate regions of the safe area.
-    private func focusedTimeline(selected: MixTrack, gutter: CGFloat, showHeader: Bool) -> some View {
+    /// Phone and narrow windows: the header line and transport stay in place while the ruler and lanes scroll.
+    /// While the short inspector is up (`focused`), the lanes shorten so up to three stay in view above it;
+    /// the same views reshape rather than being swapped, so the change reads as one movement.
+    private func compactDesk(focused: Bool, showHeader: Bool, gutter: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Self.compactTimelineSpacing) {
             if showHeader {
                 compactHeader
-                    .frame(height: Self.focusedHeaderHeight)
+                    .frame(minHeight: Self.focusedHeaderHeight)
                     .padding(.horizontal, gutter)
+                    .disabled(mix.busy)
+            }
+            if !focused {
+                // While the inspector is up it shows the operation itself.
+                if let operation = mix.operation {
+                    operationStatus(operation).padding(.horizontal, gutter)
+                }
+                exportNotes.padding(.horizontal, gutter)
             }
             transportBar
                 .padding(.horizontal, gutter)
+                .disabled(mix.busy)
             ScrollViewReader { scroll in
                 ScrollView {
-                    timeline(rail: 0, showsLaneButtons: false, offersNewLane: false)
+                    timeline(rail: 0, showsLaneButtons: false, offersNewLane: !focused,
+                             waveformHeight: focused ? Self.focusedWaveformHeight : MobileMixTimeline.standardWaveformHeight)
                         .padding(.horizontal, gutter)
-                        .padding(.bottom, Self.compactTimelineInset)
+                        .padding(.bottom, focused ? Self.compactTimelineInset : 28)
                 }
-                .task {
-                    let tracks = mix.session.tracks
-                    if let index = tracks.firstIndex(where: { $0.id == selected.id }), index > 1 {
-                        scroll.scrollTo(tracks[index - 1].id, anchor: .top)
-                    }
-                }
-            }
-        }
-        .padding(.top, Self.compactTimelineInset)
-        .disabled(mix.busy)
-    }
-
-    /// Phone and narrow windows: one header line, the transport, then the ruler and lanes.
-    private var compactDesk: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            compactHeader
                 .disabled(mix.busy)
-            if let operation = mix.operation { operationStatus(operation) }
-            exportNotes
-            VStack(alignment: .leading, spacing: Self.compactTimelineSpacing) {
-                transportBar
-                timeline(rail: 0, showsLaneButtons: false, offersNewLane: true)
+                .onChange(of: focused) { _, focused in
+                    // Keep the selected lane in view above the inspector.
+                    let tracks = mix.session.tracks
+                    guard focused, let index = tracks.firstIndex(where: { $0.id == mix.selectedID }), index > 2 else { return }
+                    withAnimation(inspectorMotion) { scroll.scrollTo(tracks[index - 1].id, anchor: .top) }
+                }
             }
-            .disabled(mix.busy)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// Wide windows: two toolbar rows, then lanes and the selected track's controls, each scrolling in place.
-    private func regularDesk(width: CGFloat) -> some View {
-        let sideInspector = width >= 830 && !showingMixer
+    /// Wide windows: the toolbar (one row when it fits, otherwise two), then lanes and the selected track's controls, each scrolling in place.
+    /// `minX` is where the desk starts in global coordinates. A half-open hinge puts the inspector beside the
+    /// lanes even below 830 pt, with the divider on the crease: lanes on one half, the track's controls on the other.
+    private func regularDesk(width: CGFloat, minX: CGFloat) -> some View {
+        let gutter: CGFloat = 41
+        let hinge = MobileFold.leadingWidth(foldLine: foldLine, rowMinX: minX, rowWidth: width, gutter: gutter,
+                                            minimumLeading: 330, minimumTrailing: 300)
+        let foldedLanes = showingMixer ? nil : hinge
+        let sideInspector = (width >= 830 || foldedLanes != nil) && !showingMixer
         let hasLaneButtons = !sideInspector && width >= 740
         let rail: CGFloat = hasLaneButtons ? 230 : 118
         return VStack(alignment: .leading, spacing: 14) {
-            regularToolbar
+            // The toolbar keeps its arrangement in both views, so switching to Mixer moves only the thumb;
+            // the Mixer's position scrubber joins the row where it fits and otherwise takes a line below it.
+            if let hinge {
+                foldedToolbar(leading: hinge, gutter: gutter)
+                if showingMixer {
+                    // The scrubber stays under the transport, in the leading half, rather than running over the crease.
+                    positionSlider.disabled(mix.busy)
+                        .frame(width: hinge)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                regularToolbar
+            }
             if let operation = mix.operation { operationStatus(operation) }
             exportNotes
             Divider().overlay(StudioPalette.rule)
-            Group {
+            // A ZStack, so the outgoing view fades where it was instead of holding the incoming one down.
+            ZStack(alignment: .top) {
                 if showingMixer {
                     ScrollView {
-                        MobileMixMixer(mix: mix, select: selectMixerTrack)
+                        MobileMixMixer(mix: mix, select: selectMixerTrack,
+                                       hingeSplit: hinge.map { (leading: $0, gutter: gutter) })
                             .padding(.bottom, 28)
                     }
+                    .transition(MobileMixMotion.swap(reduceMotion))
                 } else if sideInspector, let track = mix.selectedTrack {
                     HStack(alignment: .top, spacing: 20) {
                         ScrollView {
@@ -221,8 +293,9 @@ struct MobileMixView: View {
                                 .padding(.bottom, 28)
                         }
                         .scrollBounceBehavior(.basedOnSize)
-                        .frame(width: min(300, width * 0.29))
+                        .frame(width: foldedLanes.map { width - gutter - $0 } ?? min(300, width * 0.29))
                     }
+                    .transition(MobileMixMotion.swap(reduceMotion))
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
@@ -234,6 +307,7 @@ struct MobileMixView: View {
                         }
                         .padding(.bottom, 28)
                     }
+                    .transition(MobileMixMotion.swap(reduceMotion))
                 }
             }
             .disabled(mix.busy)
@@ -246,36 +320,49 @@ struct MobileMixView: View {
         VStack(alignment: .leading, spacing: inline ? 24 : 16) {
             VStack(alignment: .leading, spacing: 10) {
                 MobileStudioHeader(lead: "Mix", accent: "editor.") {
-                    mixTitle(font: .title3.weight(.semibold), muted: true)
+                    mixTitle(font: .system(.title2, design: .serif, weight: .medium).italic(), muted: true)
                 } artwork: {
                     StudioInstrument(page: .editor)
                 }
                 .environment(\.horizontalSizeClass, inline ? .regular : .compact)
-                HStack(alignment: .top, spacing: 8) {
-                    MobileMixActionRows {
-                        if inline { yourMixes }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Like the Mac masthead: the saved mixes sit under the title, the rest in the options menu.
+                HStack(alignment: .center, spacing: 8) {
+                    yourMixes
+                    Spacer(minLength: 0)
                     mixOptions(showsMixCheck: false)
                 }
             }
             .disabled(mix.busy)
             if let operation = mix.operation { operationStatus(operation) }
-            emptyMix(wide: inline)
+            MobileMixEmptyLanes(wide: inline,
+                                demo: Bundle.main.url(forResource: "PianoSonata", withExtension: "m4a"),
+                                addDemo: { mix.add($0) }) {
+                importAudio
+            }
+            .disabled(mix.busy)
+            // Across an unfolded hinge the invitation and its lanes keep to the leading half, so no sentence or
+            // lane runs over the crease; the masthead still spans the page above them.
+            .frame(maxWidth: foldLine.map { $0 - emptyMinX - 20 }.flatMap { $0 >= 300 ? $0 : nil }, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { emptyMinX = $0 }
     }
 
+    /// A new selection cross-fades the track's controls in place: the column itself does not move.
     private func channelDesk(_ track: MixTrack, side: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            inspectorTitle(track)
-            inspector(track, inline: !side)
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 12) {
+                inspectorTitle(track)
+                inspector(track, inline: !side)
+            }
+            .id(track.id)
+            .transition(.opacity)
         }
-        .id(track.id)
-        .animation(inspectorMotion, value: mix.selectedID)
+        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: track.id)
     }
 
-    private func timeline(rail: CGFloat, showsLaneButtons: Bool, offersNewLane: Bool) -> some View {
+    private func timeline(rail: CGFloat, showsLaneButtons: Bool, offersNewLane: Bool,
+                          waveformHeight: CGFloat = MobileMixTimeline.standardWaveformHeight) -> some View {
         MobileMixTimeline(mix: mix, position: playhead, labelWidth: rail, showsLaneButtons: showsLaneButtons,
                           select: select, beginScrub: beginScrub, setPosition: setPlayhead, finishScrub: finishScrub,
                           addTrack: offersNewLane ? { pick(.audio) } : nil,
@@ -284,7 +371,9 @@ struct MobileMixView: View {
                               mix.adjusting(false)
                               mix.selectedID = track.id
                               mix.reimagineSelected(using: onReimagine)
-                          })
+                          },
+                          dropAudio: { dropAudio($0, after: $1) },
+                          waveformHeight: waveformHeight)
     }
 
     // MARK: Header and toolbar
@@ -297,6 +386,8 @@ struct MobileMixView: View {
                     .font(font)
                     .foregroundStyle(muted ? Color.secondary : Color.primary)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    // A longer name gives up a few points before it truncates.
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.78)
                 Image(systemName: "pencil")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -312,7 +403,7 @@ struct MobileMixView: View {
 
     private var compactHeader: some View {
         HStack(spacing: 6) {
-            mixTitle(font: .title2.weight(.semibold))
+            mixTitle(font: Self.titleFont)
                 .frame(maxWidth: .infinity, alignment: .leading)
             addAudioIcon
             exportMenu(compact: true)
@@ -321,40 +412,114 @@ struct MobileMixView: View {
         .frame(minHeight: Self.focusedHeaderHeight)
     }
 
+    /// The title, transport, editor modes, history and actions share one row when the window is wide enough,
+    /// first with labelled actions and then with icons. Narrower windows split them into two rows.
     private var regularToolbar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                regularActions(labelled: true)
-                regularActions(labelled: false)
-            }
-            .disabled(mix.busy)
-            ViewThatFits(in: .horizontal) {
-                regularTransport(includesScrubber: showingMixer)
-                VStack(alignment: .leading, spacing: 8) {
-                    regularTransport(includesScrubber: false)
-                    if showingMixer { positionSlider }
+        ViewThatFits(in: .horizontal) {
+            regularRow(labelled: true, inlineScrubber: true)
+            regularRow(labelled: true, inlineScrubber: false)
+            regularRow(labelled: false, inlineScrubber: true)
+            regularRow(labelled: false, inlineScrubber: false)
+            VStack(alignment: .leading, spacing: 10) {
+                ViewThatFits(in: .horizontal) {
+                    regularActions(labelled: true)
+                    regularActions(labelled: false)
+                }
+                ViewThatFits(in: .horizontal) {
+                    regularTransport(includesScrubber: showingMixer)
+                    VStack(alignment: .leading, spacing: 8) {
+                        regularTransport(includesScrubber: false)
+                        if showingMixer { positionSlider }
+                    }
                 }
             }
-            .disabled(mix.busy)
+        }
+        .disabled(mix.busy)
+    }
+
+    /// The toolbar of a desk split by a half-open hinge: the title and transport on the lanes' half, the
+    /// actions, view switch and history on the inspector's, so no control is bent across the crease.
+    private func foldedToolbar(leading: CGFloat, gutter: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: gutter) {
+                mixTitle(font: Self.titleFont)
+                    .frame(width: leading, alignment: .leading)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        actionButtons(labelled: true)
+                        mixOptions(showsMixCheck: false)
+                    }
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        actionButtons(labelled: false)
+                        mixOptions(showsMixCheck: false)
+                    }
+                }
+            }
+            HStack(spacing: gutter) {
+                HStack(spacing: 12) {
+                    transportButtons
+                    timeReadout
+                    Spacer(minLength: 0)
+                }
+                .frame(width: leading)
+                HStack(spacing: 12) {
+                    editorModes
+                    Spacer(minLength: 12)
+                    historyButtons
+                }
+            }
+        }
+        .disabled(mix.busy)
+    }
+
+    /// One toolbar row. In Mixer view the position scrubber sits in the row (`inlineScrubber`) or on a
+    /// line of its own below it, so the row's own arrangement is the same as in Timeline view.
+    private func regularRow(labelled: Bool, inlineScrubber: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                mixTitle(font: Self.titleFont)
+                    .layoutPriority(1)
+                Spacer(minLength: 12)
+                transportButtons
+                timeReadout
+                if showingMixer && inlineScrubber {
+                    positionSlider
+                        .frame(minWidth: 160, maxWidth: 320)
+                }
+                Spacer(minLength: 12)
+                editorModes
+                historyButtons
+                HStack(spacing: 8) { actionButtons(labelled: labelled) }
+                mixOptions(showsMixCheck: false)
+            }
+            if showingMixer && !inlineScrubber {
+                positionSlider
+            }
         }
     }
 
     private func regularActions(labelled: Bool) -> some View {
         HStack(spacing: 8) {
-            mixTitle(font: .title2.weight(.semibold))
+            mixTitle(font: Self.titleFont)
                 .layoutPriority(1)
             Spacer(minLength: 12)
-            if labelled {
-                importAudio
-                mixCheck
-                exportMenu(compact: false)
-            } else {
-                addAudioIcon
-                Button(action: startMixCheck) { iconButton("Mix Check", symbol: "waveform.path") }
-                    .buttonStyle(.plain)
-                exportMenu(compact: true)
-            }
+            actionButtons(labelled: labelled)
             mixOptions(showsMixCheck: false)
+        }
+    }
+
+    @ViewBuilder private func actionButtons(labelled: Bool) -> some View {
+        if labelled {
+            importAudio
+            mixCheck
+            exportMenu(compact: false)
+        } else {
+            addAudioIcon
+            Button(action: startMixCheck) { iconButton("Mix check", symbol: "waveform.path") }
+                .buttonStyle(.plain)
+            exportMenu(compact: true)
         }
     }
 
@@ -375,7 +540,8 @@ struct MobileMixView: View {
     }
 
     private var editorModes: some View {
-        MobileStudioSegments {
+        // Switching a view: the paper thumb, like the Mac's Easy | Advanced.
+        MobileStudioSegments(.view) {
             editorMode("Timeline", isMixer: false, id: "mix-timeline-mode")
             editorMode("Mixer", isMixer: true, id: "mix-mixer-mode")
         }
@@ -388,7 +554,6 @@ struct MobileMixView: View {
             Text(title).padding(.horizontal, 15)
         }
         .buttonStyle(MobileStudioSegmentStyle(selected: selected))
-        .mobileMixHover()
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
@@ -396,8 +561,10 @@ struct MobileMixView: View {
     private func setMixer(_ visible: Bool) {
         guard showingMixer != visible else { return }
         mix.adjusting(false)
-        inspectorRequested = false
-        showingMixer = visible
+        withAnimation(MobileMixMotion.layout(reduceMotion)) {
+            inspectorRequested = false
+            showingMixer = visible
+        }
     }
 
     private func selectMixerTrack(_ track: MixTrack) {
@@ -439,7 +606,7 @@ struct MobileMixView: View {
 
     private var mixCheck: some View {
         Button(action: startMixCheck) {
-            MobileMixActionLabel("Mix Check", symbol: "waveform.path")
+            MobileMixActionLabel("Mix check", symbol: "waveform.path")
         }
         .buttonStyle(MobileStudioButtonStyle(.secondary))
         .mobileMixHover()
@@ -495,51 +662,6 @@ struct MobileMixView: View {
             .disabled(!mix.canRedo)
         }
         .buttonStyle(.plain)
-    }
-
-    private func emptyMix(wide: Bool) -> some View {
-        let layout = wide
-            ? AnyLayout(HStackLayout(alignment: .center, spacing: 28))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
-        return layout {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Add your first track")
-                    .font(.title2.weight(.semibold))
-                Text("Import a recording from Files or add a take from Library.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                importAudio
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let piano = Bundle.main.url(forResource: "PianoSonata", withExtension: "m4a") {
-                Divider()
-                Button { mix.add(piano) } label: {
-                    HStack(spacing: 14) {
-                        RecordSleeve(print: .grooves)
-                            .frame(width: wide ? 92 : 66, height: wide ? 92 : 66)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Piano recording")
-                                .font(.system(.title3, design: .serif).italic())
-                            Label("Add to mix", systemImage: "plus")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(StudioPalette.ink)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10))
-                .hoverEffect(.highlight)
-                .accessibilityLabel("Try the piano recording")
-            }
-        }
-        .padding(.vertical, 22)
-        .overlay(alignment: .top) { Divider() }
-        .overlay(alignment: .bottom) { Divider() }
-        .disabled(mix.busy)
     }
 
     private func operationStatus(_ operation: String) -> some View {
@@ -641,33 +763,16 @@ struct MobileMixView: View {
 
     // MARK: Keyboard and drops
 
-    /// Space, ⌘Z, ⇧⌘Z and Delete for a hardware keyboard. These stay out of the accessibility tree;
-    /// the visible transport, history and Track options controls remain the accessible routes.
-    private var keyboardCommands: some View {
-        let hasTracks = !mix.session.tracks.isEmpty
-        // A sheet, alert or file picker owns the keyboard while it is up.
-        let presenting = showingTitle || showingMixes || pickingFiles || editingTiming != nil
-            || checkRequest != nil || pendingRemoval != nil
-        return ZStack {
-            Button("Play or pause the mix") { mix.togglePlayback() }
-                .keyboardShortcut(.space, modifiers: [])
-                .disabled(!hasTracks || mix.busy)
-            Button("Undo mix edit") { mix.undo() }
-                .keyboardShortcut("z", modifiers: .command)
-                .disabled(!mix.canUndo || mix.busy)
-            Button("Redo mix edit") { mix.redo() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!mix.canRedo || mix.busy)
-            Button("Remove selected track") { removeSelectedTrack() }
-                .keyboardShortcut(.delete, modifiers: [])
-                .disabled(mix.selectedTrack == nil || mix.busy)
-        }
-        .buttonStyle(.plain)
-        .disabled(presenting)
-        .opacity(0)
-        .frame(width: 0, height: 0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    /// Delete, ⌘Z and ⇧⌘Z for the menu commands; unavailable while the page is disabled, as during a render,
+    /// or while one of its sheets or alerts is up.
+    private var mixActions: MobileMixActions {
+        let ready = isEnabled && !isPresenting && !mix.busy
+        let remove: @MainActor () -> Void = { removeSelectedTrack() }
+        let undo: @MainActor () -> Void = { mix.undo() }
+        let redo: @MainActor () -> Void = { mix.redo() }
+        return MobileMixActions(removeTrack: ready && mix.selectedTrack != nil ? remove : nil,
+                                undo: ready && mix.canUndo ? undo : nil,
+                                redo: ready && mix.canRedo ? redo : nil)
     }
 
     private func removeSelectedTrack() {
@@ -676,10 +781,17 @@ struct MobileMixView: View {
         mix.remove(track)
     }
 
-    private func addDroppedAudio(_ urls: [URL]) -> Bool {
-        let files = urls.filter(\.isFileURL)
+    /// Takes only audio files. Anything else is declined, so it neither stops playback nor gives the drop haptic.
+    private func dropAudio(_ urls: [URL], after lane: UUID?) -> Bool {
+        let files = urls.filter { url in
+            guard url.isFileURL else { return false }
+            let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
+                ?? UTType(filenameExtension: url.pathExtension)
+            return type?.conforms(to: .audio) == true
+        }
         guard isEnabled, !files.isEmpty else { return false }
-        for url in files { mix.add(url) }
+        mix.importFiles(files, after: lane)
+        drops += 1
         return true
     }
 
@@ -696,12 +808,53 @@ struct MobileMixView: View {
         withAnimation(inspectorMotion) {
             inspectorExpanded = false
             inspectorRequested = true
+            panelDrag = 0
         }
     }
 
     private func hideInspector() {
         mix.adjusting(false)
-        withAnimation(inspectorMotion) { inspectorRequested = false }
+        // A panel already dragged down keeps going from where the finger left it.
+        if panelDrag > MobileMixMotion.panelTravel { panelExit = panelDrag + 24 }
+        withAnimation(inspectorMotion) {
+            inspectorRequested = false
+            panelDrag = 0
+        } completion: {
+            if !inspectorRequested { panelExit = MobileMixMotion.panelTravel }
+        }
+    }
+
+    /// The grabber follows the finger: down one to one, up with resistance (or not at all once expanded).
+    private func dragPanel(_ translation: CGFloat, canExpand: Bool) {
+        guard !reduceMotion else { return }
+        if translation >= 0 {
+            panelDrag = translation
+        } else {
+            let give: CGFloat = canExpand && !inspectorExpanded ? 3 : 1.5
+            panelDrag = -give * (-translation).squareRoot()
+        }
+    }
+
+    private func releasePanel(_ value: DragGesture.Value, canExpand: Bool) {
+        let travel = value.translation.height
+        let predicted = value.predictedEndTranslation.height
+        if travel > 60 || predicted > 140 {
+            if inspectorExpanded && canExpand {
+                withAnimation(inspectorMotion) {
+                    inspectorExpanded = false
+                    panelDrag = 0
+                }
+            } else {
+                hideInspector()
+            }
+        } else if canExpand, travel < -32 || predicted < -100 {
+            withAnimation(inspectorMotion) {
+                inspectorExpanded = true
+                panelDrag = 0
+            }
+        } else {
+            withAnimation(inspectorMotion) { panelDrag = 0 }
+        }
     }
 
     private func compactInspector(_ track: MixTrack, full: Bool, canExpand: Bool) -> some View {
@@ -720,6 +873,7 @@ struct MobileMixView: View {
                     HStack(spacing: 4) {
                         inspectorTitle(track)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .mobileMixReveal(order: 0)
                         if canExpand {
                             Button {
                                 withAnimation(inspectorMotion) { inspectorExpanded.toggle() }
@@ -734,18 +888,9 @@ struct MobileMixView: View {
                 }
                 .padding(.top, 9)
                 .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { value in
-                    guard canExpand else { return }
-                    if value.translation.height < -32 {
-                        withAnimation(inspectorMotion) { inspectorExpanded = true }
-                    } else if value.translation.height > 32 {
-                        if inspectorExpanded {
-                            withAnimation(inspectorMotion) { inspectorExpanded = false }
-                        } else {
-                            hideInspector()
-                        }
-                    }
-                })
+                .simultaneousGesture(DragGesture(minimumDistance: 8)
+                    .onChanged { dragPanel($0.translation.height, canExpand: canExpand) }
+                    .onEnded { releasePanel($0, canExpand: canExpand) })
             }
             // Every detent scrolls inside the sheet's own height, so no row ends up under the tab bar.
             ScrollView {
@@ -759,15 +904,19 @@ struct MobileMixView: View {
                 .padding(.bottom, 16)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicatorsFlash(onAppear: true)
+            .scrollIndicatorsFlash(trigger: inspectorRequested)
             .clipped()
         }
         .padding(.horizontal, 20)
-        .background(StudioPalette.panel,
-                    in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
-        .overlay {
+        // The sheet runs on below its frame, so lifting it against the grabber's resistance shows no gap.
+        .background {
             UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
-                .strokeBorder(StudioPalette.rule)
+                .fill(StudioPalette.panel)
+                .overlay {
+                    UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                        .strokeBorder(StudioPalette.rule)
+                }
+                .padding(.bottom, -64)
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
@@ -777,6 +926,8 @@ struct MobileMixView: View {
     private func inspectorTitle(_ track: MixTrack) -> some View {
         Text(track.name)
             .font(.title2.weight(.semibold))
+            .contentTransition(.opacity)
+            .animation(MobileStudioMotion.quick, value: track.name)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -810,7 +961,7 @@ struct MobileMixView: View {
         Menu {
             sessionActions
             if showsMixCheck {
-                Button("Mix Check", systemImage: "waveform.path", action: startMixCheck)
+                Button("Mix check", systemImage: "waveform.path", action: startMixCheck)
             }
             Section {
                 Button { mix.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }

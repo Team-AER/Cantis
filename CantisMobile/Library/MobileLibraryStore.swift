@@ -84,15 +84,16 @@ actor MobileLibraryStore {
         let reused: Bool
     }
 
-    func importRecording(from source: URL) throws -> MobilePersonalRecording {
-        try importRecordingReusingDuplicates(from: source).recording
+    func importRecording(from source: URL, named name: String? = nil) throws -> MobilePersonalRecording {
+        try importRecordingReusingDuplicates(from: source, named: name).recording
     }
 
     /// Copies the file into the library unless a recording with the same bytes is already there,
-    /// in which case the existing recording is returned and nothing is added.
-    func importRecordingReusingDuplicates(from source: URL) throws -> ImportResult {
+    /// in which case the existing recording is returned and nothing is added. `name`, when given, names the new
+    /// recording in place of the file's own name, as a take's title does for its `track` file.
+    func importRecordingReusingDuplicates(from source: URL, named name: String? = nil) throws -> ImportResult {
         try Task.checkCancellation()
-        let originalName = source.lastPathComponent
+        let originalName = Self.filename(named: name, for: source)
         guard Self.validFilename(originalName) else { throw RecordingError.invalidAudio }
         try files.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
 
@@ -184,6 +185,26 @@ actor MobileLibraryStore {
         try? files.removeItem(at: discarded)
     }
 
+    /// Removes a take's folder (audio, brief and report) and its favorite mark. One rename takes it out of
+    /// history at once, since history lists only folders named by a take's identifier.
+    func deleteTake(_ id: UUID, in folder: URL) throws {
+        let discarded = folder.deletingLastPathComponent()
+            .appending(path: ".deleting-" + id.uuidString, directoryHint: .isDirectory)
+        try files.moveItem(at: folder, to: discarded)
+        // The take is already gone from history; `sweepDiscardedTakes` retries anything left behind.
+        try? files.removeItem(at: discarded)
+        // A stale favorite mark names no take, so failing to remove it does not fail the deletion.
+        try? setFavorite(id, isFavorite: false)
+    }
+
+    /// Finishes take deletions that were interrupted after the rename, for example by the app being closed.
+    func sweepDiscardedTakes(in renders: URL) {
+        guard let folders = try? children(of: renders, options: []) else { return }
+        for folder in folders where folder.lastPathComponent.hasPrefix(".deleting-") {
+            try? files.removeItem(at: folder)
+        }
+    }
+
     nonisolated func recordingURL(_ recording: MobilePersonalRecording) -> URL {
         recordingDirectory(recording.id).appending(path: "Audio", directoryHint: .isDirectory)
             .appending(component: recording.originalName, directoryHint: .notDirectory)
@@ -238,6 +259,14 @@ actor MobileLibraryStore {
         let duration = Double(file.length) / file.processingFormat.sampleRate
         guard probe.frameLength > 0, duration.isFinite, duration > 0 else { throw RecordingError.invalidAudio }
         return duration
+    }
+
+    /// `name` made safe as a file name and given the source's extension, or the source's own name without one.
+    private static func filename(named name: String?, for source: URL) -> String {
+        let cleaned = String((name ?? "").replacing("/", with: "-").replacing(":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        guard !cleaned.isEmpty, cleaned != ".", cleaned != ".." else { return source.lastPathComponent }
+        return source.pathExtension.isEmpty ? cleaned : cleaned + "." + source.pathExtension
     }
 
     private static func validFilename(_ name: String) -> Bool {

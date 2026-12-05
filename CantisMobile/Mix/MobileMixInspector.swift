@@ -14,36 +14,22 @@ struct MobileMixInspector: View {
     private var oneLine: Bool { !typeSize.isAccessibilitySize }
 
     var body: some View {
-        if inline {
-            let channel = MobileMixChannelControls(mix: mix, track: track, inline: true)
+        if inline || paired {
+            // One order everywhere: Mute, Solo, Trim, Split, Reimagine, Options. Beside the lanes or under
+            // them that is a 3 × 2 grid; on a phone's short sheet, 2 × 3.
+            let channel = MobileMixChannelControls(mix: mix, track: track, inline: inline, pairsFaders: paired)
             VStack(alignment: .leading, spacing: 12) {
                 channel.faders
-                MobileMixActionRows {
+                    .mobileMixReveal(order: 1)
+                MobileMixActionGrid(maxColumns: inline ? 3 : 2) {
+                    channel.mute
+                    channel.solo
                     trim
                     cut
                     reimagineAction
                     laneMenu
                 }
-                channel.flags
-            }
-        } else if paired {
-            let channel = MobileMixChannelControls(mix: mix, track: track, inline: false, pairsFaders: true)
-            VStack(alignment: .leading, spacing: 12) {
-                channel.faders
-                VStack(spacing: 8) {
-                    HStack(alignment: .top, spacing: 8) {
-                        channel.mute
-                        channel.solo
-                    }
-                    HStack(alignment: .top, spacing: 8) {
-                        trim
-                        cut
-                    }
-                    HStack(alignment: .top, spacing: 8) {
-                        reimagineAction
-                        laneMenu
-                    }
-                }
+                .mobileMixReveal(order: 2)
             }
         } else {
             VStack(alignment: .leading, spacing: 12) {
@@ -53,10 +39,12 @@ struct MobileMixInspector: View {
                 reimagineAction
                 laneMenu
             }
+            .mobileMixReveal(order: 1)
         }
     }
 
-    private var stretches: Bool { !inline }
+    /// Every action fills its grid cell or the column, so the capsules line up.
+    private var stretches: Bool { true }
 
     private var trim: some View {
         Button(action: editTiming) {
@@ -177,7 +165,7 @@ struct MobileMixChannelControls: View {
             mix.adjusting(false)
             mix.update(track.id) { $0[keyPath: key].toggle() }
         } label: {
-            MobileMixActionLabel(title, symbol: kind.symbol(active: active), stretches: !inline)
+            MobileMixActionLabel(title, symbol: kind.symbol(active: active), stretches: true)
         }
         .buttonStyle(MobileMixFlagStyle(kind: kind, active: active))
         .accessibilityAddTraits(active ? .isSelected : [])

@@ -22,14 +22,14 @@ On first launch, the welcome tour opens on a two-minute piano sonata. It stays s
 
 When you want to generate music, choose **Download** on either tour page. The download continues while you edit or after you close the tour. SFT is the starting model. A first installation needs about 6.32 GB of weights, including the shared audio and text files. If another built-in model is already installed, SFT adds about 4.79 GB. If prompted, choose **Install Core AI pack…** and select the matching pack folder. Allow space for the pack, temporary downloads and your tracks. Once setup finishes you can generate offline.
 
-The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and **Mix** (⌘4). Hover a tab for its name and shortcut; in a narrow window the tabs show icons only. Player (⌥⌘P) and Settings (⌘,) sit at the trailing end of the toolbar. **Compose** holds the brief, the starting-point menu and any source clip. Until a music model is installed its main action reads **Download model** with the download size; afterward it reads **Generate**, which changes to **Cancel** during generation.
+The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and **Mix** (⌘4). Hover a tab for its name and shortcut; in a narrow window the tabs show icons only, and the player docks as a strip below the page instead of beside it. Player (⌥⌘P) and Settings (⌘,) sit at the trailing end of the toolbar. Settings opens in its own window. **Compose** holds the brief, the starting-point menu and any source clip. Until a music model is installed its main action reads **Download model** with the download size; afterward it reads **Generate**, which changes to **Cancel** during generation.
 
 ## Create a track
 
 1. Open **Compose**. Easy opens with **Start with words** and an empty brief. Describe what you want to hear, or choose a jacket under **Start with a preset** to fill the draft with a starting sound. An empty **Library** or **Sounds** page offers the same three starter jackets; choosing one opens Compose with its brief. You can edit the prompt, style, lyrics and length afterward.
 2. Pick a length. Add style tags or open **Add lyrics** for vocals.
 3. Choose **Generate** below the brief or press **⌘G**. The player opens when your track is ready.
-4. Choose **Advanced** to open the sampling controls below the brief: **Variation**, **Steps**, **Schedule shift** and **Seed**, each with a one-line explanation. SFT and Base also expose **Guidance**, how closely to follow the brief. Switching between Easy and Advanced keeps your draft and remembers your preferred interface for next time.
+4. Choose **Advanced** to open the sampling controls below the brief: **Steps**, **Schedule shift** and **Seed**, each with a one-line explanation. SFT and Base also expose **Guidance**, how closely to follow the brief. Switching between Easy and Advanced keeps your draft and remembers your preferred interface for next time.
 
 Model results vary; compare settings with a fixed seed when exploring a control.
 
@@ -42,7 +42,7 @@ Model results vary; compare settings with a fixed seed when exploring a control.
 | Change part of a clip (Repaint) | Source audio and a selected time range | Regenerate a region using the repaint mask |
 | Match a clip’s sound (Extract) | Reference audio | Generate using the extract conditioning path |
 
-Choose the mode from the starting-point menu on **Compose**, then import or drag an audio file into the audio controls and supply the inputs required by the selected mode. The page title changes to **Audio studio.** while a clip mode is selected. Imported files are read on-device. **Text → Music (LM hints)** is reserved and currently unimplemented.
+Choose the mode from the starting-point menu on **Compose**, then import or drag an audio file into the audio controls and supply the inputs required by the selected mode. Imported files are read on-device. **Text → Music (LM hints)** is reserved and currently unimplemented.
 
 ## Edit and mix music
 
@@ -55,7 +55,7 @@ Open **Mix** (⌘4). Choose **Add audio…**, drop recordings onto the editor, o
 
 ## Models and memory
 
-Choose a music model in Settings. Cantis remembers your choice.
+Choose a music model in **Settings → General**. Cantis remembers your choice.
 
 | Model | When to choose it | Default sampling |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Choose a music model in Settings. Cantis remembers your choice.
 | **Turbo** | Hear an idea quickly, try several arrangements, or generate with a trained personal sound. | 8 steps with guidance built in |
 | **Base** | Explore different interpretations of an open-ended prompt. Try it with the same brief and seed to compare its character with SFT. | 60 steps with adjustable prompt guidance |
 
-Settings is a single form. Choose **Advanced** there to add generation defaults and a **Models** section where you manage local files. Each built-in model has its own weights. All three reuse one copy of the text encoder and audio codec on your Mac.
+The Settings window has three panes. **General** holds the music model, the Easy or Advanced studio controls, the export format, memory use and the welcome tour. **Models** starts with a setup card for the selected model: what it does, its download size against the free space on your Mac, the steps that remain, one **Download model** button with its progress, and what already works without a model. Below the card you can download, select, redownload or delete each model and add custom models. **Advanced** holds the generation defaults. Each built-in model has its own weights. All three reuse one copy of the text encoder and audio codec on your Mac.
 
 The model settings also accept compatible custom Hugging Face repositories. Arbitrary PyTorch checkpoints are not directly loadable: the app expects the native MLX artifact layout described in [architecture](ARCHITECTURE.md). XL conversion exists as developer tooling but XL is not currently selectable in the standard model list.
 

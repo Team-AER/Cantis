@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 struct GenerationView: View {
@@ -9,6 +10,8 @@ struct GenerationView: View {
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tagText = ""
+    /// A saved take has settled into the player, so its status can go.
+    @State private var takeSettled = false
     @State private var lyricsExpanded = false
 
     var body: some View {
@@ -28,24 +31,14 @@ struct GenerationView: View {
             ComposeIntroduction()
             Divider()
             if let sound = engine.draftSound {
-                HStack(spacing: 12) {
-                    RecordSleeve(name: sound.name, tags: []).frame(width: 42, height: 42)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Personal sound").font(.caption).foregroundStyle(.secondary)
-                        Text(sound.name).font(.headline).lineLimit(2)
-                    }
-                    Spacer()
-                    Button("Remove from draft") { try? engine.selectSound(nil) }
-                        .buttonStyle(.borderless).font(.callout)
-                        .disabled(!engine.canBeginModelOperation)
-                }
-                .padding(12)
-                .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
-                .accessibilityElement(children: .contain)
+                DraftSoundCard(sound: sound)
             }
-            CompositionBrief(action: action, showSetup: showSetup)
-            generationFeedback
+            CompositionBrief(action: action, showSetup: showSetup, status: AnyView(status))
+            if let modelError {
+                Label(modelError, systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             PresetListView()
             TagEditorView(tags: viewModel.tags, draftTag: $tagText, onAddTag: viewModel.addTag, onRemoveTag: viewModel.removeTag)
             DisclosureGroup(isExpanded: $lyricsExpanded) {
@@ -55,7 +48,7 @@ struct GenerationView: View {
             }
             advancedSection
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: viewModel.mode)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: viewModel.mode)
         .padding(.vertical, 24)
         .studioPageWidth()
     }
@@ -71,50 +64,102 @@ struct GenerationView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .clipped()
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: settings.advancedStudio)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: settings.advancedStudio)
     }
 
-    @ViewBuilder
-    private var generationFeedback: some View {
-        if case .error(let message) = engine.modelState {
-            Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.secondary).textSelection(.enabled)
-        } else {
-            switch viewModel.state {
-            case .preparing, .generating:
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(viewModel.progressMessage).font(.callout.monospacedDigit())
-                    if viewModel.state == .generating { ProgressView(value: viewModel.progress) }
-                    else { ProgressView() }
-                }
-                .progressViewStyle(.linear)
-                .accessibilityIdentifier("generation-progress-counter")
-            case .completed:
-                Label("Track saved", systemImage: "checkmark.circle").font(.callout)
-            case .failed(let message):
-                HStack {
-                    Label(message, systemImage: "exclamationmark.circle")
-                    Spacer()
-                    Button("Dismiss") { viewModel.state = .idle }.buttonStyle(.borderless)
-                }.font(.callout)
-            case .idle:
-                if engine.modelState.isReady, let hint = viewModel.missingInput {
-                    Label(hint, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
-                }
+    /// The render's phase, percentage and bar on the Length row, or a short note when nothing renders. It sits in
+    /// the room between the chips and Generate, so a render starting or ending never moves the page below it.
+    private var status: some View {
+        ZStack(alignment: .leading) {
+            StudioRenderStatus(phase: renderPhase, fraction: viewModel.progress,
+                               indeterminate: viewModel.progressIsIndeterminate, inline: true)
+            note
+                .transition(.opacity)
+        }
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: noteID)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("generation-progress-counter")
+        // A saved take's "Take ready" stays only until the pressing settles and the take opens in the player.
+        .task(id: viewModel.state) {
+            takeSettled = false
+            guard viewModel.state == .completed else { return }
+            try? await Task.sleep(for: reduceMotion ? .milliseconds(600) : StudioPressing.handoff)
+            if !Task.isCancelled { takeSettled = true }
+        }
+    }
+
+    private var modelError: String? {
+        if case .error(let message) = engine.modelState { message } else { nil }
+    }
+
+    private var renderPhase: String? {
+        guard modelError == nil else { return nil }
+        switch viewModel.state {
+        case .preparing, .generating: return viewModel.progressMessage
+        case .completed: return takeSettled ? nil : "Take ready"
+        case .idle, .failed: return nil
+        }
+    }
+
+    /// Identifies which note shows, so notes cross-fade rather than snap.
+    private var noteID: String {
+        switch viewModel.state {
+        case .failed(let message): return "failed:" + message
+        case .idle where engine.modelState.isReady: return "hint:" + (viewModel.missingInput ?? "")
+        default: return ""
+        }
+    }
+
+    @ViewBuilder private var note: some View {
+        if modelError == nil, case .failed(let message) = viewModel.state {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(message, systemImage: "exclamationmark.circle")
+                    .foregroundStyle(StudioPalette.pink)
+                    .lineLimit(2)
+                    .help(message)
+                Spacer(minLength: 0)
+                Button("Dismiss") { viewModel.state = .idle }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(StudioPalette.ink)
             }
+            .font(.caption)
+        } else if modelError == nil, viewModel.state == .idle, engine.modelState.isReady, let hint = viewModel.missingInput {
+            Label(hint, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
     }
 }
 
-/// The Compose masthead. Its artwork follows the draft, so loading a preset
-/// changes the sleeve.
+/// The Compose masthead. The title stays put across starting points; the
+/// line beneath it and the artwork follow the draft.
 private struct ComposeIntroduction: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(GenerationViewModel.self) private var draft
 
     private var usesAudio: Bool { draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio }
 
+    /// The pressing follows the render: it prints while the take renders, completes when it is saved and lifts its
+    /// ink if the render stops.
+    private var render: StudioPressing.Render? {
+        switch draft.state {
+        case .preparing, .generating: .pressing(draft.progress)
+        case .completed: .pressed
+        case .failed: .stopped
+        case .idle: nil
+        }
+    }
+
+    /// While a take renders the jacket prints that take's sleeve, as Library and the player will show it. A pressed
+    /// take keeps its print until the brief moves on.
+    private var pressedSleeve: GenerationViewModel.RenderSleeve? {
+        guard let sleeve = draft.renderSleeve else { return nil }
+        if draft.state.isBusy { return sleeve }
+        guard let take = draft.lastTrack, !take.isDeleted, take.modelContext != nil, take.title == sleeve.title,
+              draft.prompt == take.prompt, draft.tags == sleeve.tags else { return nil }
+        return sleeve
+    }
+
     var body: some View {
-        StudioMasthead(lead: usesAudio ? "Audio" : "Compose", accent: "studio.") {
+        StudioMasthead(lead: "Compose", accent: "studio.") {
             Text(usesAudio
                  ? "Choose a clip to reinterpret, edit, or use as a reference."
                  : "Start with a description or a preset. Add lyrics if you like.")
@@ -125,7 +170,8 @@ private struct ComposeIntroduction: View {
             if usesAudio {
                 StudioInstrument(page: .audio)
             } else {
-                StudioPressing(mode: draft.mode, tags: draft.tags, expanded: settings.advancedStudio)
+                StudioPressing(mode: draft.mode, tags: pressedSleeve?.tags ?? draft.tags, title: pressedSleeve?.title,
+                               expanded: settings.advancedStudio, render: render)
             }
         }
     }

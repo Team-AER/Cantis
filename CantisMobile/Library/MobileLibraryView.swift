@@ -2,11 +2,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct MobileLibraryView: View {
-    nonisolated static let sleeveSpace = "mobile-library-sleeves"
 
     let studio: MobileStudio
     let player: MobilePlayer
     @Binding var requestedTake: UUID?
+    /// True while this page shows a sheet, dialog, alert or file picker, so the workspace's shortcuts stand aside.
+    @Binding var presenting: Bool
     let compose: () -> Void
     let reuse: (RenderMeasurement) -> Void
     let useReference: (MobilePersonalRecording) -> Void
@@ -14,7 +15,14 @@ struct MobileLibraryView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mobileFoldLine) private var foldLine
+    @Environment(\.mobileHingeLine) private var hingeLine
+    @Environment(\.mobileStatusLane) private var statusLane
+    /// The wide control row in global coordinates, so an unfolded hinge can split it.
+    @State private var controlRow = CGRect.zero
+    @Environment(MobileSleeveSession.self) private var sleeveSession: MobileSleeveSession?
     @Namespace private var compactTransition
     @FocusState private var searchFocused: Bool
     @AccessibilityFocusState private var focusedTake: UUID?
@@ -31,18 +39,26 @@ struct MobileLibraryView: View {
     @State private var importing = false
     @State private var issues: [String] = []
     @State private var libraryError: String?
-    @State private var sleeveFlight: SleeveFlight?
+    /// A take page opened from outside the collection, which fades in rather than sliding or zooming.
+    @State private var fadingIn: UUID?
+    /// A take page opened from outside hasn't appeared yet, so the collection under it stays out of sight.
+    @State private var awaitingPage = false
+    /// Whether the collection and the player sit side by side, so a take opens in place rather than being pushed.
+    @State private var wideLayout = false
     @State private var waveforms = MobileSleeveWaveforms()
     @State private var notice: String?
     @State private var importResult: ImportFeedback?
     @State private var favoriteToggles = 0
     @State private var exportTake: RenderMeasurement?
     @State private var pendingDeletion: MobilePersonalRecording?
+    @State private var pendingTakeDeletion: RenderMeasurement?
     @State private var deleting = false
     /// Recordings that share a name and day with another, so their rows add the time of day.
     @State private var recordingsShowingTime: Set<UUID> = []
     @State private var recordingsMissingAudio: Set<UUID> = []
     @State private var takesWithAudio: Set<UUID> = []
+    /// The sleeve grid's row in global coordinates, so its columns can keep a gutter on an unfolded hinge.
+    @State private var gridRow = MobileGridRow()
 
     private enum Scope: String, CaseIterable, Identifiable {
         case takes = "Takes"
@@ -60,19 +76,20 @@ struct MobileLibraryView: View {
         let succeeded: Bool
     }
 
-    private struct SleeveFlight {
-        let token = UUID()
-        let take: RenderMeasurement
-        let origin: CGRect
-        var destination: CGRect?
+    /// A sleeve on its way into a take page's jacket. The workspace draws it, above the pages and their status
+    /// pills, so a sleeve leaving the take-ready pill is never under the pill it left.
+    private var sleeveFlight: MobileSleeveFlight? {
+        get { sleeveSession?.flight }
+        nonmutating set { sleeveSession?.flight = newValue }
     }
 
     init(studio: MobileStudio, player: MobilePlayer, requestedTake: Binding<UUID?> = .constant(nil),
-         compose: @escaping () -> Void, reuse: @escaping (RenderMeasurement) -> Void,
+         presenting: Binding<Bool> = .constant(false), compose: @escaping () -> Void, reuse: @escaping (RenderMeasurement) -> Void,
          useReference: @escaping (MobilePersonalRecording) -> Void, addToMix: @escaping (URL) -> Void) {
         self.studio = studio
         self.player = player
         _requestedTake = requestedTake
+        _presenting = presenting
         self.compose = compose
         self.reuse = reuse
         self.useReference = useReference
@@ -84,6 +101,9 @@ struct MobileLibraryView: View {
     private var selectedTake: RenderMeasurement? { studio.history.first { $0.id.uuidString == takeID } }
     private var selectedRecording: MobilePersonalRecording? { recordings.first { $0.id.uuidString == recordingID } }
     private var canImport: Bool { !importing && !studio.importingAudio }
+    private var isPresenting: Bool {
+        showingImporter || exportTake != nil || pendingDeletion != nil || pendingTakeDeletion != nil || libraryError != nil
+    }
 
     private var matchingTakes: [RenderMeasurement] {
         let text = search
@@ -106,8 +126,15 @@ struct MobileLibraryView: View {
             ZStack {
                 if wide && !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) {
                     HStack(spacing: 0) {
+                        // A half-open hinge takes the rule between the collection and the player.
+                        let frame = proxy.frame(in: .global)
                         collection(wide: true)
-                            .frame(width: proxy.size.width * 0.54)
+                            .frame(width: MobileFold.leadingWidth(foldLine: foldLine, rowMinX: frame.minX,
+                                                                  rowWidth: frame.width, gutter: 1, minimumLeading: 340,
+                                                                  minimumTrailing: 340) ?? proxy.size.width * 0.54)
+                            // A status pill keeps to the collection, clear of the player's rows beside it.
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { statusLane?.pane = $0 }
+                            .onDisappear { statusLane?.pane = nil }
                         Rectangle()
                             .fill(StudioPalette.rule)
                             .frame(width: 1)
@@ -122,18 +149,8 @@ struct MobileLibraryView: View {
                     compactNavigation
                 }
             }
-            .coordinateSpace(name: Self.sleeveSpace)
-            .overlay(alignment: .topLeading) {
-                if let flight = sleeveFlight {
-                    let frame = flight.destination ?? flight.origin
-                    RecordSleeve(name: flight.take.libraryTitle, tags: flight.take.libraryTags, lifted: false)
-                        .frame(width: frame.width, height: frame.height)
-                        .position(x: frame.midX, y: frame.midY)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
             .onChange(of: wide) { sleeveFlight = nil }
+            .onChange(of: wide, initial: true) { _, wide in wideLayout = wide }
             .onChange(of: player.url) { _, url in
                 if wide, scope == .takes, let take = selectedTake ?? matchingTakes.first, take.audio == url {
                     takeID = take.id.uuidString
@@ -155,7 +172,8 @@ struct MobileLibraryView: View {
         }
         .task(id: sleeveFlight?.token) {
             guard let token = sleeveFlight?.token else { return }
-            try? await Task.sleep(for: .milliseconds(380))
+            // A page that is still being built, as when Library opens from the pill, gets a moment to lay out.
+            try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled, sleeveFlight?.token == token, sleeveFlight?.destination == nil { sleeveFlight = nil }
         }
         .onAppear(perform: refreshTakes)
@@ -186,6 +204,15 @@ struct MobileLibraryView: View {
                 Text("This removes the Cantis copy of \(recording.originalName).")
             }
         }
+        .confirmationDialog("Delete this take?", isPresented: Binding(
+            get: { pendingTakeDeletion != nil }, set: { if !$0 { pendingTakeDeletion = nil } }
+        ), titleVisibility: .visible, presenting: pendingTakeDeletion) { take in
+            Button("Delete take", role: .destructive) { delete(take) }
+            Button("Cancel", role: .cancel) {}
+        } message: { take in
+            Text("This removes \(take.libraryTitle), its audio and its brief from this device. Mixes keep their own copy.")
+        }
+        .onChange(of: isPresenting, initial: true) { _, presenting in self.presenting = presenting }
         .task(id: notice) {
             guard notice != nil else { return }
             try? await Task.sleep(for: .seconds(5))
@@ -203,6 +230,8 @@ struct MobileLibraryView: View {
     private var compactNavigation: some View {
         NavigationStack {
             collection(wide: false)
+                // A take asked for from outside opens over the collection, which stays out of sight meanwhile.
+                .opacity(requestedTake == nil && !awaitingPage ? 1 : 0)
                 .background(StudioPalette.backdrop.ignoresSafeArea())
                 .navigationTitle("Library")
                 .toolbarVisibility(.hidden, for: .navigationBar)
@@ -211,7 +240,9 @@ struct MobileLibraryView: View {
                     set: { if !$0 { closeDetail() } }
                 )) {
                     Group {
-                        if scope == .takes, let selectedTake, !reduceMotion, !typeSize.isAccessibilitySize {
+                        // A page opened from the pill arrives with its sleeve or a fade, not by zooming from the grid.
+                        if scope == .takes, let selectedTake, !reduceMotion, !typeSize.isAccessibilitySize,
+                           fadingIn != selectedTake.id {
                             compactPlayer.navigationTransition(.zoom(sourceID: selectedTake.id, in: compactTransition))
                         } else {
                             compactPlayer
@@ -221,6 +252,7 @@ struct MobileLibraryView: View {
                     .toolbarVisibility(.visible, for: .navigationBar)
                 }
         }
+
     }
 
     private var hasCompactDetail: Bool {
@@ -258,7 +290,9 @@ struct MobileLibraryView: View {
     private func takePlayer(_ run: RenderMeasurement, wide: Bool) -> some View {
         MobileTakeDetail(run: run, studio: studio, player: player, store: store, favorites: $favorites,
                          wide: wide, focusTitle: !wide || selectedTake?.id == run.id,
-                         sleeveInFlight: sleeveFlight?.take.id == run.id,
+                         sleeveInFlight: sleeveFlight?.id == run.id,
+                         fadesIn: fadingIn == run.id,
+                         appeared: { if awaitingPage { Task { @MainActor in releasePush() } } },
                          onSleeveFrame: { finishSleeveFlight(for: run, frame: $0) },
                          reuse: { reuse(run) }, addToMix: { addToMix(run.audio) })
             .id(run.id)
@@ -267,6 +301,7 @@ struct MobileLibraryView: View {
     private func recordingPlayer(_ recording: MobilePersonalRecording, wide: Bool) -> some View {
         let url = store.recordingURL(recording)
         return MobileRecordingDetail(recording: recording, url: url, studio: studio, player: player, wide: wide,
+                                     waveforms: waveforms,
                                      useReference: { useReference(recording) },
                                      addToMix: { addToMix(url) }, importRecording: {
                                          closeDetail()
@@ -290,7 +325,24 @@ struct MobileLibraryView: View {
                 .environment(\.horizontalSizeClass, wide ? .regular : .compact)
                 .padding(.bottom, 14)
                 .id("library-header")
-                collectionPicker.padding(.bottom, 14)
+                let searchable = !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) || !query.isEmpty
+                if sizeClass == .regular && !typeSize.isAccessibilitySize {
+                    // With room to spare, the switch hugs its segments and search runs on beside it. Across an
+                    // unfolded hinge the switch keeps to the leading side and search starts past the crease, on
+                    // the same gutter as the grid below.
+                    let split = MobileFold.leadingWidth(foldLine: hingeLine, rowMinX: controlRow.minX,
+                                                        rowWidth: controlRow.width, gutter: 32,
+                                                        minimumLeading: 200, minimumTrailing: 200)
+                    HStack(spacing: split == nil ? 12 : 32) {
+                        collectionPicker
+                            .frame(width: split, alignment: .leading)
+                        if searchable { searchField } else { Spacer(minLength: 0) }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { controlRow = $0 }
+                    .padding(.bottom, 14)
+                } else {
+                    collectionPicker.padding(.bottom, 14)
+                }
                 if scope == .recordings && !recordings.isEmpty {
                     Button { showingImporter = true } label: {
                         Label("Import recording", systemImage: "plus")
@@ -306,16 +358,24 @@ struct MobileLibraryView: View {
                         .padding(.bottom, 14)
                         .accessibilityIdentifier("library-notice")
                 }
-                if !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) || !query.isEmpty {
+                if searchable && (sizeClass != .regular || typeSize.isAccessibilitySize) {
                     searchField.padding(.bottom, 14)
                 }
-                if scope == .takes { takeRows(wide: wide) } else { recordingRows(wide: wide) }
+                // Switching collections, the outgoing one fades and the incoming one fades in with a small rise.
+                Group {
+                    if scope == .takes { takeRows(wide: wide) } else { recordingRows(wide: wide) }
+                }
+                .id(scope)
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 6)),
+                                                                  removal: .opacity))
                 if deleting { ProgressView("Deleting recording…").padding(.vertical, 12) }
                 if !issues.isEmpty {
                     ForEach(issues, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
             .scrollTargetLayout()
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: scope)
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: matchingRecordings.map(\.id))
             .padding(.horizontal, wide ? 28 : 20)
             .padding(.top, wide ? 26 : 16)
             .padding(.bottom, 24)
@@ -335,7 +395,7 @@ struct MobileLibraryView: View {
     }
 
     private var collectionPicker: some View {
-        MobileStudioSegments {
+        MobileStudioSegments(.view, width: .fitWhenRegular) {
             ForEach(Scope.allCases) { option in
                 Button {
                     guard scope != option else { return }
@@ -405,7 +465,7 @@ struct MobileLibraryView: View {
                                        description: Text("Open a take to add it to favorites."))
             } else {
                 MobileLibraryEmptyTakes(starters: Array(studio.starterPresets.reversed()),
-                                        columns: sleeveColumns,
+                                        columns: sleeveColumns(wide: wide),
                                         startersEnabled: studio.active == nil,
                                         choose: { preset in
                                             studio.loadPreset(preset)
@@ -413,20 +473,28 @@ struct MobileLibraryView: View {
                                         }, compose: compose)
             }
         } else {
-            LazyVGrid(columns: sleeveColumns, alignment: .leading, spacing: 20) {
+            LazyVGrid(columns: sleeveColumns(wide: wide), alignment: .leading, spacing: 20) {
                 ForEach(entries) { take in
                     MobileLibraryTakeRow(run: take, favored: favorites.contains(take.id), selected: highlighted == take.id,
-                                         sleeveHidden: sleeveFlight?.take.id == take.id,
+                                         sleeveHidden: sleeveFlight.map { $0.fromGrid && $0.id == take.id } ?? false,
                                          open: { open(take, source: $0, wide: wide) })
-                        .contextMenu { takeMenu(take) }
-                        .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil) {
-                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags).frame(width: 96, height: 96)
+                        // The drag sits inside the menu, so a take whose menu is already open can still be dragged
+                        // away from it, the sleeve leaving the menu behind.
+                        .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil,
+                                                sleeve: 96) {
+                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags)
                         }
+                        .contextMenu { takeMenu(take) }
                         .matchedTransitionSource(id: take.id, in: compactTransition)
                         .accessibilityFocused($focusedTake, equals: take.id)
                         .id(take.id.uuidString)
+                        .transition(cellTransition)
                 }
             }
+            // A take arriving, leaving, or filtered by favourites or search scales in or out while the rest reflow.
+            .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: entries.map(\.id))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: MobileGridRow.self) { MobileGridRow($0.frame(in: .global)) } action: { gridRow = $0 }
         }
     }
 
@@ -438,6 +506,9 @@ struct MobileLibraryView: View {
                 emptySearch
             } else {
                 MobileLibraryEmptyRecordings(canImport: canImport) { showingImporter = true }
+                    // Across an unfolded hinge the invitation keeps to the leading half, so its sentence and
+                    // ghost rows never run over the crease.
+                    .frame(maxWidth: foldedColumnWidth, alignment: .leading)
             }
         } else {
             Divider().overlay(StudioPalette.rule)
@@ -445,12 +516,37 @@ struct MobileLibraryView: View {
                 recordingRow(recording, wide: wide, showsTime: recordingsShowingTime.contains(recording.id))
                     .overlay(alignment: .bottom) { Divider().overlay(StudioPalette.rule).allowsHitTesting(false) }
                     .id("recording-" + recording.id.uuidString)
+                    .transition(cellTransition)
             }
         }
     }
 
-    private var sleeveColumns: [GridItem] {
-        typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 135, maximum: 205), spacing: 16, alignment: .top)]
+    /// The width of the page's leading half when an unfolded hinge splits the wide control row, or nil.
+    private var foldedColumnWidth: CGFloat? {
+        guard let hingeLine, controlRow.width > 0 else { return nil }
+        let width = hingeLine - controlRow.minX - 16
+        return width >= 280 && width < controlRow.width ? width : nil
+    }
+
+    /// How a grid cell or row comes and goes as the collection changes.
+    private var cellTransition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity)
+    }
+
+    /// Sleeves fill the row: larger in the wide layout, where the row is long. A wide collection kept to one half
+    /// of an unfolded iPhone Duo, beside its player, is too short a row for two large sleeves, so it takes the
+    /// smaller ones and keeps a pair rather than one lone jacket. Across an unfolded iPhone Duo the columns are
+    /// sized so a gutter runs down the hinge rather than a jacket.
+    private func sleeveColumns(wide: Bool) -> [GridItem] {
+        guard !typeSize.isAccessibilitySize else { return [GridItem(.flexible())] }
+        let large = wide && gridRow.maxX - gridRow.minX >= 2 * 170 + 16
+        let minimum: CGFloat = large ? 170 : 135
+        let maximum: CGFloat = large ? 240 : 205
+        if let columns = MobileFold.hingeColumns(hinge: hingeLine, rowMinX: gridRow.minX, rowMaxX: gridRow.maxX,
+                                                  minimum: minimum, maximum: maximum, spacing: 16, hingeGutter: 32) {
+            return columns.map { GridItem(.fixed($0.width), spacing: $0.spacing, alignment: .top) }
+        }
+        return [GridItem(.adaptive(minimum: minimum, maximum: maximum), spacing: 16, alignment: .top)]
     }
 
     private var emptySearch: some View {
@@ -523,10 +619,11 @@ struct MobileLibraryView: View {
         .background(selected ? StudioPalette.cobalt.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 11))
         .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? StudioPalette.ink : .clear).allowsHitTesting(false) }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 11))
-        .contextMenu { recordingMenu(recording, url: url, available: available) }
-        .mobileLibraryDraggable(available ? url : nil) {
-            RecordSleeve(name: recording.title, tags: []).frame(width: 80, height: 80)
+        // Inside the menu, so a row whose menu is already open can still be dragged away from it.
+        .mobileLibraryDraggable(available ? url : nil, sleeve: 80) {
+            RecordSleeve(name: recording.title, tags: [])
         }
+        .contextMenu { recordingMenu(recording, url: url, available: available) }
         .padding(.vertical, 3)
     }
 
@@ -572,6 +669,10 @@ struct MobileLibraryView: View {
         Button(favored ? "Remove from favorites" : "Add to favorites", systemImage: favored ? "star.slash" : "star") {
             toggleFavorite(run)
         }
+        if idle {
+            Divider()
+            Button("Delete take", systemImage: "trash", role: .destructive) { pendingTakeDeletion = run }
+        }
     }
 
     private func toggleFavorite(_ run: RenderMeasurement) {
@@ -584,6 +685,28 @@ struct MobileLibraryView: View {
             } catch {
                 libraryError = "Couldn’t save favorite. \(error.localizedDescription)"
             }
+        }
+    }
+
+    private func delete(_ take: RenderMeasurement) {
+        guard studio.active == nil else {
+            libraryError = "Finish or cancel the render before deleting a take."
+            return
+        }
+        if player.url == take.audio { player.stop() }
+        Task {
+            do {
+                try await store.deleteTake(take.id, in: take.folder)
+                favorites.remove(take.id)
+                studio.acknowledgeResult(take.id)
+                if takeID == take.id.uuidString {
+                    takeID = nil
+                    closeDetail()
+                }
+            } catch {
+                libraryError = "Couldn’t delete take. \(error.localizedDescription)"
+            }
+            studio.refreshHistory()
         }
     }
 
@@ -644,22 +767,30 @@ struct MobileLibraryView: View {
         let selected = wide ? (selectedTake ?? matchingTakes.first)?.id == run.id : hasCompactDetail
         if wide, !selected, !reduceMotion, !typeSize.isAccessibilitySize, scenePhase == .active,
            !source.isEmpty, !source.isInfinite, !source.isNull {
-            sleeveFlight = SleeveFlight(take: run, origin: source)
+            sleeveFlight = MobileSleeveFlight(take: run, origin: source, arrival: MobileStudioMotion.layout, fromGrid: true)
         } else {
             sleeveFlight = nil
         }
+        fadingIn = nil
         searchFocused = false
         takeID = run.id.uuidString
         compactDetail = Scope.takes.rawValue
         studio.acknowledgeResult(run.id)
     }
 
+    /// Sends the sleeve to the page's jacket once the jacket is laid out on screen. A page still settling in, as
+    /// one pushed from the pill, can report its jacket off screen first; the sleeve waits for, or turns towards,
+    /// where the jacket comes to rest.
     private func finishSleeveFlight(for run: RenderMeasurement, frame: CGRect) {
-        guard let flight = sleeveFlight, flight.take.id == run.id, flight.destination == nil, !frame.isEmpty else { return }
+        guard let flight = sleeveFlight, flight.id == run.id, !frame.isEmpty, frame.maxX > 0, frame.maxY > 0 else { return }
+        if let destination = flight.destination {
+            if destination != frame { withAnimation(flight.arrival) { sleeveFlight?.destination = frame } }
+            return
+        }
         Task { @MainActor in
             await Task.yield()
             guard sleeveFlight?.token == flight.token else { return }
-            withAnimation(.easeInOut(duration: 0.28), completionCriteria: .removed) {
+            withAnimation(flight.arrival, completionCriteria: .logicallyComplete) {
                 sleeveFlight?.destination = frame
             } completion: {
                 if sleeveFlight?.token == flight.token { sleeveFlight = nil }
@@ -670,6 +801,7 @@ struct MobileLibraryView: View {
     private func closeDetail() {
         let returningTake = compactDetail == Scope.takes.rawValue ? selectedTake?.id : nil
         sleeveFlight = nil
+        fadingIn = nil
         compactDetail = nil
         if let returningTake {
             Task { @MainActor in
@@ -679,15 +811,47 @@ struct MobileLibraryView: View {
         }
     }
 
+    /// Opens a take asked for from outside Library, such as from the take-ready pill. A sleeve handed over from the
+    /// pill flies into the page's jacket as the page fades in; with Reduce Motion the page only fades in.
     private func openRequestedTake() {
-        guard let requestedTake, studio.history.contains(where: { $0.id == requestedTake }) else { return }
+        guard let requestedTake, let take = studio.history.first(where: { $0.id == requestedTake }) else { return }
+        let opening = sleeveSession?.opening.flatMap { $0.id == requestedTake ? $0 : nil }
         searchFocused = false
-        sleeveFlight = nil
-        scope = .takes
-        takeID = requestedTake.uuidString
-        compactDetail = Scope.takes.rawValue
-        studio.acknowledgeResult(requestedTake)
+        if let opening, !reduceMotion, !typeSize.isAccessibilitySize {
+            sleeveFlight = MobileSleeveFlight(take: take, origin: opening.origin, arrival: MobileWorkspace.handoffSpring,
+                                              fromGrid: false)
+        } else {
+            sleeveFlight = nil
+        }
+        let quiet = opening != nil || reduceMotion
+        fadingIn = quiet ? requestedTake : nil
+        var transaction = Transaction(animation: nil)
+        // The page is pushed in place: the sleeve, or the fade, is the transition.
+        transaction.disablesAnimations = quiet
+        if quiet && !hasCompactDetail && !wideLayout {
+            // The navigation controller pushes in an update of its own, after this transaction, so its slide is held
+            // off at the source until the page has appeared, or for a moment at most.
+            awaitingPage = true
+            UIView.setAnimationsEnabled(false)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                releasePush()
+            }
+        }
+        withTransaction(transaction) {
+            scope = .takes
+            takeID = requestedTake.uuidString
+            compactDetail = Scope.takes.rawValue
+        }
+        withAnimation(MobileStudioMotion.quick) { studio.acknowledgeResult(requestedTake) }
         self.requestedTake = nil
+    }
+
+    /// Lets UIKit animate again once a quiet push has happened.
+    private func releasePush() {
+        guard awaitingPage else { return }
+        awaitingPage = false
+        UIView.setAnimationsEnabled(true)
     }
 
     private func reload() async {
@@ -754,13 +918,72 @@ struct MobileLibraryView: View {
 }
 
 extension View {
-    /// Offers the audio file to drag targets such as Mix. Views without playable audio stay put.
-    @ViewBuilder func mobileLibraryDraggable<Preview: View>(_ url: URL?, @ViewBuilder preview: () -> Preview) -> some View {
+    /// Offers the audio file to drag targets in the app, such as a Mix lane or a Compose slot, as a sleeve `sleeve`
+    /// points square. Views without playable audio stay put.
+    @ViewBuilder func mobileLibraryDraggable<Preview: View>(_ url: URL?, sleeve: CGFloat,
+                                                            @ViewBuilder preview: @escaping () -> Preview) -> some View {
         if let url {
-            draggable(url, preview: preview)
+            modifier(MobileLibraryDrag(url: url, sleeve: sleeve, preview: preview))
         } else {
             self
         }
+    }
+}
+
+/// A Library sleeve lifted for dragging.
+private struct MobileLibraryDrag<Preview: View>: ViewModifier {
+    let url: URL
+    let sleeve: CGFloat
+    let preview: () -> Preview
+    /// Counts drags let go on nothing, so the source settles back once for each.
+    @State private var settles = 0
+    @State private var settled: DragSession.ID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .keyframeAnimator(initialValue: 1.0, trigger: settles) { source, scale in
+                source.scaleEffect(reduceMotion ? 1 : scale)
+            } keyframes: { _ in
+                // Set back down: pressed in on the quick curve, then home on the selection spring.
+                CubicKeyframe(0.96, duration: 0.11)
+                SpringKeyframe(1.0, duration: 0.32, spring: Spring(duration: 0.32, bounce: 0.08))
+            }
+            .onDrag {
+                // Offered to this app only: the file lives in the app's own container, and offered to the system,
+                // a sleeve carried to the screen's edge on iPad (where the sidebar rail is) would be taken as a
+                // request to open it in a new window, dimming the app mid-drag.
+                let provider = NSItemProvider()
+                provider.registerObject(url as NSURL, visibility: .ownProcess)
+                provider.suggestedName = url.deletingPathExtension().lastPathComponent
+                return provider
+            } preview: {
+                preview().frame(width: sleeve, height: sleeve)
+            }
+            .onDragSessionUpdated { session in
+                // A drag let go on nothing: once the lifted sleeve has faded, the source settles back into place,
+                // once per drag. UIKit runs the fade and reports the end only after it, so the settle follows it.
+                let operation: DropOperation? = switch session.phase {
+                case .ending(let operation), .ended(let operation): operation
+                default: nil
+                }
+                guard let operation, operation == .cancel || operation == .forbidden, settled != session.id else { return }
+                settled = session.id
+                settles &+= 1
+            }
+    }
+}
+
+/// A grid's horizontal extent. Vertical scrolling leaves it unchanged, so following it costs nothing while scrolling.
+private struct MobileGridRow: Equatable {
+    var minX: CGFloat = 0
+    var maxX: CGFloat = 0
+
+    init() {}
+
+    init(_ frame: CGRect) {
+        minX = frame.minX.rounded()
+        maxX = frame.maxX.rounded()
     }
 }
 
@@ -782,7 +1005,7 @@ private struct MobileLibraryTakeRow: View {
                 if !typeSize.isAccessibilitySize {
                     RecordSleeve(name: run.libraryTitle, tags: run.libraryTags)
                         .opacity(sleeveHidden ? 0 : 1)
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(MobileLibraryView.sleeveSpace)) }) {
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
                             sleeveFrame = $0
                         }
                 }
@@ -815,6 +1038,7 @@ private struct MobileLibraryTakeRow: View {
             RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? StudioPalette.ink.opacity(0.75) : .clear)
                 .allowsHitTesting(false)
         }
+        .animation(MobileStudioMotion.press, value: selected)
         .padding(.vertical, 3)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("take-row-\(run.id.uuidString)")

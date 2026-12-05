@@ -29,12 +29,20 @@ enum FileUtilities {
     }
 
     static var diagnosticsDirectory: URL {
-        let url = appSupportDirectory.appendingPathComponent(AppConstants.diagnosticsDirectoryName, isDirectory: true)
+        // The tests exercise failing playback on purpose. Their reports go to a temporary folder, never to the
+        // musician's Diagnostics.
+        let base = isRunningTests
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("CantisTests", isDirectory: true)
+            : appSupportDirectory
+        let url = base.appendingPathComponent(AppConstants.diagnosticsDirectoryName, isDirectory: true)
         if !FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
         return url
     }
+
+    /// True inside a test process, where XCTest is loaded. Never true in the app.
+    static let isRunningTests = NSClassFromString("XCTestCase") != nil
 
     static func copyToGeneratedDirectory(from sourceURL: URL, name: String) throws -> URL {
         let destination = generatedAudioDirectory.appendingPathComponent(name)

@@ -13,8 +13,6 @@ struct ModelSettingsView: View {
     @State private var pendingCustomDelete: CustomModel? = nil
     @State private var pendingCustomRedownload: CustomModel? = nil
 
-    private var isLowMemoryMac: Bool { AppConstants.isLowMemoryMachine }
-
     var body: some View {
         contentWithSheets
             .modifier(CustomModelDialogs(
@@ -34,21 +32,6 @@ struct ModelSettingsView: View {
 
     private var contentWithSheets: some View {
         VStack(alignment: .leading, spacing: 16) {
-            loadedModelStatus
-            if MusicRenderer.isAvailable && engine.weightsExist {
-                HStack {
-                    Text(engine.hasCoreAIPack ? "Generation uses Core AI"
-                         : "Needed to make new music. Playback, your library and Mix work without it.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    CoreAIPackInstallButton(replacing: engine.hasCoreAIPack)
-                }
-            } else if !MusicRenderer.isAvailable {
-                Text("Generating music requires macOS 27 or later with Core AI. Your library and local training remain available.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-
             variantList
             if !engine.customModels.models.isEmpty {
                 customList
@@ -61,90 +44,11 @@ struct ModelSettingsView: View {
                 .environment(settings)
         }
         .sheet(item: $customDownloadModel) { model in
-            ModelDownloadSheet(variant: model.baseVariant, customModel: model)
+            ModelDownloadSheet(variant: model.baseVariant, customModel: model, presentedInSettings: true)
         }
         .sheet(item: $downloadSheetVariant) { variant in
-            ModelDownloadSheet(variant: variant)
+            ModelDownloadSheet(variant: variant, presentedInSettings: true)
                 .environment(engine)
-        }
-    }
-
-    // MARK: - Loaded model status
-
-    @ViewBuilder
-    private var loadedModelStatus: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
-                .padding(.top, 4)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(statusTitle)
-                    .font(.callout)
-
-                switch engine.modelState {
-                case .notDownloaded:
-                    Text("Choose Download beside the model you want.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .downloaded:
-                    Text(engine.hasCoreAIPack ? "Cantis loads the selected model when you generate." : "Add its Core AI pack to make new music.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .downloading(let progress):
-                    VStack(alignment: .leading, spacing: 4) {
-                        ProgressView(value: progress)
-                            .progressViewStyle(.linear)
-                        Text("Downloading \(Int(progress * 100))%")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                case .error(let message):
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .lineLimit(3)
-                case .loading:
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("Loading weights into memory…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                case .ready:
-                    if isLowMemoryMac {
-                        Label("16 GB Mac — running in memory-efficient mode", systemImage: "memorychip")
-                            .font(.caption)
-                            .foregroundStyle(.orange.opacity(0.9))
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private var statusColor: Color {
-        switch engine.modelState {
-        case .ready:         return .green
-        case .downloaded:    return .green.opacity(0.6)
-        case .loading:       return .orange
-        case .downloading:   return .blue
-        case .notDownloaded: return .gray
-        case .error:         return .red
-        }
-    }
-
-    private var statusTitle: String {
-        switch engine.modelState {
-        case .ready:                    return "Models loaded — ready to generate"
-        case .downloaded:               return "Model files downloaded"
-        case .loading:                  return "Loading model weights…"
-        case .downloading(let p):       return "Downloading (\(Int(p * 100))%)"
-        case .notDownloaded:            return "Model files needed"
-        case .error:                    return "Failed to load models"
         }
     }
 
@@ -200,12 +104,7 @@ struct ModelSettingsView: View {
                     Text(variant.shortName + " · " + variant.studioRole)
                         .font(.body.weight(.medium))
                     if isActive {
-                        Text("Selected")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(.green.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.green)
+                        StudioMark(title: "Selected", systemImage: "smallcircle.filled.circle")
                     }
                 }
                 Text(rowSubtitle(variant: variant, downloaded: downloaded, downloading: isDownloading))
@@ -231,8 +130,8 @@ struct ModelSettingsView: View {
     }
 
     private func rowDotColor(downloaded: Bool, downloading: Bool) -> Color {
-        if downloading  { return .blue }
-        if downloaded   { return .green.opacity(0.5) }
+        if downloading  { return StudioPalette.cobalt }
+        if downloaded   { return StudioPalette.ink.opacity(0.7) }
         return .gray.opacity(0.4)
     }
 
@@ -315,12 +214,7 @@ struct ModelSettingsView: View {
                     Text(model.displayName)
                         .font(.body.weight(.medium))
                     if isActive {
-                        Text("Selected")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(.green.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.green)
+                        StudioMark(title: "Selected", systemImage: "smallcircle.filled.circle")
                     }
                     Text("base: \(model.baseVariant.rawValue)")
                         .font(.caption2)
@@ -422,17 +316,6 @@ struct ModelSettingsView: View {
 
     @ViewBuilder
     private var pathFooter: some View {
-        if case .error = engine.modelState {
-            HStack {
-                Button("Retry Load") {
-                    Task { await engine.loadModels() }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                Spacer()
-            }
-        }
-
         HStack {
             Text("~/Library/Application Support/Cantis/Models/")
                 .font(.caption2)

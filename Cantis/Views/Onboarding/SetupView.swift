@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct SetupView: View {
+    /// The tour's width. A narrow window passes less, down to 680 pt.
+    var width: CGFloat = 778
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MusicEditorViewModel.self) private var editor
@@ -79,7 +82,7 @@ struct SetupView: View {
             }
         }
         .padding(.horizontal, 30).padding(.top, 15).padding(.bottom, 22)
-        .frame(width: 778)
+        .frame(width: min(778, max(680, width)))
         .background { PianoSoundField(piano: piano) }
         .background(StudioPalette.backdrop)
         .preferredColorScheme(.dark)
@@ -102,6 +105,7 @@ struct SetupView: View {
             let sounding = piano.isPlaying || piano.isAuditioning
             Button(action: toggleSound) {
                 Image(systemName: sounding ? "pause.fill" : "play.fill")
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .font(.system(size: 13, weight: .semibold)).frame(width: 35, height: 35)
                     .foregroundStyle(.black).background(.white, in: Circle()).contentShape(Circle())
             }
@@ -113,13 +117,13 @@ struct SetupView: View {
             Spacer()
             if let range = piano.loopRange, editing {
                 Text("Listen within loop").font(.caption).foregroundStyle(.secondary)
-                Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, piano.currentTime)) },
-                                      set: { claimAudio(); piano.audition(at: $0) }),
-                       in: range) { Text("Position within loop") }
-                    .labelsHidden().controlSize(.small).frame(width: 108).tint(StudioPalette.ink)
+                StudioSlider("Position within loop",
+                             value: Binding(get: { min(range.upperBound, max(range.lowerBound, piano.currentTime)) },
+                                            set: { claimAudio(); piano.audition(at: $0) }),
+                             in: range, style: .time, valueText: PlayerTime.string(piano.currentTime),
+                             identifier: "welcome-loop-position")
+                    .frame(width: 108)
                     .help("Scrub within the selected loop")
-                    .accessibilityValue(PlayerTime.string(piano.currentTime))
-                    .accessibilityIdentifier("welcome-loop-position")
             }
             Text(PlayerTime.string(piano.currentTime) + " / " + PlayerTime.string(piano.duration))
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
@@ -142,7 +146,7 @@ struct SetupView: View {
     }
 
     private func setEditing(_ value: Bool) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { editing = value }
+        withAnimation(reduceMotion ? nil : StudioMotion.quick) { editing = value }
         if value { applyEntryLoop() } else { piano.setLoop(nil) }
         headingFocused = true
     }

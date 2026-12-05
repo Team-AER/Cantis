@@ -84,6 +84,7 @@ struct MusicModelPicker: View {
         }
         .labelsHidden()
         .pickerStyle(.menu)
+        .tint(StudioPalette.ink)
         .lineLimit(1)
         .frame(maxWidth: 205, alignment: showsLabel ? .trailing : .leading)
         .disabled(!engine.canBeginModelOperation)
