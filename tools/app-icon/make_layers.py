@@ -4,8 +4,9 @@
     python3 tools/app-icon/make_layers.py [Cantis/Resources/AppIcon.icon]
 
 The icon is a cobalt record sleeve on a paper field. A black record slides out of
-the sleeve's open edge and its pink label shows in the thumb notch. A cream wave
-runs across the sleeve and into the notch. Each element is a flat, opaque vector
+the sleeve's open edge, up and to the right, and its pink label shows whole in the
+thumb notch. A cream wave starts inside the sleeve and runs one and a half cycles
+into the notch, where it meets the label. Each element is a flat, opaque vector
 layer on the 1024 pt canvas; Icon Composer and the system add the Liquid Glass,
 highlights and shadows, so none are drawn here. The background is the document
 fill, so no layer paints it.
@@ -27,27 +28,28 @@ CREAM = "#F4ECDC"                     # the wave
 RECORD, GROOVE = "#0B0B0E", "#2A2B33"
 PAPER_TOP, PAPER_BOTTOM = "#F7F2E8", "#E7DFCF"
 NIGHT_TOP, NIGHT_BOTTOM = "#1D2236", "#0A0B12"
-DARK_RECORD, DARK_GROOVE = "#2E303B", "#454857"
+DARK_RECORD, DARK_GROOVE = "#3A3D4C", "#5C6176"   # lifted so the disc keeps its edge on the night field
 
-# Geometry on the 1024 pt canvas.
-S = 552.0          # sleeve side
-SR = 46.0          # sleeve corner radius
-RR = 266.0         # record radius
-NOFF = 184.0       # record centre below the sleeve top; the notch sits on the open edge there
-NR = 106.0         # thumb notch radius
-LR, HR = 82.0, 12.0          # label and spindle hole radii
-GR, GW = 202.0, 22.0         # groove band radius and width
-WW = 78.0                    # wave weight: 1.2 px at 16 px, the smallest Mac size
-# Wave key points in sleeve units: level from the left edge, crest, trough, then level
-# again into the notch. K is the length of the level Bezier handles.
-WAVE = [(0.0, 0.63), (0.26, 0.27), (0.57, 0.78), (0.88, NOFF / S)]
-K = 0.55
+# Geometry on the 1024 pt canvas. Apple's app icon grid (Icon Composer's overlay) has
+# 128 pt cells and keyline circles of radius 411, 256 and 100 around the centre.
+S = 568.0          # sleeve side
+SR = 50.0          # sleeve corner radius
+RR = 272.0         # record radius, a little under half the sleeve like a real LP
+NOFF = 193.0       # record centre below the sleeve top, so the record peeks up and right
+LR, HR = 84.0, 12.0          # label and spindle hole radii
+NR = LR + 20.0               # thumb notch, concentric with the label with an even 20 pt gap
+GR, GW = 196.0, 22.0         # groove band radius and width
+WW = 66.0                    # wave weight: 1 px at 16 px, the smallest Mac size
+# The wave: 1.5 even cycles from a rounded start inside the sleeve, crest to crest
+# level with the label. Its baseline rises RISE pt along the sleeve-to-record diagonal.
+CYCLES, AMPLITUDE, RISE = 1.5, 46.0, 36.0
+START = 0.06                 # gap between the sleeve's left edge and the wave, in sleeves
 
-W, H = S + RR, S + RR - NOFF            # the group's bounding box, centred on the canvas
-SX0 = (1024 - W) / 2
-SY0 = (1024 - H) / 2 + (RR - NOFF)
+W, H = S + RR, S + RR - NOFF            # the pair's bounding box, centred on the canvas,
+SX0 = (1024 - W) / 2                    # then raised 6 pt to sit on the optical centre
+SY0 = (1024 - H) / 2 + (RR - NOFF) - 6
 SX1, SY1 = SX0 + S, SY0 + S
-CX, CY = SX1, SY0 + NOFF                # record and notch centre
+CX, CY = SX1, SY0 + NOFF                # record, label and notch centre
 
 
 def n(v):
@@ -73,32 +75,29 @@ def sleeve():
 
 
 def wave():
-    segments = []
-    for (u0, v0), (u1, v1) in zip(WAVE, WAVE[1:]):
-        du = u1 - u0
-        segments.append([(SX0 + u * S, SY0 + v * S) for u, v in
-                         ((u0, v0), (u0 + K * du, v0), (u1 - K * du, v1), (u1, v1))])
+    hw = WW / 2
+    x0, x1 = SX0 + START * S + hw, CX - NR      # start cap centre; the notch edge
+    phase0 = -math.pi / 2 - 2 * math.pi * CYCLES  # ends on a crest, so it meets the label level
+    end_y = CY + AMPLITUDE
 
-    def point(seg, t):
-        m = 1 - t
-        return tuple(m**3 * a + 3 * m * m * t * b + 3 * m * t * t * c + t**3 * d for a, b, c, d in zip(*seg))
+    def y(t):
+        ease = t * t * (3 - 2 * t)
+        return end_y + RISE * (1 - ease) + AMPLITUDE * math.sin(phase0 + 2 * math.pi * CYCLES * t)
 
-    def tangent(seg, t):
-        p0, p1, p2, p3 = seg
-        m = 1 - t
-        d = tuple(3 * m * m * (b - a) + 6 * m * t * (c - b) + 3 * t * t * (e - c)
-                  for a, b, c, e in zip(p0, p1, p2, p3))
-        length = math.hypot(*d)
-        return d[0] / length, d[1] / length
+    steps = 1200
+    centre = [(x0 + (x1 - x0) * i / steps, y(i / steps)) for i in range(steps + 1)]
+    centre += [(x1 + 2.0 * k, CY) for k in range(1, 80)]   # runs on level into the notch
+
+    def tangent(i):
+        (ax, ay), (bx, by) = centre[max(i - 1, 0)], centre[min(i + 1, len(centre) - 1)]
+        length = math.hypot(bx - ax, by - ay)
+        return (bx - ax) / length, (by - ay) / length
 
     def edge(side):
         samples = []
-        for index, seg in enumerate(segments):
-            steps = 240
-            for i in range(steps + (index == len(segments) - 1)):
-                t = i / steps
-                (x, y), (tx, ty) = point(seg, t), tangent(seg, t)
-                samples.append(((x + side * ty * WW / 2, y - side * tx * WW / 2), (tx, ty)))
+        for i, (x, yy) in enumerate(centre):
+            tx, ty = tangent(i)
+            samples.append(((x + side * ty * hw, yy - side * tx * hw), (tx, ty)))
         for i, (q, _) in enumerate(samples):           # stop where the edge meets the notch
             if math.hypot(q[0] - CX, q[1] - CY) <= NR:
                 (q0, t0), (q1, _) = samples[i - 1], samples[i]
@@ -108,7 +107,7 @@ def wave():
                     m = (q0[0] + (q1[0] - q0[0]) * mid, q0[1] + (q1[1] - q0[1]) * mid)
                     lo, hi = (mid, hi) if math.hypot(m[0] - CX, m[1] - CY) > NR else (lo, mid)
                 end = (q0[0] + (q1[0] - q0[0]) * lo, q0[1] + (q1[1] - q0[1]) * lo)
-                return samples[:i - 1:12] + [(end, t0)]
+                return samples[:i - 1:24] + [(end, t0)]
         raise SystemExit("The wave never reaches the notch.")
 
     def curves(seq):
@@ -121,9 +120,10 @@ def wave():
 
     top, bottom = edge(+1), edge(-1)
     back = [(q, (-t[0], -t[1])) for q, t in reversed(bottom)]
-    end = bottom[-1][0]
-    return (f"M{n(top[0][0][0])},{n(top[0][0][1])} " + " ".join(curves(top))
-            + f" A{n(NR)},{n(NR)} 0 0 0 {n(end[0])},{n(end[1])} " + " ".join(curves(back)) + " Z")
+    end, start = bottom[-1][0], top[0][0]
+    return (f"M{n(start[0])},{n(start[1])} " + " ".join(curves(top))
+            + f" A{n(NR)},{n(NR)} 0 0 0 {n(end[0])},{n(end[1])} " + " ".join(curves(back))
+            + f" A{n(hw)},{n(hw)} 0 0 1 {n(start[0])},{n(start[1])} Z")
 
 
 LAYERS = {
