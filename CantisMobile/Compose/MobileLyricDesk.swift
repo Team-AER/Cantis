@@ -280,6 +280,8 @@ private struct MobileLyricInkField: ViewModifier {
                         .transition(.opacity)
                 }
             }
+            // A new line is revealed as the panel unrolls to hold it, never drawn past the field's edge.
+            .clipShape(.rect(cornerRadius: 9))
             .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: inkHeight)
             .animation(reduceMotion ? nil : MobileStudioMotion.quick, value: phase == .writing)
             .task(id: phase) {

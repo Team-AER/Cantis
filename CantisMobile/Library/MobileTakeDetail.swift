@@ -45,6 +45,8 @@ struct MobileTakeDetail: View {
     @State private var photo: PhotosPickerItem?
     @State private var coverError: String?
     @State private var coversMade = 0
+    /// The desk sheet's content height, which its first detent fits so Use cover is always in reach.
+    @State private var deskSheetHeight: CGFloat = 460
 
     /// Where an unfolded iPhone Duo's hinge splits the page, as the leading half's width, or nil when no hinge
     /// crosses it with room for a half on either side. Split, the page reads as a spread: the jacket and its
@@ -266,14 +268,17 @@ struct MobileTakeDetail: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .padding(.bottom, 20)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deskSheetHeight = $0 }
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        // The first detent fits the crate and its guidance, so the jacket stays in view above and Use cover is in
+        // reach on a short screen such as a closed iPhone Duo's.
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(deskSheetHeight + 8), .large])
         .presentationDragIndicator(.visible)
         // The studio's panel, a step up from the page, so the sheet's edge reads against the page beneath.
         .presentationBackground(StudioPalette.panel)
-        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .presentationBackgroundInteraction(.enabled(upThrough: .height(deskSheetHeight + 8)))
         .presentationContentInteraction(.scrolls)
         .tint(StudioPalette.ink)
         .preferredColorScheme(.dark)

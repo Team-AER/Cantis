@@ -1124,6 +1124,9 @@ struct MobileComposeView: View {
         guard let brief = Debug.autoLyrics, let intelligence, Debug.once("lyrics") else { return }
         studio.draft.mode = .text2music
         studio.draft.prompt = brief
+        if let length = Debug.option(MobileStudio.autoLengthFlag).flatMap(Int.init).flatMap(MobilePreset.init(rawValue:)) {
+            studio.draft.duration = length
+        }
         styleExpanded = true
         try? await Task.sleep(for: .seconds(0.4))
         if let tags = Debug.autoTags { studio.draft.tagsText = tags }

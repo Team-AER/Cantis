@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Observation
+import UIKit
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -119,9 +120,10 @@ final class MobileIntelligence {
         await artist.prepare()
         await pressArtist.prepare()
         #if DEBUG
-        NSLog("Cantis intelligence: lyrics=%@ covers=%@ playgroundSheet=%@ stand-ins=%@",
+        NSLog("Cantis intelligence: lyrics=%@ covers=%@ playgroundSheet=%@ stand-ins=%@ reduceMotion=%@",
               Self.describe(lyricAvailability), Self.describe(artist.capability),
-              CoverArtist.supportsPlaygroundSheet ? "yes" : "no", IntelligenceDemo.isEnabled ? "on" : "off")
+              CoverArtist.supportsPlaygroundSheet ? "yes" : "no", IntelligenceDemo.isEnabled ? "on" : "off",
+              UIAccessibility.isReduceMotionEnabled ? "on" : "off")
         #endif
     }
 

@@ -127,9 +127,10 @@ struct MobileLibraryView: View {
             ZStack {
                 if wide && !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) {
                     // While a take's cover desk is open the collection steps aside, so the page has the width to set
-                    // its crate and guidance beside the jacket; it slides back when the desk closes. A creased
-                    // screen keeps its halves, where the page's own spread holds the desk.
-                    let darkroom = scope == .takes && foldLine == nil && intelligence?.deskTake != nil
+                    // its crate and guidance beside the jacket; it slides back when the desk closes. On an open
+                    // iPhone Duo the page then spans the hinge, and its own spread puts the jacket and crate in one
+                    // half and the guidance in the other.
+                    let darkroom = scope == .takes && intelligence?.deskTake != nil
                         && intelligence?.deskTake == (selectedTake ?? matchingTakes.first)?.id
                     HStack(spacing: 0) {
                         // A half-open hinge takes the rule between the collection and the player.
