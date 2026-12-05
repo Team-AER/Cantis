@@ -320,7 +320,8 @@ final class GenerationViewModel {
                             variance: request.variance,
                             seed: request.seed,
                             generationID: UUID().uuidString,
-                            audioFilePath: Self.storedPath(for: audioURL)
+                            audioFilePath: Self.storedPath(for: audioURL),
+                            format: audioURL.pathExtension.lowercased()
                         )
                         track.soundID = sound?.id
                         track.soundName = sound?.name

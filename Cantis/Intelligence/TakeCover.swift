@@ -12,28 +12,31 @@ protocol TakeCoverHolding {
 
 /// A take's cover as a file kept beside the take's audio, never as data in a store.
 ///
-/// - Mac: beside the take's audio file, named after it: `generated-<id>.cover-<token>.jpg`. `GeneratedTrack` stores
+/// - Mac: beside the take's audio file, named after it: `generated-<id>.cover-<token>.heic`. `GeneratedTrack` stores
 ///   the path the same way it stores its audio path (relative to the Generated folder, or absolute for older takes).
-/// - iPhone and iPad: inside the take's folder, `cover-<token>.jpg`; the folder goes when the take is deleted.
+/// - iPhone and iPad: inside the take's folder, `cover-<token>.heic`; the folder goes when the take is deleted.
 ///
-/// Each new cover gets a fresh token, so caches and Now Playing keyed by the URL never show the old image, and the
-/// previous file is removed only once the new one is safely written.
+/// Covers are HEIC, encoded by ImageIO at the musician's Storage choice (`CoverQuality`). Where the system has no
+/// HEIC encoder they are JPEG, and the name says which. Each new cover gets a fresh token, so caches and Now
+/// Playing keyed by the URL never show the old image, and the previous file is removed only once the new one is
+/// safely written.
 enum TakeCoverFile {
-    /// Covers are saved as JPEG at this quality: small enough to sit beside the audio, with no visible loss.
-    static let quality = 0.9
-    /// Covers are stored at most this many pixels on a side.
-    static let maximumSide = 1536
+    /// The largest a cover is ever stored, at High quality. Readers that want the full image ask for this.
+    static let maximumSide = CoverQuality.high.maximumSide
+
+    /// The image formats a cover file can be, by extension.
+    static let extensions = ["heic", "jpg"]
 
     /// The name a new cover takes beside audio named `audioName` (or in a take folder when nil).
-    static func newName(besideAudioNamed audioName: String?, token: String = randomToken()) -> String {
-        guard let audioName, !audioName.isEmpty else { return "cover-\(token).jpg" }
+    static func newName(besideAudioNamed audioName: String?, token: String = randomToken(), fileExtension: String = "heic") -> String {
+        guard let audioName, !audioName.isEmpty else { return "cover-\(token).\(fileExtension)" }
         let stem = (audioName as NSString).deletingPathExtension
-        return "\(stem).cover-\(token).jpg"
+        return "\(stem).cover-\(token).\(fileExtension)"
     }
 
     /// Whether `name` is a cover file this type wrote.
     static func isCover(named name: String) -> Bool {
-        name.hasSuffix(".jpg") && (name.hasPrefix("cover-") || name.contains(".cover-"))
+        extensions.contains((name as NSString).pathExtension) && (name.hasPrefix("cover-") || name.contains(".cover-"))
     }
 
     /// The stored path for a cover named `coverName` that sits beside the audio stored as `audioPath`: relative when
@@ -46,17 +49,20 @@ enum TakeCoverFile {
     /// Writes `image` into `folder` under a new name and removes `replacing` once it is in place.
     @discardableResult
     static func write(_ image: CGImage, in folder: URL, besideAudioNamed audioName: String? = nil,
-                      replacing old: URL? = nil) throws -> URL {
-        guard let data = encoded(image) else { throw CocoaError(.fileWriteUnknown) }
+                      replacing old: URL? = nil, quality: CoverQuality = StoragePreferences.current.covers) throws -> URL {
+        guard let data = encoded(image, quality: quality) else { throw CocoaError(.fileWriteUnknown) }
         return try write(data, in: folder, besideAudioNamed: audioName, replacing: old)
     }
 
     /// Writes an encoded cover's bytes as they are, as when undo puts an earlier cover back without re-encoding it.
+    /// The name's extension follows the bytes: HEIC or JPEG.
     @discardableResult
     static func write(_ data: Data, in folder: URL, besideAudioNamed audioName: String? = nil,
                       replacing old: URL? = nil) throws -> URL {
+        guard let kind = fileExtension(of: data) else { throw CocoaError(.fileWriteUnknown) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appending(path: newName(besideAudioNamed: audioName), directoryHint: .notDirectory)
+        let destination = folder.appending(path: newName(besideAudioNamed: audioName, fileExtension: kind),
+                                           directoryHint: .notDirectory)
         let staging = folder.appending(path: ".\(destination.lastPathComponent).partial", directoryHint: .notDirectory)
         defer { try? FileManager.default.removeItem(at: staging) }
         try data.write(to: staging, options: .atomic)
@@ -65,12 +71,50 @@ enum TakeCoverFile {
         return destination
     }
 
-    /// A cover's JPEG bytes, scaled to at most `maximumSide`.
-    static func encoded(_ image: CGImage) -> Data? {
+    /// Whether ImageIO can write HEIC here. Every Apple silicon Mac and recent iPhone and iPad can; a Simulator
+    /// without a hardware HEVC encoder may not.
+    static let canEncodeHEIC: Bool = {
+        let types = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
+        guard types.contains(UTType.heic.identifier) else { return false }
+        // The type can be listed without a working encoder; one tiny image proves it.
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let probe = context.makeImage() else { return false }
+        return encode(probe, type: .heic, compression: 0.7) != nil
+    }()
+
+    /// A cover's bytes at `quality`: HEIC where ImageIO can encode it, JPEG otherwise, scaled to at most the
+    /// quality's side.
+    static func encoded(_ image: CGImage, quality: CoverQuality = StoragePreferences.current.covers) -> Data? {
+        let scaled = downscaled(image, to: quality.maximumSide)
+        if canEncodeHEIC, let heic = encode(scaled, type: .heic, compression: quality.compression) { return heic }
+        // JPEG needs a little more quality than HEIC for the same look.
+        return encode(scaled, type: .jpeg, compression: min(0.92, quality.compression + 0.1))
+    }
+
+    /// JPEG bytes of a cover file, for places that only take JPEG or PNG (an M4A's artwork). A JPEG cover's own
+    /// bytes are returned unchanged.
+    static func jpegData(of url: URL) -> Data? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if fileExtension(of: data) == "jpg" { return data }
+        guard let image = load(url) else { return nil }
+        return encode(image, type: .jpeg, compression: 0.9)
+    }
+
+    /// `heic` or `jpg` for cover bytes, read from their signature; nil for anything else.
+    static func fileExtension(of data: Data) -> String? {
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return "jpg" }
+        guard data.count >= 12 else { return nil }
+        let box = String(decoding: data[data.startIndex + 4 ..< data.startIndex + 8], as: UTF8.self)
+        let brand = String(decoding: data[data.startIndex + 8 ..< data.startIndex + 12], as: UTF8.self)
+        return box == "ftyp" && ["heic", "heix", "mif1", "msf1", "heim", "heis"].contains(brand) ? "heic" : nil
+    }
+
+    private static func encode(_ image: CGImage, type: UTType, compression: Double) -> Data? {
         let data = NSMutableData()
-        guard let output = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(output, downscaled(image, to: maximumSide),
-                                   [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard let output = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: compression] as CFDictionary)
         return CGImageDestinationFinalize(output) ? data as Data : nil
     }
 

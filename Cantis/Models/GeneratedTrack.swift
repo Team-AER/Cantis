@@ -15,10 +15,11 @@ final class GeneratedTrack {
     // persists if the poll loop fires more than once on the completed status.
     @Attribute(.unique) var generationID: String
     var audioFilePath: String?
-    /// The take's album cover, a JPEG beside its audio, stored like `audioFilePath`: relative to the Generated folder,
+    /// The take's album cover, an image (HEIC, or JPEG where the system can't encode HEIC) beside its audio, stored like `audioFilePath`: relative to the Generated folder,
     /// or absolute for a take kept elsewhere. Nil shows the procedural print. Added after the first release; being
     /// optional, existing stores pick it up with SwiftData's automatic lightweight migration.
     var coverFilePath: String?
+    /// The stored audio's file extension: `m4a` for AAC and Apple Lossless, `wav` for uncompressed takes.
     var format: String
     var soundID: UUID?
     var soundName: String?
@@ -38,7 +39,7 @@ final class GeneratedTrack {
         seed: Int?,
         generationID: String,
         audioFilePath: String? = nil,
-        format: String = "wav",
+        format: String = "m4a",
         isFavorite: Bool = false,
         createdAt: Date = .now
     ) {

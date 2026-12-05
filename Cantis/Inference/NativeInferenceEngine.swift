@@ -592,7 +592,10 @@ final class NativeInferenceEngine {
 
     // MARK: - Generation
 
-    func generate(request: GenerationParameters, outputDirectory: URL? = nil) -> AsyncThrowingStream<GenerationProgress, Error> {
+    /// Renders `request` into `outputDirectory` (the Generated folder by default) as a take in `format` (the
+    /// musician's Storage choice by default).
+    func generate(request: GenerationParameters, outputDirectory: URL? = nil,
+                  format: TakeAudioFormat = StoragePreferences.current.takes) -> AsyncThrowingStream<GenerationProgress, Error> {
         let (stream, continuation) = AsyncThrowingStream<GenerationProgress, Error>.makeStream()
         let isInstrumentLayer = request.mode == .instrumentLayer
 
@@ -679,7 +682,7 @@ final class NativeInferenceEngine {
             self.activeRenderCount += 1
             self.heavyGenerationTask = Task.detached(priority: .userInitiated) {
                 do {
-                    let url = try await renderer.render(request, generatedDir) { continuation.yield($0) }
+                    let url = try await renderer.render(request, generatedDir, format) { continuation.yield($0) }
                     if Task.isCancelled {
                         try? FileManager.default.removeItem(at: url)
                         throw CancellationError()
@@ -765,7 +768,8 @@ final class NativeInferenceEngine {
         MusicRenderIO.clampTokenLength(ids, max: max)
     }
 
-    nonisolated static func writeWAV(pcm: [Float], channels: Int, to url: URL, sampleRate: Int) throws {
-        try MusicRenderIO.writeWAV(pcm: pcm, channels: channels, to: url, sampleRate: sampleRate)
+    nonisolated static func writeTake(pcm: [Float], channels: Int, to url: URL, sampleRate: Int,
+                                      format: TakeAudioFormat) throws {
+        try MusicRenderIO.writeTake(pcm: pcm, channels: channels, to: url, sampleRate: sampleRate, format: format)
     }
 }

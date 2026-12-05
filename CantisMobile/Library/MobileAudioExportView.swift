@@ -5,10 +5,11 @@ struct MobileAudioExportView: View {
     let title: String
 
     @Environment(\.dismiss) private var dismiss
-    @State private var format: AudioExportFormat = .wav
+    @State private var format: AudioExportFormat = .stored
     @State private var pendingFormat: AudioExportFormat?
     @State private var artifact: URL?
     @State private var errorMessage: String?
+    @State private var storedCodec: String?
 
     var body: some View {
         ScrollView {
@@ -18,6 +19,8 @@ struct MobileAudioExportView: View {
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Format").font(.headline)
+                    formatRow(.stored, storedLabel, extensionLabel: "." + url.pathExtension.lowercased())
+                    Divider()
                     formatRow(.wav, "WAV", extensionLabel: ".wav")
                     Divider()
                     formatRow(.aac, "AAC", extensionLabel: ".m4a")
@@ -52,6 +55,7 @@ struct MobileAudioExportView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .onChange(of: format) { clearArtifact() }
+        .task(id: url) { storedCodec = AudioStorageEncoder.codecName(of: url) }
         .onDisappear { clearArtifact() }
         .task(id: pendingFormat) {
             guard let pendingFormat else { return }
@@ -64,6 +68,11 @@ struct MobileAudioExportView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    /// The take as Cantis keeps it, named by its codec.
+    private var storedLabel: String {
+        storedCodec.map { "As stored · \($0)" } ?? "As stored"
     }
 
     private func formatRow(_ candidate: AudioExportFormat, _ label: String, extensionLabel: String) -> some View {

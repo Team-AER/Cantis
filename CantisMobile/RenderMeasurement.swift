@@ -41,14 +41,20 @@ struct RenderMeasurement: Codable, Identifiable, Sendable {
     var checkpoints: [Sample] = []
     var error: String?
     var errorCodes: [String]?
-    /// The take's generated cover, a JPEG in its folder (see `TakeCoverFile`). Nil shows the procedural print. Older
+    /// The take's generated cover, an image in its folder (see `TakeCoverFile`). Nil shows the procedural print. Older
     /// reports have no such key and decode as nil.
     var coverFileName: String?
+    /// The take's audio file in its folder, named for the format it was saved in (`track.m4a`, or `track.wav` when
+    /// the musician stores takes uncompressed).
+    var audioFileName: String?
     var peakIsExact: Bool { processPeak > 0 && processPeak > initialProcessPeak }
     var peakBytes: UInt64 { peakIsExact ? UInt64(processPeak) : sampledPeak }
 
     var folder: URL { Self.renders.appending(path: id.uuidString, directoryHint: .isDirectory) }
-    var audio: URL { folder.appending(path: "track.wav") }
+    var audio: URL {
+        let name = audioFileName.flatMap { $0.contains("/") || $0.hasPrefix(".") ? nil : $0 } ?? "track.m4a"
+        return folder.appending(path: name, directoryHint: .notDirectory)
+    }
     var json: URL { folder.appending(path: "metrics.json") }
     static var renders: URL { URL.documentsDirectory.appending(path: "Renders", directoryHint: .isDirectory) }
 

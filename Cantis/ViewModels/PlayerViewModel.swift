@@ -207,7 +207,7 @@ final class PlayerViewModel {
         let cover = track.coverURL
         exportID = job
         exportingTrack = ActiveTrackExport(track, destination: destination)
-        exportProgress = format == .wav ? nil : 0
+        exportProgress = format == .wav || format == .stored ? nil : 0
         lastExport = nil
         Task {
             defer {

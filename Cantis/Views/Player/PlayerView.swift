@@ -325,7 +325,7 @@ struct PlayerView: View {
                 .buttonStyle(.studioSecondary)
                 .fixedSize()
                 .disabled(track.audioFilePath == nil || viewModel.exportingTrack != nil)
-                .help("Export as \(settings.defaultExportFormat.rawValue.uppercased()) (set the format in Settings)")
+                .help("Export \(settings.defaultExportFormat == .stored ? "as stored" : "as " + settings.defaultExportFormat.title) (set the format in Settings)")
             }
             if let exporting = viewModel.exportingTrack {
                 let label = "Exporting " + (exporting.id == track.id ? "audio…" : "“" + exporting.title + "”…")
@@ -365,9 +365,10 @@ struct PlayerView: View {
     private func exportAudio() {
         let format = settings.defaultExportFormat
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = MixSessionStore.exportName(track.title) + "." + format.fileExtension
+        let fileExtension = format.fileExtension(for: URL(fileURLWithPath: track.audioFilePath ?? ""))
+        panel.nameFieldStringValue = MixSessionStore.exportName(track.title) + "." + fileExtension
         panel.canCreateDirectories = true
-        if let utType = UTType(filenameExtension: format.fileExtension) {
+        if let utType = UTType(filenameExtension: fileExtension) {
             panel.allowedContentTypes = [utType]
         } else {
             panel.allowedContentTypes = [.audio]

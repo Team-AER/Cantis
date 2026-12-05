@@ -83,7 +83,7 @@ final class SettingsViewModel {
         didSet { save(key: Keys.defaultCfgScale, value: defaultCfgScale) }
     }
 
-    var defaultExportFormat: AudioExportFormat = .wav {
+    var defaultExportFormat: AudioExportFormat = .stored {
         didSet { save(key: Keys.defaultExportFormat, value: defaultExportFormat.rawValue) }
     }
 
@@ -114,7 +114,7 @@ final class SettingsViewModel {
         quantizationMode = .fp16
         lowMemoryMode = AppConstants.isLowMemoryMachine
         coverEachTake = false
-        defaultExportFormat = .wav
+        defaultExportFormat = .stored
         ditVariant = .defaultGenerationVariant
         activeCustomModelID = nil
         defaultMode = .text2music

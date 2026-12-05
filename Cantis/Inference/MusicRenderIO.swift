@@ -82,44 +82,16 @@ enum MusicRenderIO {
         }
     }
 
-    // MARK: - WAV Export
+    // MARK: - Saving takes
 
-    static func writeWAV(pcm floats: [Float], channels: Int, to url: URL, sampleRate: Int) throws {
-        guard !floats.isEmpty, floats.count <= (Int(UInt32.max) - 36) / 2,
-              floats.allSatisfy(\.isFinite), channels > 0, floats.count % channels == 0 else {
+    /// Saves a rendered take in `format` at `url`, whose extension must be `format.fileExtension`.
+    static func writeTake(pcm floats: [Float], channels: Int, to url: URL, sampleRate: Int,
+                          format: TakeAudioFormat) throws {
+        guard floats.count <= Int(UInt32.max) else { throw AudioStorageError.invalidAudio }
+        do {
+            try AudioStorageEncoder.writeTake(pcm: floats, channels: channels, sampleRate: sampleRate, format: format, to: url)
+        } catch AudioStorageError.invalidAudio {
             throw NativeEngineError.generationFailed("The generated audio has an invalid sample value or length.")
         }
-        let dataSize = UInt32(floats.count * 2)
-
-        var data = Data()
-
-        func le32(_ v: UInt32) {
-            var x = v.littleEndian
-            withUnsafeBytes(of: &x) { data.append(contentsOf: $0) }
-        }
-        func le16(_ v: UInt16) {
-            var x = v.littleEndian
-            withUnsafeBytes(of: &x) { data.append(contentsOf: $0) }
-        }
-
-        data.append(contentsOf: "RIFF".utf8)
-        le32(36 + dataSize)
-        data.append(contentsOf: "WAVE".utf8)
-        data.append(contentsOf: "fmt ".utf8)
-        le32(16); le16(1); le16(UInt16(channels))     // chunkSize, PCM, channels
-        le32(UInt32(sampleRate))
-        le32(UInt32(sampleRate * channels * 2))       // byteRate
-        le16(UInt16(channels * 2)); le16(16)          // blockAlign, bitsPerSample
-        data.append(contentsOf: "data".utf8)
-        le32(dataSize)
-
-        let peak = floats.reduce(0.0 as Float) { max($0, abs($1)) }
-        let scale: Float = peak > 1.0 ? 1.0 / peak : 1.0
-        for s in floats {
-            let normalized = max(-1.0, min(1.0, s * scale))
-            le16(UInt16(bitPattern: Int16(normalized * 32767)))
-        }
-
-        try data.write(to: url, options: .atomic)
     }
 }

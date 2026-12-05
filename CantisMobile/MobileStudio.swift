@@ -340,15 +340,17 @@ final class MobileStudio {
 
     func start() { start(draft) }
 
-    private typealias Render = @Sendable (GenerationParameters, URL, MobileStudio) async throws -> Void
+    private typealias Render = @Sendable (GenerationParameters, URL, TakeAudioFormat, MobileStudio) async throws -> Void
 
     private func start(_ composition: MobileComposition) {
         guard task == nil, !importingAudio else { return }
         #if DEBUG
         if let demo = MobileDemoRenderer.fromLaunchArguments() {
             if let issue = composition.validationIssue { message = issue; return }
-            launch(composition) { request, destination, studio in
-                try await demo.render(request, preset: composition.duration, to: destination) { await studio.record($0) }
+            launch(composition) { request, destination, format, studio in
+                try await demo.render(request, preset: composition.duration, to: destination, format: format) {
+                    await studio.record($0)
+                }
             }
             return
         }
@@ -366,8 +368,8 @@ final class MobileStudio {
         }
         let renderer = MobileSFTRenderer(files: files, profile: composition.profile, compute: composition.compute,
                                          decoders: decoders)
-        launch(composition) { request, destination, studio in
-            try await renderer.render(request, preset: composition.duration, to: destination,
+        launch(composition) { request, destination, format, studio in
+            try await renderer.render(request, preset: composition.duration, to: destination, format: format,
                                       onSpecialization: { sample in await studio.recordSpecialization(sample) }) { event in
                 await studio.record(event)
             }
@@ -387,6 +389,8 @@ final class MobileStudio {
                                     profile: profile, steps: request.numSteps, guidanceScale: request.cfgScale,
                                     decoderCompute: compute, pairedGuidance: profile.variant.respectsCFG,
                                     composition: composition)
+        let format = StoragePreferences.current.takes
+        run.audioFileName = "track." + format.fileExtension
         let startTime = ProcessInfo.processInfo.systemUptime
         do {
             try FileManager.default.createDirectory(at: run.folder, withIntermediateDirectories: true)
@@ -414,7 +418,7 @@ final class MobileStudio {
         let destination = run.audio
         task = Task.detached(priority: .userInitiated) {
             do {
-                try await render(request, destination, self)
+                try await render(request, destination, format, self)
                 try Task.checkCancellation()
                 await self.finish(.complete)
             } catch is CancellationError {
@@ -444,7 +448,7 @@ final class MobileStudio {
         case .preparing(let message): active?.phase = message
         case let .step(current, total): active?.phase = "Denoising \(current)/\(total)"
         case let .renderingAudio(frames, total): active?.phase = "Decoding \(frames)/\(total)"
-        case .saving: active?.phase = "Writing WAV"
+        case .saving: active?.phase = "Saving audio"
         case .completed: return
         }
         renderProgress = progress

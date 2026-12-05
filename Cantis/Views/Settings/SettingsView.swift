@@ -82,16 +82,18 @@ private struct GeneralSettingsPane: View {
                 SettingsRow("Default format") {
                     Picker("Default format", selection: Bindable(viewModel).defaultExportFormat) {
                         ForEach(AudioExportFormat.allCases.filter(\.isAvailable)) { format in
-                            Text(format.rawValue.uppercased()).tag(format)
+                            Text(format.title).tag(format)
                         }
                     }
                     .labelsHidden()
                     .tint(StudioPalette.ink)
                     .fixedSize()
                 }
-                if viewModel.defaultExportFormat.fileExtension == "m4a" {
+                if viewModel.defaultExportFormat != .wav {
                     SettingsRow(nil) {
-                        Text("Takes with a cover carry it as their artwork.")
+                        Text(viewModel.defaultExportFormat == .stored
+                             ? "Copies the take without re-encoding it. M4A takes carry their cover as artwork."
+                             : "Takes with a cover carry it as their artwork.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
