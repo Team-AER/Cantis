@@ -581,7 +581,8 @@ extension MobileIntelligence {
     ///   from Photos instead.
     /// - `--ui-cover-facet <mood|inks|motif|finish>`: the facet the cover desk's guidance opens on.
     /// - `--ui-cover-each-take`: turns on "Make a cover for each new take" for this launch.
-    /// - `--ui-open-models`: opens Models, where Apple Intelligence's status shows.
+    /// - `--ui-open-models`: opens Models, where Apple Intelligence's status shows. `--ui-open-storage` then scrolls
+    ///   to the Storage panel.
     enum Debug {
         static func flag(_ name: String) -> Bool { ProcessInfo.processInfo.arguments.contains(name) }
 

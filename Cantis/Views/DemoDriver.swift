@@ -16,7 +16,8 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-library`: opens Library before the renders, so takes land on its shelf.
 /// - `--ui-demo-page <compose|sounds|library|recordings|mix>`: opens a page after any renders.
 /// - `--ui-demo-recordings`: imports three demo recordings into Library.
-/// - `--ui-demo-settings <general|models|storage|advanced>`: opens the Settings window on that pane.
+/// - `--ui-demo-settings <general|models|storage|advanced>`: opens the Settings window on that pane (after any
+///   renders, so Storage measures them).
 /// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts.
 /// - `--ui-demo-sounds`: a seeded Sounds page (see `DemoSounds`).
 /// - `--ui-demo-drag-check`: builds a Library drag for a demo take, checks it can only copy outside the app and never
@@ -84,14 +85,9 @@ enum DemoDriver {
         if has("--ui-demo-drag-check") { checkLibraryDrag() }
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
         if has("--ui-demo-recordings") { await importRecordings(into: recordings) }
-        if let pane = value(after: "--ui-demo-settings") {
-            // The argument domain is never saved, so the musician's chosen pane is left alone.
-            var domain = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-            domain[SettingsPane.storageKey] = pane
-            UserDefaults.standard.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
-            try? await Task.sleep(for: .milliseconds(500))
-            openSettings()
-        }
+        // With renders, Settings opens once they are pressed, so Storage measures the new takes.
+        let settingsAfterRenders = has("--ui-demo-autorender")
+        if !settingsAfterRenders { await openSettingsPane(openSettings) }
         if has("--ui-demo-cover-new-takes") { settings.coverEachTake = true }
         // The render check presses with the real model; everything else uses the stand-in renderer.
         if DemoRender.isEnabled || CantisApp.isRenderCheck, has("--ui-demo-autorender") {
@@ -117,6 +113,7 @@ enum DemoDriver {
             }
             try? await Task.sleep(for: .seconds(2.5))
         }
+        if settingsAfterRenders { await openSettingsPane(openSettings) }
         open(value(after: "--ui-demo-page"), sidebar: sidebar, history: history)
         if let index = target("--ui-demo-delete", kind: "take"), history.tracks.indices.contains(index) {
             try? await Task.sleep(for: .seconds(1.5))
@@ -134,6 +131,18 @@ enum DemoDriver {
             default: open(String(step), sidebar: sidebar, history: history)
             }
         }
+    }
+
+    /// `--ui-demo-settings <pane>`: opens the Settings window on that pane.
+    @MainActor
+    private static func openSettingsPane(_ openSettings: OpenSettingsAction) async {
+        guard let pane = value(after: "--ui-demo-settings") else { return }
+        // The argument domain is never saved, so the musician's chosen pane is left alone.
+        var domain = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        domain[SettingsPane.storageKey] = pane
+        UserDefaults.standard.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
+        try? await Task.sleep(for: .milliseconds(500))
+        openSettings()
     }
 
     // MARK: Apple Intelligence

@@ -122,7 +122,7 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
 1. User configures `GenerationParameters` in `GenerationView`.
 2. `GenerationViewModel` calls `NativeInferenceEngine.generate(request:)`.
 3. The Core AI renderer encodes text and conditioning, samples the DiT using Euler integration with optional APG, then decodes stereo PCM.
-4. Generation requires a matching installed or bundled Core AI pack. Missing packs open the model installer. Output is written to `~/Library/Application Support/Cantis/Generated/` and persisted to SwiftData via `HistoryService`.
+4. Generation requires a matching installed or bundled Core AI pack. Missing packs open the model installer. Output is written to `~/Library/Application Support/Cantis/Generated/` in the musician's take format (AAC 256 kbps `.m4a` by default; see Storage below) and persisted to SwiftData via `HistoryService`.
 5. The track appears in history and plays back in `PlayerView`.
 
 ### Model storage
@@ -222,6 +222,16 @@ Or open `Package.swift` in Xcode and run the `Cantis` target.
 - `settings.defaultMode`, `settings.defaultNumSteps`, `settings.defaultScheduleShift`, `settings.defaultCfgScale`
 - `settings.quantizationMode` — currently `fp16` only
 - `settings.lowMemoryMode` — halves `MLX.Memory.cacheLimit`
+
+`StoragePreferences.Keys.*` (shared with iPhone and iPad, edited in Settings ▸ Storage):
+
+- `storage.takes` — `TakeAudioFormat`: `smallest` (AAC 128 kbps), `balanced` (AAC 256 kbps, default), `lossless` (Apple Lossless 16-bit), `uncompressed` (16-bit WAV)
+- `storage.working` — `WorkingAudioFormat` for Mix lanes and stems: `lossless` (Apple Lossless in CAF, default) or `uncompressed` (32-bit float CAF)
+- `storage.covers` — `CoverQuality`: `efficient` (HEIC, 1024 px, default) or `high` (HEIC, 1536 px); JPEG where ImageIO has no HEIC encoder
+- `storage.recordings` — `RecordingStoragePolicy`: `storeLossless` (integer PCM imports become Apple Lossless, default) or `keepOriginal`
+- `storage.cacheLimit` — bytes the rebuildable caches may hold (1 GB default)
+
+All audio goes through `AudioStorageEncoder` / `WorkingAudioWriter` / `RecordingStorage` (`Cantis/Services/StorageFormats.swift`); scratch work goes in `TemporaryWork` folders, swept at launch and quit.
 
 There are no environment variables for runtime configuration.
 
