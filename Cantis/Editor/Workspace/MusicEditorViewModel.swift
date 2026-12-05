@@ -255,8 +255,7 @@ final class MusicEditorViewModel {
         guard position.isFinite else { return false }
         let store = self.store, id = session.id
         run("Matching tempo…") { _ in
-            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let directory = try TemporaryWork.folder("tempo")
             defer { try? FileManager.default.removeItem(at: directory) }
             let destination = directory.appending(path: "Tempo matched.caf")
             let imported = try await Self.background {
@@ -366,10 +365,9 @@ final class MusicEditorViewModel {
         let store = self.store, id = session.id
         run("Separating \(track.name)…") { token in
             defer { if usesModel { engine.endTraining() } }
-            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let directory = try TemporaryWork.folder("separation")
             defer { try? FileManager.default.removeItem(at: directory) }
-            let clip = directory.appending(path: "Source.wav")
+            let clip = directory.appending(path: "Source.caf")
             try await Self.background { try store.renderClip(track, in: id, to: clip) }
             let files = try await MusicStemSeparator.separate(clip, method: method, into: directory) { fraction in
                 Task { @MainActor in

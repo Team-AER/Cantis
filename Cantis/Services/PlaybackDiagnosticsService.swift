@@ -186,6 +186,8 @@ final class PlaybackDiagnosticsService {
         }
 
         lastSnapshotURL = url
+        // Reports are kept for two weeks, twenty at most.
+        DiagnosticsRotation.rotate(directory, now: now)
         append(.info, name: "snapshot_written", fields: [
             "reason": reason,
             "path": url.path

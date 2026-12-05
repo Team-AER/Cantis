@@ -99,16 +99,17 @@ struct MobileAudioExportView: View {
 
     private func prepare(_ format: AudioExportFormat) async {
         defer { pendingFormat = nil }
-        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        var directory: URL?
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            let folder = try TemporaryWork.folder("export")
+            directory = folder
             let configuration = AudioExportConfiguration(format: format, sampleRate: 0, title: title, tags: [])
-            let exported = try await AudioExportService().export(sourceURL: url, destinationDirectory: directory,
+            let exported = try await AudioExportService().export(sourceURL: url, destinationDirectory: folder,
                                                                  configuration: configuration)
             try Task.checkCancellation()
             artifact = exported
         } catch {
-            try? FileManager.default.removeItem(at: directory)
+            if let directory { try? FileManager.default.removeItem(at: directory) }
             if !Task.isCancelled { errorMessage = error.localizedDescription }
         }
     }

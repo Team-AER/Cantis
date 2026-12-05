@@ -17,9 +17,7 @@ struct MobileDroppedAudio: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         // Files and other apps hand over the audio itself, readable only while the import runs, so keep a copy.
         FileRepresentation(importedContentType: .audio) { received in
-            let folder = URL.temporaryDirectory.appending(path: "Dropped audio", directoryHint: .isDirectory)
-                .appending(path: UUID().uuidString, directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let folder = try TemporaryWork.folder("dropped-audio")
             let copy = folder.appending(component: received.file.lastPathComponent, directoryHint: .notDirectory)
             try FileManager.default.copyItem(at: received.file, to: copy)
             return Self(url: copy, isTemporaryCopy: true)
