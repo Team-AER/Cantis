@@ -136,7 +136,32 @@ final class MobileStudio {
             if let requestedProfile { profile = requestedProfile }
             if let requestedCompute { draft.compute = requestedCompute }
         }
+        #if DEBUG
+        if let brief = option(Self.autoGenerateFlag) {
+            // Fills the brief and presses Generate once the studio is on screen: the same action as the button, so
+            // a real render (or the demo renderer, when that is on) runs exactly as a tap would start it.
+            draft.mode = .text2music
+            draft.prompt = brief
+            if let length = option(Self.autoLengthFlag).flatMap(Int.init).flatMap(MobilePreset.init(rawValue:)) {
+                draft.duration = length
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                let action = MobileComposeAction(studio: self)
+                NSLog("Cantis auto-generate: %@", action.needsSetup ? "the model is not installed"
+                      : action.isEnabled ? "starting" : "Generate is unavailable")
+                action.perform(openModels: {})
+            }
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// Debug launch argument: `--ui-auto-generate "<brief>"` writes the brief and presses Generate shortly after
+    /// launch. `--ui-auto-length 15` or `30` sets the take's length.
+    static let autoGenerateFlag = "--ui-auto-generate"
+    static let autoLengthFlag = "--ui-auto-length"
+    #endif
 
     func refreshModel() {
         #if DEBUG
