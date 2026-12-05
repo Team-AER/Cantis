@@ -15,18 +15,8 @@ import Foundation
 /// stand-ins: `playground` embeds the real Image Playground (where the device has it), `pressed` shows studio prints
 /// with their note, and `automatic` draws stand-in covers into the crate under `--ui-demo-intelligence` (or tries the
 /// real `ImageCreator`, falling back to studio prints where it can't work).
-///
-/// `--ui-cover-concepts extracted` gives Image Playground one concept extracted from the take's own words
-/// (`ImagePlaygroundConcept.extracted(from:title:)`) instead of Cantis's short text concepts, to compare the two.
 enum IntelligenceDemo {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-intelligence") }
-
-    /// Whether `--ui-cover-concepts extracted` asks for Image Playground's own concept extraction.
-    static var extractsCoverConcepts: Bool {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "--ui-cover-concepts"), index + 1 < arguments.count else { return false }
-        return arguments[index + 1] == "extracted"
-    }
 
     /// The cover capability `--ui-cover-capability` asks for.
     static var forcedCoverCapability: CoverArtist.Capability? {

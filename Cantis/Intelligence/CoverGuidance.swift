@@ -20,8 +20,8 @@ import Foundation
 ///    the subject always leads, the size is square and personalization is off. It is never written out as a concept:
 ///    naming "album cover", "poster", "bold" or "graphic" is what makes an image model draw a title or an initial.
 ///
-/// Every concept is passed through `CoverConcept.sanitized(_:)` and `typeWords`, so nothing asks for lettering, type
-/// or people.
+/// Every concept is passed through `CoverConcept.sanitized(_:)`, `typeWords` and `signageWords`, so nothing asks
+/// for lettering, type, signs or people.
 enum CoverGuidance {
     // MARK: The record-cover layer
 
@@ -48,6 +48,15 @@ enum CoverGuidance {
         "bold", "geometric", "graphic", "graphics", "poster", "posters", "print", "printed", "halftone", "risograph",
         "riso", "typographic", "album", "cover", "covers", "record", "records", "sleeve", "sleeves", "vinyl", "artwork",
         "design", "minimalist", "iconic", "emblematic", "retro", "vintage", "illustration", "flat", "vector",
+    ]
+
+    /// Words that put the picture at street level among shopfronts, where an image model hangs signs and lettering
+    /// (on macOS 27.2, "wet neon street" drew lettered neon signs in two of three tries). A concept naming one is
+    /// dropped; a skyline, rooftops or a road seen from a distance stay.
+    static let signageWords: Set<String> = [
+        "street", "streets", "avenue", "avenues", "alley", "alleys", "alleyway", "downtown", "boulevard", "storefront",
+        "storefronts", "shop", "shops", "shopfront", "store", "stores", "bar", "bars", "diner", "motel", "arcade",
+        "casino", "cinema", "theatre", "theater", "marquee", "market", "station", "subway", "mall",
     ]
 
     private static let articles: Set<String> = ["a", "an", "the", "my", "your", "our", "their", "its", "this", "that"]
@@ -78,6 +87,7 @@ enum CoverGuidance {
             words = Array(head.suffix(maximumConceptWords))
             trimEnds()
         }
+        guard words.allSatisfy({ !signageWords.contains($0) }) else { return nil }
         let text = words.joined(separator: " ")
         return text.count >= 3 ? text : nil
     }
@@ -202,7 +212,7 @@ enum CoverGuidance {
 
     /// Words that make a lyric line worth drawing: things, places, weather and light.
     static let visualWords: Set<String> = [
-        "rain", "sun", "moon", "star", "stars", "sky", "sea", "ocean", "river", "city", "street", "streets", "neon", "light",
+        "rain", "sun", "moon", "star", "stars", "sky", "sea", "ocean", "river", "city", "neon", "light",
         "lights", "fire", "flame", "glass", "window", "snow", "storm", "cloud", "clouds", "night", "dawn", "dusk", "road",
         "highway", "mountain", "mountains", "valley", "forest", "tree", "trees", "garden", "flower", "flowers", "bloom",
         "wave", "waves", "shore", "desert", "smoke", "mirror", "candle", "lamp", "train", "car", "bridge", "tower", "field",
@@ -293,9 +303,6 @@ enum CoverGuidance {
         var style: CoverImageStyle
         /// The pressed sleeve that seeds Image Playground's composition (`sourceImage`).
         var source: Source
-        /// The take's title and its own words (brief and vivid lyric lines), for Image Playground's concept extraction.
-        var title: String
-        var story: String
     }
 
     /// The Cantis sleeve Image Playground starts from: a pressing of the cover's art direction in the studio's inks.
@@ -341,10 +348,8 @@ enum CoverGuidance {
         add(concept(for: spec.mood))
         add(concept(for: spec.palette))
         let caption = spec.caption.isEmpty ? subject : spec.caption
-        let story = ([brief.description] + lyricLines(in: brief.lyrics))
-            .filter { !$0.isEmpty }.joined(separator: ". ")
         return Plan(subject: subject, concepts: concepts, caption: caption, genre: genre, style: genre.style,
-                    source: source(for: spec, brief: brief, round: round), title: brief.title, story: story)
+                    source: source(for: spec, brief: brief, round: round))
     }
 }
 

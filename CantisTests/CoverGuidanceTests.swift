@@ -23,8 +23,6 @@ final class CoverGuidanceTests: XCTestCase {
                        "The subject, a lyric image, Apple Intelligence's first concept and the genre's scene")
         XCTAssertEqual(plan.subject, plan.concepts.first)
         XCTAssertTrue((2...CoverGuidance.maximumConcepts).contains(plan.concepts.count))
-        XCTAssertEqual(plan.story, "a late drive home. neon rain on the window glass",
-                       "The take's own words, for Image Playground's concept extraction")
         XCTAssertEqual(Set(plan.concepts.map { $0.lowercased() }).count, plan.concepts.count, "No repeats")
         XCTAssertEqual(plan.caption, spec.caption, "The desk's caption is the concept phrase")
         XCTAssertEqual(plan.genre, .synthwave)
@@ -132,6 +130,8 @@ final class CoverGuidanceTests: XCTestCase {
                        "A run-on list keeps its last few words, never the whole line")
         XCTAssertNil(CoverGuidance.concise("a neon sign over the bar"), "Signs carry lettering")
         XCTAssertNil(CoverGuidance.concise("a monogram badge"))
+        XCTAssertNil(CoverGuidance.concise("wet neon street"), "Street level is shopfronts, and shopfronts get lettered signs")
+        XCTAssertEqual(CoverGuidance.concise("neon skyline"), "neon skyline", "A skyline from a distance stays")
         XCTAssertNil(CoverGuidance.concise("the singer in the rain"), "No people")
         XCTAssertNil(CoverGuidance.concise("bold graphic"), "Nothing left to draw")
         for phrase in ["a ringed planet turning in the dark", "violet haze", "storm clouds over a black monolith"] {

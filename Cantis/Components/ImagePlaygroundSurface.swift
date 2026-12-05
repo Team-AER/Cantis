@@ -9,10 +9,10 @@ import ImagePlayground
 /// iPhone and iPad. It is never presented as a sheet, popover or window: it is a child view controller inside the
 /// desk's frame, set in the studio's dark appearance, clipped to the desk's rounded panel.
 ///
-/// It is seeded with Cantis's guidance: the plan's concepts (the take's subject and lyric images, the musician's
-/// steering, the genre's scene and the record-cover direction), the plan's style, personalization off so no faces from
-/// the musician's photos are drawn, a square size, and a Cantis pressed sleeve as `sourceImage`, whose composition and
-/// inks Image Playground keeps as it draws.
+/// It is seeded with Cantis's guidance: the plan's two to four short concepts (the subject, the musician's steering,
+/// a lyric image and the genre's scene), which Image Playground also shows above its drawing; the plan's style;
+/// personalization off so no faces from the musician's photos are drawn; a square size; and a Cantis pressed sleeve
+/// as `sourceImage`, whose record-cover composition and inks Image Playground keeps as it draws.
 ///
 /// Image Playground reads its concepts and source once, when it appears, and ignores later changes (checked on macOS
 /// 27.2), so each new `revision` makes a fresh controller. On the Mac its content has one size, `macSize`, which the
@@ -56,12 +56,9 @@ struct ImagePlaygroundSurface: View {
 extension ImagePlaygroundSurface {
     /// Configures a controller from the plan. Shared by both platforms.
     @MainActor static func configure(_ controller: ImagePlaygroundViewController, plan: CoverGuidance.Plan) {
+        // Cantis's own short concepts rather than `.extracted(from:title:)`: given the brief, extraction drew a choir of
+        // people and lettering on an instrument (macOS 27.2), and it bypasses the rules in `CoverGuidance`.
         controller.concepts = plan.concepts.map { ImagePlaygroundConcept.text($0) }
-        #if DEBUG
-        if IntelligenceDemo.extractsCoverConcepts {
-            controller.concepts = [.extracted(from: plan.story, title: plan.title.isEmpty ? nil : plan.title)]
-        }
-        #endif
         let style: ImagePlaygroundStyle = switch plan.style {
         case .illustration: .illustration
         case .animation: .animation

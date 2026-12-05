@@ -87,7 +87,7 @@ struct CoverSpec: Equatable, Hashable, Sendable {
     var palette: CoverPalette
     var texture: Texture
     var mood: Mood
-    /// One to three words naming the subject, such as "low sun" or "wet neon street".
+    /// One to three words naming the subject, such as "low sun" or "rain on glass".
     var subject: String
     /// The line under the jacket, in the serif italic.
     var caption: String
@@ -400,8 +400,9 @@ enum CoverSpecPrompt {
         The subject is the one thing the picture shows: a physical object, place or phenomenon, never a genre, an \
         instrument section, musicians or singers. The subject and phrases are concrete visual concepts an image \
         generator will draw: short noun phrases of 1 to 3 words naming things that can be seen, such as objects, \
-        places, weather, light and colour ("wet neon street", "low moon", "storm clouds"). Never use style words such \
-        as bold, geometric, graphic, minimalist or poster. When the song has lyrics, take one or two of their most \
+        places, weather, light and colour ("rain on glass", "low moon", "storm clouds"). Never use style words such \
+        as bold, geometric, graphic, minimalist or poster, and never streets, shops or signs: show a city as a \
+        skyline, rooftops or a distant road. When the song has lyrics, take one or two of their most \
         vivid images.
         Never describe people, faces, hands or bodies, and never ask for text, lettering, titles, signs or logos.
         """
