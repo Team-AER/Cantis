@@ -175,9 +175,17 @@ struct MobileComposeView: View {
         // A pill arriving along the bottom over the shelf's captions, while the page still rests where it opened,
         // eases the page up just enough for the whole shelf to rest above it.
         .onChange(of: statusLane?.pill) { old, pill in
-            guard old == nil, let pill, !scrolledByHand, stageRun == nil, let shelf = shelfFrame else { return }
-            let deficit = shelf.maxY + 12 - pill.minY
-            guard deficit > 0, shelf.minY < pill.minY - 60 else { return }
+            guard old == nil, let pill, !scrolledByHand, stageRun == nil else { return }
+            // What the pill would land on, if it shows enough of itself to be worth easing up for: the row of
+            // jackets under the desk, or the inline primary action, which a dock would otherwise stand in for so
+            // the page's foot carried two capsules.
+            var deficits: [CGFloat] = []
+            if let shelf = shelfFrame, shelf.minY < pill.minY - 60 { deficits.append(shelf.maxY + 12 - pill.minY) }
+            // A nudge, never a jump: an action further below stays for the musician to scroll to.
+            if let action = inlineActionFrame?.global, action.minY < pill.minY, action.maxY + 12 - pill.minY <= 200 {
+                deficits.append(action.maxY + 12 - pill.minY)
+            }
+            guard let deficit = deficits.max(), deficit > 0 else { return }
             Task {
                 // After the form has settled in for the pill.
                 try? await Task.sleep(for: .milliseconds(80))
@@ -1337,6 +1345,8 @@ struct MobileJacketButtonStyle: ButtonStyle {
 /// The inline primary row in the page, and the height of the scroll-edge bar over the page's top.
 private struct InlineActionFrame: Equatable {
     var frame: CGRect
+    /// The same frame in global coordinates, to compare with a status pill.
+    var global: CGRect
     var topInset: CGFloat
     /// The copy of the row that reported it.
     var owner: UUID
@@ -1356,7 +1366,8 @@ private struct InlineActionTracker: ViewModifier {
         let owner = owner
         return content
             .onGeometryChange(for: InlineActionFrame.self) { proxy in
-                InlineActionFrame(frame: proxy.frame(in: .named(viewport)), topInset: inset, owner: owner)
+                InlineActionFrame(frame: proxy.frame(in: .named(viewport)), global: proxy.frame(in: .global),
+                                  topInset: inset, owner: owner)
             } action: { frame = $0 }
             .onDisappear { if frame?.owner == owner { frame = nil } }
     }
