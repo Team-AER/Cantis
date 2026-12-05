@@ -48,7 +48,8 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-instrumental`: on Compose, a brief tagged instrumental with its lyric sheet open.
 /// - `--ui-demo-lyrics-open`: opens Compose's lyric sheet, for example to see an unavailable state.
 /// - `--ui-demo-cover-new-takes`: turns on "Make a cover for each new take" before any renders.
-/// - `--ui-demo-cover <n>`: after any renders, opens the nth take in the player and makes a cover for it.
+/// - `--ui-demo-cover <n>[,<m>…]`: after any renders, opens the nth take in the player and makes a cover for it, then
+///   the next.
 ///   `--ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:<words>` then steers the crate,
 ///   `--ui-demo-cover-use <m>` chooses the mth candidate (default 1), `--ui-demo-cover-remix` remixes it first, and
 ///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover.
@@ -173,7 +174,8 @@ enum DemoDriver {
         }
         if has("--ui-demo-cover-gallery") { await pressGallery() }
         if has("--ui-demo-write-lyrics") { await writeLyrics(intelligence.lyricDesk, draft: draft, sidebar: sidebar) }
-        if let index = value(after: "--ui-demo-cover").flatMap(Int.init) {
+        // One take, or several in turn ("0,2").
+        for index in (value(after: "--ui-demo-cover") ?? "").split(separator: ",").compactMap({ Int($0) }) {
             await makeCover(intelligence, take: index, sidebar: sidebar, history: history, context: context)
         }
         if let index = value(after: "--ui-demo-remove-cover").flatMap(Int.init), history.tracks.indices.contains(index) {
