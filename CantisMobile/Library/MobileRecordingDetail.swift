@@ -18,7 +18,10 @@ struct MobileRecordingDetail: View {
     private var available: Bool { MobileLibraryStore.hasFile(at: url) }
     private var editingEnabled: Bool { studio.active == nil && !studio.importingAudio }
 
-    private var referenced: Bool {
+    private var referenced: Bool { Self.isReferenced(url, in: studio) }
+
+    /// Whether the draft, a saved preset or a take's brief points at this recording.
+    static func isReferenced(_ url: URL, in studio: MobileStudio) -> Bool {
         let path = url.standardizedFileURL.path
         func usesRecording(_ composition: MobileComposition) -> Bool {
             [composition.source, composition.reference, composition.coverReference].contains {
@@ -28,6 +31,14 @@ struct MobileRecordingDetail: View {
         return usesRecording(studio.draft)
             || studio.presets.contains { usesRecording($0.composition) }
             || studio.history.contains { $0.composition.map(usesRecording) ?? false }
+    }
+
+    /// Stops playback of the recording if needed and removes it from the library.
+    static func delete(_ recording: MobilePersonalRecording, from studio: MobileStudio, player: MobilePlayer) async throws {
+        let url = studio.libraryStore.recordingURL(recording)
+        if player.url?.standardizedFileURL == url.standardizedFileURL { player.stop() }
+        try await studio.libraryStore.deleteRecording(recording.id)
+        studio.recordingsDidChange()
     }
 
     var body: some View {
@@ -114,12 +125,10 @@ struct MobileRecordingDetail: View {
     private func deleteRecording() {
         guard !deleting, editingEnabled else { return }
         deleting = true
-        if player.url?.standardizedFileURL == url.standardizedFileURL { player.stop() }
         Task {
             defer { deleting = false }
             do {
-                try await studio.libraryStore.deleteRecording(recording.id)
-                studio.recordingsDidChange()
+                try await Self.delete(recording, from: studio, player: player)
                 onDelete()
             } catch {
                 deletionError = error.localizedDescription

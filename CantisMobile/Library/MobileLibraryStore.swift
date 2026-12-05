@@ -1,4 +1,5 @@
 import AVFAudio
+import CryptoKit
 import Foundation
 
 struct MobilePersonalRecording: Codable, Identifiable, Sendable {
@@ -18,6 +19,8 @@ actor MobileLibraryStore {
         var favorites: Set<UUID> = []
         var recordings: [MobilePersonalRecording] = []
         var issues: [String] = []
+        /// Recordings whose saved audio file is missing or empty.
+        var missingAudio: Set<UUID> = []
     }
 
     private let files = FileManager.default
@@ -54,6 +57,7 @@ actor MobileLibraryStore {
                     guard recording.id == id, Self.validFilename(recording.originalName),
                           recording.duration.isFinite, recording.duration > 0 else { throw RecordingError.invalidRecord }
                     result.recordings.append(recording)
+                    if !Self.hasFile(at: recordingURL(recording)) { result.missingAudio.insert(id) }
                 } catch {
                     result.issues.append("Couldn’t open recording \(id.uuidString.prefix(8)). \(error.localizedDescription)")
                 }
@@ -74,7 +78,19 @@ actor MobileLibraryStore {
         }
     }
 
+    /// The outcome of an import. `reused` is true when the library already held a byte-identical file.
+    struct ImportResult: Sendable {
+        let recording: MobilePersonalRecording
+        let reused: Bool
+    }
+
     func importRecording(from source: URL) throws -> MobilePersonalRecording {
+        try importRecordingReusingDuplicates(from: source).recording
+    }
+
+    /// Copies the file into the library unless a recording with the same bytes is already there,
+    /// in which case the existing recording is returned and nothing is added.
+    func importRecordingReusingDuplicates(from source: URL) throws -> ImportResult {
         try Task.checkCancellation()
         let originalName = source.lastPathComponent
         guard Self.validFilename(originalName) else { throw RecordingError.invalidAudio }
@@ -90,13 +106,64 @@ actor MobileLibraryStore {
         let copy = audioFolder.appending(component: originalName, directoryHint: .notDirectory)
         try copyAudio(from: source, to: copy)
 
+        var digest: String?
+        if let existing = try duplicate(of: copy, digest: &digest) {
+            return ImportResult(recording: existing, reused: true)
+        }
         let duration = try Self.audioDuration(copy)
         let recording = MobilePersonalRecording(id: id, originalName: originalName,
                                                 createdAt: .now, duration: duration)
         try JSONEncoder().encode(recording).write(to: staging.appending(path: "recording.json"), options: .atomic)
+        if let digest { try? Data(digest.utf8).write(to: staging.appending(path: Self.digestFile), options: .atomic) }
         try Task.checkCancellation()
         try files.moveItem(at: staging, to: destination)
-        return recording
+        return ImportResult(recording: recording, reused: false)
+    }
+
+    /// Where a recording's sleeve waveform is cached. Deleting the recording removes it too.
+    nonisolated func waveformCacheURL(_ recording: MobilePersonalRecording) -> URL {
+        recordingDirectory(recording.id).appending(path: "waveform.peaks", directoryHint: .notDirectory)
+    }
+
+    private static let digestFile = "audio.sha256"
+
+    /// Only recordings with exactly the same byte count are hashed, and the new file is hashed at
+    /// most once. Digests are saved beside the audio; recordings imported before this were hashed
+    /// on first comparison. `digest` returns the new file's hash when it had to be computed.
+    private func duplicate(of file: URL, digest: inout String?) throws -> MobilePersonalRecording? {
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+        for recording in contents().recordings {
+            try Task.checkCancellation()
+            let audio = recordingURL(recording)
+            guard let existingSize = try? audio.resourceValues(forKeys: [.fileSizeKey]).fileSize, existingSize == size else { continue }
+            let cache = recordingDirectory(recording.id).appending(path: Self.digestFile, directoryHint: .notDirectory)
+            let existing: String
+            if let data = try? Data(contentsOf: cache), let saved = String(data: data, encoding: .utf8), saved.count == 64 {
+                existing = saved
+            } else {
+                guard let computed = try? Self.sha256(of: audio) else { continue }
+                try? Data(computed.utf8).write(to: cache, options: .atomic)
+                existing = computed
+            }
+            if digest == nil { digest = try Self.sha256(of: file) }
+            if existing == digest { return recording }
+        }
+        return nil
+    }
+
+    private static func sha256(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while true {
+            try Task.checkCancellation()
+            guard try autoreleasepool(invoking: {
+                guard let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty else { return false }
+                hash.update(data: data)
+                return true
+            }) else { break }
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     func deleteRecording(_ id: UUID) throws {
