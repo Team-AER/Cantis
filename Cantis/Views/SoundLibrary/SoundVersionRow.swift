@@ -33,6 +33,9 @@ struct SoundVersionRow: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+    #if DEBUG
+    @Environment(\.studioDemoKey) private var demoKey
+    #endif
     @Environment(\.studioDemoHovered) private var demoHovered
 
     static let sleeveHeight: CGFloat = 58
@@ -91,6 +94,9 @@ struct SoundVersionRow: View {
         }
         .contentShape(.rect)
         .onHover { hovered = $0 }
+        #if DEBUG
+        .onChange(of: hovered) { _, now in DemoMouse.noteHover(demoKey, now) }
+        #endif
         .onAppear { if demoHovered { hovered = true } }
         .contextMenu { menu(advanced: advanced) }
         .accessibilityElement(children: .contain)

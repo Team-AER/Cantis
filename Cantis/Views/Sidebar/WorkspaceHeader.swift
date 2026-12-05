@@ -140,6 +140,7 @@ private struct WorkspaceHeader: View {
         }
         .keyboardShortcut(shortcut, modifiers: .command)
         .accessibilityIdentifier("rail-" + section.rawValue)
+        .studioDemoCell("tab", SidebarSection.destinations.firstIndex(of: section))
         if section == .musicEditor {
             tab
                 .help(section.title + " (⌘" + String(shortcut.character) + ") · Drop audio here to add it to the mix")
@@ -224,6 +225,9 @@ private struct WorkspaceHeaderButton: View {
     let action: () -> Void
 
     @State private var hovered = false
+    #if DEBUG
+    @Environment(\.studioDemoKey) private var demoKey
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -261,6 +265,9 @@ private struct WorkspaceHeaderButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
+        #if DEBUG
+        .onChange(of: hovered) { _, now in DemoMouse.noteHover(demoKey, now) }
+        #endif
         .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
         .animation(reduceMotion ? nil : StudioMotion.hover, value: dropTargeted)
         .accessibilityLabel(title)

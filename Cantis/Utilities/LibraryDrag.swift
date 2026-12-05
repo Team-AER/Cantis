@@ -161,7 +161,22 @@ final class LibraryDragItem: NSFilePromiseProvider, NSFilePromiseProviderDelegat
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         dragging = false
+        #if DEBUG
+        DemoMouse.dragEnded(at: screenPoint, operation: operation)
+        #endif
     }
+
+    #if DEBUG
+    // The mouse driver's evidence that a real gesture opened a real session.
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        DemoMouse.dragBegan(at: screenPoint, types: session.draggingPasteboard.types ?? [],
+                            outsideMask: draggingSession(session, sourceOperationMaskFor: .outsideApplication))
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        DemoMouse.dragMoved()
+    }
+    #endif
 }
 
 /// An empty view the drag starts from. It takes no clicks, so the cell above it keeps all of its own behaviour.

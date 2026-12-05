@@ -297,6 +297,7 @@ struct HistoryBrowserView: View {
                     Button("Create first track", systemImage: "plus") { sidebar.open(.generate, in: draft) }
                         .buttonStyle(.studioPrimary)
                         .fixedSize()
+                        .studioDemoCell("button", name: "create-first-track")
                         .transition(.opacity)
                 }
             }
@@ -324,7 +325,7 @@ struct HistoryBrowserView: View {
     private func takeCell(_ track: GeneratedTrack) -> some View {
         let playing = player.loadedTrack?.id == track.id && player.isPlaying
         return HistoryItemView(track: track, selected: visibleTrack?.id == track.id, playing: playing)
-            .studioDemoHover("take", viewModel.tracks.firstIndex { $0.id == track.id })
+            .studioDemoCell("take", viewModel.tracks.firstIndex { $0.id == track.id })
             .onTapGesture { select(track) }
             // A double-click also plays; the first click has already chosen the take.
             .simultaneousGesture(TapGesture(count: 2).onEnded { play(track) })
@@ -484,6 +485,7 @@ struct HistoryBrowserView: View {
                                 selected: recordings.selectedID == recording.id) {
             togglePlayback(recording)
         }
+        .studioDemoCell("recording", recordings.recordings.firstIndex { $0.id == recording.id })
         .onTapGesture {
             shelfFocused = true
             recordings.selectedID = recording.id

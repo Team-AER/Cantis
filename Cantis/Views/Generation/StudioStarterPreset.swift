@@ -99,6 +99,9 @@ struct StudioPresetJacket: View {
     let apply: () -> Void
 
     @State private var hovered = false
+    #if DEBUG
+    @Environment(\.studioDemoKey) private var demoKey
+    #endif
     @Environment(\.studioDemoHovered) private var demoHovered
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -135,6 +138,9 @@ struct StudioPresetJacket: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
+        #if DEBUG
+        .onChange(of: hovered) { _, now in DemoMouse.noteHover(demoKey, now) }
+        #endif
         .onAppear { if demoHovered { hovered = true } }
         .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
         .animation(reduceMotion ? nil : StudioMotion.hover, value: selected)
