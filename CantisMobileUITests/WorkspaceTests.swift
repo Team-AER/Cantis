@@ -57,11 +57,8 @@ final class WorkspaceTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         let advanced = app.buttons["Advanced"]
-        reveal(advanced, in: app)
-        advanced.tap()
-        let style = app.buttons["Style & lyrics"]
-        reveal(style, in: app)
-        style.tap()
+        expand(advanced, in: app)
+        expand(app.buttons["Style & lyrics"], in: app)
         let primary = app.buttons.matching(NSPredicate(format: "label IN %@", ["Generate music", "Set up model", "Redraw", "Reimagine", "Match sound"]))
         let dock = app.descendants(matching: .any)["compose-dock"]
         func assertOnePrimary(_ context: String) {
@@ -73,11 +70,20 @@ final class WorkspaceTests: XCTestCase {
         let guidance = app.sliders["Guidance"]
         reveal(guidance, in: app)
         assertOnePrimary("with Advanced open")
+        // Scroll back by the page's leading margin: in the middle of the page the open Advanced panel's sliders
+        // take a drag for themselves, as they would from a finger.
+        func scrollBack() {
+            let window = app.windows.firstMatch.frame
+            let x = max(advanced.frame.minX - 10, window.minX + 8)
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: x, dy: window.minY + window.height * 0.3))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: window.minY + window.height * 0.8)))
+        }
         for _ in 0..<3 {
-            app.swipeDown()
+            scrollBack()
             assertOnePrimary("while scrolling back")
         }
-        for _ in 0..<5 { app.swipeDown() }
+        for _ in 0..<6 { scrollBack() }
         assertOnePrimary("at the top of the page")
         XCTAssertFalse(dock.exists, "The dock should leave once the inline action is fully visible.")
     }
@@ -217,12 +223,55 @@ final class WorkspaceTests: XCTestCase {
         app.typeKey(XCUIKeyboardKey.shift.rawValue, modifierFlags: [])
     }
 
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 {
-            if element.exists && element.isHittable { return }
-            app.swipeUp()
+    /// Opens a Compose disclosure unless it is already open, and waits until it reports itself open, so a section
+    /// left open is never closed by mistake and a tap that did nothing fails here rather than three steps later.
+    private func expand(_ disclosure: XCUIElement, in app: XCUIApplication,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        reveal(disclosure, in: app, file: file, line: line)
+        if disclosure.value as? String == "Expanded" { return }
+        disclosure.tap()
+        let open = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Expanded'"), object: disclosure)
+        if XCTWaiter.wait(for: [open], timeout: 3) != .completed {
+            XCTFail("\(disclosure) never opened.\n\(app.debugDescription)", file: file, line: line)
         }
-        XCTAssertTrue(element.isHittable, app.debugDescription)
+    }
+
+    /// Scrolls until `element` can be tapped, as a person would: by scrolling the column the element is in. On a
+    /// wide iPad page the middle of the screen can belong to another pane, such as Library's list beside the
+    /// player, so the swipe moves over to the element's own column there, above the keyboard when one is up.
+    /// `isHittable` alone is not enough: on iPad it can report a control in a scroll view as hittable while the
+    /// control lies below the window, where a tap is lost, so the control's middle must also be on screen. A failure
+    /// is reported where `reveal` was called, so it names the control that could not be reached.
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        func reachable() -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            let window = app.windows.firstMatch.frame
+            let keyboard = app.keyboards.firstMatch
+            let bottom = keyboard.exists ? min(keyboard.frame.minY, window.maxY) : window.maxY
+            let middle = CGPoint(x: element.frame.midX, y: element.frame.midY)
+            return window.contains(middle) && middle.y < bottom
+        }
+        for _ in 0..<8 {
+            if reachable() { return }
+            let window = app.windows.firstMatch.frame
+            guard element.exists, !element.frame.isEmpty,
+                  element.frame.maxX < window.midX || element.frame.minX > window.midX else {
+                app.swipeUp()
+                continue
+            }
+            let keyboard = app.keyboards.firstMatch
+            let bottom = keyboard.exists ? min(keyboard.frame.minY, window.maxY) : window.maxY
+            let visible = bottom - window.minY
+            let x = min(max(element.frame.midX, window.minX + 24), window.maxX - 24)
+            // Within the middle of what shows, clear of bars and pills along either edge.
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let start = origin.withOffset(CGVector(dx: x, dy: window.minY + visible * 0.7))
+            let end = origin.withOffset(CGVector(dx: x, dy: window.minY + visible * 0.3))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(reachable(), "\(element) never became hittable.\n\(app.debugDescription)",
+                      file: file, line: line)
     }
 
     private func navigate(_ title: String, in app: XCUIApplication) {
