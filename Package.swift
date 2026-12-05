@@ -30,7 +30,9 @@ let package = Package(
             path: "Cantis",
             exclude: [
                 "Info.plist",
-                "Entitlements.plist"
+                "Entitlements.plist",
+                // Xcode compiles the Icon Composer icon; the SwiftPM bundle uses Resources/AppIcon.icns.
+                "Resources/AppIcon.icon"
             ],
             resources: [
                 .process("Resources")
