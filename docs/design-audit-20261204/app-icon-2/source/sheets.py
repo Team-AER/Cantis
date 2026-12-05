@@ -22,6 +22,14 @@ CONCEPTS = [
     ("5-sound-disc", "Sound disc", "A record drawn as a waveform: nine capsules whose ends trace the outer keyline circle, a pink label over them."),
     ("6-die-cut", "Die-cut", "A cobalt sleeve with a round die-cut window; the record and pink label show through. Every layer concentric."),
 ]
+VARIANTS = [
+    ("1-pressed", "Pressed", "The base the owner liked: a record seen straight on, its pink label pressed with a symmetric waveform."),
+    ("1a-spark-wave", "Spark wave", "The waveform's centre bar becomes a chunky cream four-point spark: sound, created."),
+    ("1b-forming", "Forming", "The grooves are being generated from the label out: solid, then dashes, then dots at the rim."),
+    ("1c-writing", "Writing", "Two pink grooves spiral out of the label as they are written, a cream spark at each stylus point."),
+    ("1d-spark-label", "Spark label", "The record's label is itself a pink four-point spark, the cream waveform at its heart."),
+]
+SET = sys.argv[2] if len(sys.argv) > 2 else "concepts"
 SYSTEM = ["Music", "Podcasts", "Photos", "Calendar", "Notes", "Weather", "Maps", "Clock"]
 BG = (236, 236, 240)
 INKC = (28, 28, 34)
@@ -124,19 +132,23 @@ def concept_sheet(idx, name, title, idea):
     return sheet.convert("RGB")
 
 
-for i, (name, title, idea) in enumerate(CONCEPTS, 1):
-    concept_sheet(i, name, title, idea).save(os.path.join(OUT, f"concept-{name}.jpg"), quality=86, optimize=True)
+LIST = VARIANTS if SET == "variants" else CONCEPTS
+for i, (name, title, idea) in enumerate(LIST, 1):
+    if SET == "variants" and name == "1-pressed":
+        continue
+    concept_sheet(name.split("-")[0] if SET == "variants" else i, name, title, idea).save(os.path.join(OUT, f"concept-{name}.jpg"), quality=86, optimize=True)
 
 # All concepts side by side.
-col, big, pad = 280, 252, 22
+CONCEPTS = LIST
+col, big, pad = (280, 252, 22) if SET != "variants" else (330, 300, 26)
 W = pad + len(CONCEPTS) * col
-H = 880
+H = 880 if SET != "variants" else 990
 sheet = Image.new("RGBA", (W, H), BG)
 d = ImageDraw.Draw(sheet)
-d.text((pad, 20), "Cantis app icon concepts — default, dark, clear light, tinted dark; then 64/32/16 px", font=font(26, True), fill=INKC)
+d.text((pad, 20), ("Cantis app icon: concept 1 and its AI-generation variants" if SET == "variants" else "Cantis app icon concepts") + " — default, dark, clear light, tinted dark; then 64/32/16 px", font=font(26, True), fill=INKC)
 for i, (name, title, _) in enumerate(CONCEPTS):
     x = pad + i * col
-    d.text((x, 70), f"{i + 1}. {title}", font=font(24, True), fill=INKC)
+    d.text((x, 70), f"{name.split('-')[0] if SET == 'variants' else i + 1}. {title}", font=font(24, True), fill=INKC)
     sheet.alpha_composite(icon(name, "Default", big), (x, 108))
     sheet.alpha_composite(icon(name, "Dark", big), (x, 108 + big + 14))
     half = (big - 12) // 2
