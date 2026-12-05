@@ -122,11 +122,13 @@ private struct InkLabel: View {
     let title: String
     let finished: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 14 pt on the Mac; follows Dynamic Type on iPhone and iPad.
+    @ScaledMetric(relativeTo: .subheadline) private var size = 14.0
     @State private var inked = false
 
     var body: some View {
         Text(title)
-            .font(.system(size: 14, design: .serif).italic())
+            .font(.system(size: size, design: .serif).italic())
             .foregroundStyle(StudioPalette.ink.opacity(finished ? 0.72 : 1))
             .opacity(inked ? 1 : 0)
             .offset(x: inked || reduceMotion ? 0 : -6)

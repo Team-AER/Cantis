@@ -142,6 +142,7 @@ final class MobileStudio {
             // a real render (or the demo renderer, when that is on) runs exactly as a tap would start it.
             draft.mode = .text2music
             draft.prompt = brief
+            if let tags = option("--ui-auto-tags") { draft.tagsText = tags }
             if let length = option(Self.autoLengthFlag).flatMap(Int.init).flatMap(MobilePreset.init(rawValue:)) {
                 draft.duration = length
             }

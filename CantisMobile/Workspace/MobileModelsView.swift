@@ -13,6 +13,7 @@ struct MobileModelsView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.mobileFoldLine) private var foldLine
+    @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -195,6 +196,7 @@ struct MobileModelsView: View {
         VStack(alignment: .leading, spacing: 20) {
             filesPanel
             turboPanel
+            if let intelligence { MobileIntelligencePanel(intelligence: intelligence) }
         }
     }
 

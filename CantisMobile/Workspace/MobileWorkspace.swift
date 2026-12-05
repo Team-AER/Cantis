@@ -66,6 +66,7 @@ struct MobileWorkspace: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
     @ScaledMetric(relativeTo: .body) private var navigationLabelWidth: CGFloat = 76
     @AppStorage("workspace.sidebar") private var sidebarChoice = MobileSidebarChoice.automatic
     @State private var selection: MobileSection = .compose
@@ -221,6 +222,11 @@ struct MobileWorkspace: View {
             id != nil && id != sleeveSession.pressing && studio.history.first { $0.id == id }?.status == .complete
         }
         .environment(sleeveSession)
+        // A new take's cover waits for Compose's pressing to come to rest, so it develops there first.
+        .onChange(of: sleeveSession.pressing, initial: true) { _, id in intelligence?.pressingOnScreen = id }
+        #if DEBUG
+        .task { await automateIntelligence() }
+        #endif
         .background(StudioPalette.backdrop.ignoresSafeArea())
         .tint(StudioPalette.ink)
         .onChange(of: MobileComposeWaveforms.requests(for: studio.draft, active: selection == .compose), initial: true) { _, requests in
@@ -658,10 +664,44 @@ struct MobileWorkspace: View {
         selection = .library
     }
 
+    #if DEBUG
+    /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`).
+    private func automateIntelligence() async {
+        typealias Debug = MobileIntelligence.Debug
+        if Debug.openModels, Debug.once("models") {
+            try? await Task.sleep(for: .seconds(1))
+            openModels()
+        }
+        guard Debug.autoCover, let intelligence, Debug.once("cover") else { return }
+        // Waits for a finished take, so it can follow `--ui-auto-generate` (then only a take made by this launch
+        // counts), and for its pill to settle.
+        let launched = Date()
+        let generating = Debug.option(MobileStudio.autoGenerateFlag) != nil
+        var take: RenderMeasurement?
+        for _ in 0..<600 {
+            if studio.active == nil, sleeveSession.handoff == nil,
+               let newest = studio.history.first(where: { $0.status == .complete && (!generating || $0.started > launched) }) {
+                take = newest
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        guard let take else {
+            Debug.report("cover", "no finished take to open")
+            return
+        }
+        try? await Task.sleep(for: .seconds(studio.latestResultID == take.id ? 1.6 : 0.8))
+        while intelligence.artist.capability == .unknown { try? await Task.sleep(for: .milliseconds(100)) }
+        Debug.report("cover", "opening \(take.libraryTitle) capability=\(MobileIntelligence.describe(intelligence.artist.capability))")
+        intelligence.requestDesk(for: take.id)
+        openTake(take.id)
+    }
+    #endif
+
     @ViewBuilder private func flightLayer(in frame: CGRect) -> some View {
         if let handoff = sleeveSession.handoff {
             let rect = handoff.landed ? handoff.destination ?? handoff.origin : handoff.origin
-            RecordSleeve(name: handoff.title, tags: handoff.tags)
+            RecordSleeve(name: handoff.title, tags: handoff.tags, cover: handoff.cover)
                 .frame(width: rect.width, height: rect.height)
                 // The pressing's shadow settles as the sleeve reaches the pill.
                 .shadow(color: .black.opacity(handoff.landed ? 0 : 0.48), radius: 2, x: 3, y: 1)
@@ -671,7 +711,7 @@ struct MobileWorkspace: View {
         }
         if let flight = sleeveSession.flight {
             let rect = flight.destination ?? flight.origin
-            RecordSleeve(name: flight.title, tags: flight.tags, lifted: false)
+            RecordSleeve(name: flight.title, tags: flight.tags, lifted: false, cover: flight.cover)
                 .frame(width: rect.width, height: rect.height)
                 // The jacket's shadow gathers as the sleeve lands.
                 .shadow(color: .black.opacity(flight.destination == nil ? 0 : 0.48), radius: 2, x: 3, y: 1)

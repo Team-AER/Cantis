@@ -71,6 +71,8 @@ struct MobileSleeveFlight {
     let id: UUID
     let title: String
     let tags: [String]
+    /// The take's cover, which the sleeve carries in flight.
+    let cover: URL?
     let origin: CGRect
     /// A short hop across the page from the grid, or the longer travel from the pill.
     let arrival: Animation
@@ -82,6 +84,7 @@ struct MobileSleeveFlight {
         id = take.id
         title = take.libraryTitle
         tags = take.libraryTags
+        cover = take.coverURL
         self.origin = origin
         self.arrival = arrival
         self.fromGrid = fromGrid
@@ -103,4 +106,6 @@ struct MobileSleeveHandoff: Equatable {
     let origin: CGRect
     var destination: CGRect?
     var landed = false
+    /// The cover the pressing's jacket developed into, which the sleeve carries to the pill.
+    var cover: URL? = nil
 }

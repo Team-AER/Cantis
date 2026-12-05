@@ -2,7 +2,8 @@ import SwiftUI
 
 @main
 struct CantisMobileApp: App {
-    @State private var studio = MobileStudio()
+    @State private var studio: MobileStudio
+    @State private var intelligence: MobileIntelligence
     @State private var player: MobilePlayer
     @State private var mix: MobileMixStudio
     @State private var installer = MobilePackInstaller()
@@ -10,6 +11,9 @@ struct CantisMobileApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        let studio = MobileStudio()
+        _studio = State(initialValue: studio)
+        _intelligence = State(initialValue: MobileIntelligence(studio: studio))
         let player = MobilePlayer()
         let mix = MobileMixStudio()
         _player = State(initialValue: player)
@@ -20,7 +24,9 @@ struct CantisMobileApp: App {
     var body: some Scene {
         WindowGroup {
             MobileWorkspace(studio: studio, player: player, mix: mix, installer: installer)
+                .environment(intelligence)
                 .preferredColorScheme(.dark)
+                .task { await intelligence.prepare() }
                 .onAppear {
                     studio.open()
                     let store = studio.libraryStore
@@ -40,6 +46,8 @@ struct CantisMobileApp: App {
                     if next == .active {
                         studio.refreshModel()
                         audio.enterForeground()
+                        // Apple Intelligence may have been turned on, or finished preparing, meanwhile.
+                        Task { await intelligence.prepare() }
                     }
                     if next == .background {
                         // A render cannot continue in the background. A playing take or mix keeps going on the
@@ -53,7 +61,12 @@ struct CantisMobileApp: App {
                     if id != nil {
                         player.stop()
                         mix.stop()
+                        // With "Make a cover for each new take" on, its cover is drawn while it renders.
+                        if let take = studio.active { intelligence.renderStarted(take) }
                     }
+                }
+                .onChange(of: studio.latestResultID) { _, id in
+                    if let id, let take = studio.history.first(where: { $0.id == id }) { intelligence.renderEnded(take) }
                 }
                 .onChange(of: mix.isPlaying) { _, playing in
                     if playing { player.stop() }
