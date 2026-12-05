@@ -57,7 +57,9 @@ import UniformTypeIdentifiers
 ///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover. On the Image Playground route the desk
 ///   holds Image Playground seeded (steering gives it a new revision; `print:on` turns on the studio print finish);
 ///   `--ui-demo-cover-playground-done <image path>` hands it an image as its Done would; without it, the driver
-///   reports whether Image Playground's Done is in view, and `--ui-demo-snapshot <path>` draws the window into a PNG. Add
+///   reports whether Image Playground's Done is in view, and `--ui-demo-snapshot <path>` draws the window into a PNG
+///   (`--ui-demo-snapshot-after <seconds>` waits longer first, 3 by default); `--ui-demo-cover-press-done` then
+///   presses Image Playground's own Done through accessibility. Add
 ///   `--ui-cover-capability <automatic|playground|pressed>` to choose the route (see `IntelligenceDemo`).
 /// - `--ui-demo-cover-gallery`: presses four candidates for each of nine briefs (with the real art direction unless
 ///   `--ui-demo-intelligence`) into a temporary folder and prints its path.
@@ -332,9 +334,19 @@ enum DemoDriver {
         }
         guard let path = value(after: "--ui-demo-cover-playground-done") else {
             reportIntelligence("cover playground", "seeded, revision \(artist.revision); waiting for Done in Image Playground")
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(value(after: "--ui-demo-snapshot-after").flatMap(Double.init) ?? 3))
             reportPlaygroundReach()
             if let snapshot = value(after: "--ui-demo-snapshot") { snapshotStudio(to: snapshot) }
+            guard has("--ui-demo-cover-press-done") else { return }
+            for attempt in 1...3 where intelligence.session != nil {
+                reportIntelligence("cover playground done", pressPlaygroundDone() ? "pressed Image Playground's Done (\(attempt))" : "no Image Playground")
+                _ = await waitFor(8) { intelligence.session == nil }
+            }
+            reportIntelligence("cover used", "on take \(index) from Image Playground: \(take.coverURL?.path ?? "not saved")")
+            try? await Task.sleep(for: .seconds(2))
+            if let snapshot = value(after: "--ui-demo-snapshot") {
+                snapshotStudio(to: snapshot.replacingOccurrences(of: ".png", with: "-after.png"))
+            }
             return
         }
         try? await Task.sleep(for: .seconds(6))
@@ -636,6 +648,46 @@ enum DemoDriver {
         let visible = view.visibleRect
         let frame = view.convert(view.bounds, to: nil)
         reportIntelligence("cover playground reach", "window \(Int(content.bounds.width))×\(Int(content.bounds.height)) generator at x=\(Int(frame.minX)) y=\(Int(content.bounds.height - frame.maxY)) shows \(Int(visible.width))×\(Int(visible.height)) of \(Int(size.width))×\(Int(size.height)); Done \(visible.contains(done) ? "in view" : "out of view")")
+    }
+
+    /// `--ui-demo-cover-press-done`: presses Image Playground's own Done through accessibility, as a click would, so
+    /// a real drawing comes back through its delegate without a pointer.
+    @MainActor private static func pressPlaygroundDone() -> Bool {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
+              let content = window.contentView else { return false }
+        func host(in view: NSView) -> NSView? {
+            if view.nextResponder is ImagePlaygroundSurface.Host { return view }
+            return view.subviews.lazy.compactMap(host(in:)).first
+        }
+        guard let root = host(in: content) else { return false }
+        var labels: [String] = []
+        func press(_ node: Any, depth: Int) -> Bool {
+            guard depth < 60, let element = node as? NSAccessibilityProtocol else { return false }
+            let label = element.accessibilityLabel() ?? element.accessibilityTitle() ?? ""
+            if !label.isEmpty { labels.append(label) }
+            if label == "Done", element.accessibilityPerformPress() { return true }
+            for child in element.accessibilityChildren() ?? [] where press(child, depth: depth + 1) { return true }
+            if let view = node as? NSView {
+                for subview in view.subviews where press(subview, depth: depth + 1) { return true }
+            }
+            return false
+        }
+        if press(root, depth: 0) { return true }
+        // No accessibility tree in process: click where Done sits instead, posting the press and release to the
+        // application's queue like hardware events.
+        let size = ImagePlaygroundSurface.macSize
+        let point = root.convert(NSPoint(x: size.width - 50, y: root.isFlipped ? size.height - 34 : 34), to: nil)
+        let hit = window.contentView?.superview?.hitTest(point)
+        reportIntelligence("cover playground click", "at \(Int(point.x)),\(Int(point.y)) on \(hit.map { String(describing: type(of: $0)) } ?? "nothing")")
+        for (type, pressure) in [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)] {
+            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                              clickCount: 1, pressure: pressure) {
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        return true
     }
 
     /// `--ui-demo-snapshot <path>`: draws the studio window's content into a PNG, for checking a layout when the screen
