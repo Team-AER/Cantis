@@ -69,6 +69,14 @@ struct MobileCoverGuidance: View {
         case mood, inks, motif, finish
         var id: String { rawValue }
 
+        /// Mood; in Debug builds `--ui-cover-facet <mood|inks|motif|finish>` opens another, for captures.
+        static var first: Facet {
+            #if DEBUG
+            if let name = MobileIntelligence.Debug.option("--ui-cover-facet"), let facet = Facet(rawValue: name) { return facet }
+            #endif
+            return .mood
+        }
+
         var title: String {
             switch self {
             case .mood: "Mood"
@@ -86,7 +94,7 @@ struct MobileCoverGuidance: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var facet = Facet.mood
+    @State private var facet = Facet.first
     @State private var nudge = ""
     @State private var steers = 0
     @FocusState private var nudging: Bool
@@ -398,7 +406,7 @@ private struct CompactLabelStyle: LabelStyle {
     }
 }
 
-/// A palette's three inks in a disc.
+/// A palette's spot inks in a disc.
 private struct MobileInkSwatch: View {
     let palette: CoverPalette
     @ScaledMetric(relativeTo: .footnote) private var side = 16.0
@@ -406,11 +414,13 @@ private struct MobileInkSwatch: View {
     var body: some View {
         Canvas { context, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            for (index, ink) in palette.swatch.enumerated() {
+            let inks = palette.swatch
+            let step = 360 / Double(max(inks.count, 1))
+            for (index, ink) in inks.enumerated() {
                 var wedge = Path()
                 wedge.move(to: center)
-                wedge.addArc(center: center, radius: size.width / 2, startAngle: .degrees(-90 + Double(index) * 120),
-                             endAngle: .degrees(30 + Double(index) * 120), clockwise: false)
+                wedge.addArc(center: center, radius: size.width / 2, startAngle: .degrees(-90 + Double(index) * step),
+                             endAngle: .degrees(-90 + Double(index + 1) * step), clockwise: false)
                 wedge.closeSubpath()
                 context.fill(wedge, with: .color(Color(cgColor: ink.cgColor)))
             }

@@ -396,6 +396,7 @@ extension MobileIntelligence {
     ///   asks for "more like…", and `--ui-auto-cover-remix` remixes the chosen candidate.
     ///   With `--ui-auto-cover`, `--ui-auto-cover-treat <image path>` opens the desk with that image as if chosen
     ///   from Photos instead.
+    /// - `--ui-cover-facet <mood|inks|motif|finish>`: the facet the cover desk's guidance opens on.
     /// - `--ui-cover-each-take`: turns on "Make a cover for each new take" for this launch.
     /// - `--ui-open-models`: opens Models, where Apple Intelligence's status shows.
     enum Debug {
