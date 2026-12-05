@@ -52,6 +52,10 @@ struct CoverConcept: Equatable, Sendable {
         "text", "texts", "lettering", "letter", "letters", "word", "words", "title", "titles", "typography", "typeface",
         "font", "fonts", "logo", "logos", "caption", "captions", "signature", "sign", "signs", "signage", "slogan",
         "headline", "label", "labels", "writing", "written", "inscription", "banner", "poster", "credits", "name", "names",
+        // Things that carry type, which image models letter even when no words are named.
+        "posters", "emblem", "emblems", "symbol", "symbols", "badge", "badges", "icon", "icons", "glyph", "glyphs",
+        "initial", "initials", "monogram", "alphabet", "sticker", "stickers", "stamp", "billboard", "marquee",
+        "magazine", "flyer", "brand", "logotype", "numeral", "numerals", "digits", "graffiti", "crest", "insignia",
     ]
 
     /// Words that put a person in the image.

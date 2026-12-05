@@ -425,9 +425,9 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertTrue(artist.candidates.isEmpty, "Image Playground draws in the desk, not into the crate")
         XCTAssertEqual(artist.source?.width, CoverPress.side)
         XCTAssertEqual(artist.revision, 1)
-        XCTAssertEqual(artist.plan?.concepts.first, spec.subject)
-        XCTAssertEqual(artist.plan?.concepts.last, CoverGuidance.recordCover)
-        XCTAssertTrue(artist.plan?.concepts.contains("neon rain on the window glass") ?? false, "Lyrics are a first-class input")
+        XCTAssertEqual(artist.plan?.concepts.first, CoverGuidance.concise(spec.subject))
+        XCTAssertLessThanOrEqual(artist.plan?.concepts.count ?? 0, CoverGuidance.maximumConcepts)
+        XCTAssertTrue(artist.plan?.concepts.contains("neon rain") ?? false, "Lyrics are a first-class input")
         XCTAssertFalse(artist.isWorking)
 
         artist.steer(CoverSteering(palette: .emberGlow))

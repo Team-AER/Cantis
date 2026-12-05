@@ -57,6 +57,11 @@ extension ImagePlaygroundSurface {
     /// Configures a controller from the plan. Shared by both platforms.
     @MainActor static func configure(_ controller: ImagePlaygroundViewController, plan: CoverGuidance.Plan) {
         controller.concepts = plan.concepts.map { ImagePlaygroundConcept.text($0) }
+        #if DEBUG
+        if IntelligenceDemo.extractsCoverConcepts {
+            controller.concepts = [.extracted(from: plan.story, title: plan.title.isEmpty ? nil : plan.title)]
+        }
+        #endif
         let style: ImagePlaygroundStyle = switch plan.style {
         case .illustration: .illustration
         case .animation: .animation

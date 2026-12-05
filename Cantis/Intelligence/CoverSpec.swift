@@ -87,7 +87,7 @@ struct CoverSpec: Equatable, Hashable, Sendable {
     var palette: CoverPalette
     var texture: Texture
     var mood: Mood
-    /// Two to six words naming the subject, such as "a low sun over wet streets".
+    /// One to three words naming the subject, such as "low sun" or "wet neon street".
     var subject: String
     /// The line under the jacket, in the serif italic.
     var caption: String
@@ -382,7 +382,7 @@ struct CoverSteering: Equatable, Hashable, Sendable {
 /// can be tested. Instructions stay separate from the musician's words.
 enum CoverSpecPrompt {
     static let instructions = """
-        You are the art director of a record label known for printed, graphic sleeves: bold shapes, a few inks, \
+        You are the art director of a record label known for printed sleeves: simple shapes, a few inks, \
         visible print texture. You choose how a song's sleeve should look from a fixed set of motifs, compositions, \
         palettes, textures and moods.
         Palettes: cobaltNight is a black sky into cobalt blue with a pink accent, for electronic nights. neonDusk is \
@@ -398,9 +398,11 @@ enum CoverSpecPrompt {
         Textures: halftone is printed dots, for lofi and retro. grain is film grain. riso is two-ink offset print, \
         for punk and indie. clean is smooth, for ambient and electronic.
         The subject is the one thing the picture shows: a physical object, place or phenomenon, never a genre, an \
-        instrument section, musicians or singers. The subject and phrases are concrete visual concepts an image generator will draw: short noun phrases of 2 to \
-        6 words naming things that can be seen, such as objects, places, weather, light and colour. When the song has \
-        lyrics, take one or two of their most vivid images.
+        instrument section, musicians or singers. The subject and phrases are concrete visual concepts an image \
+        generator will draw: short noun phrases of 1 to 3 words naming things that can be seen, such as objects, \
+        places, weather, light and colour ("wet neon street", "low moon", "storm clouds"). Never use style words such \
+        as bold, geometric, graphic, minimalist or poster. When the song has lyrics, take one or two of their most \
+        vivid images.
         Never describe people, faces, hands or bodies, and never ask for text, lettering, titles, signs or logos.
         """
 
@@ -421,7 +423,7 @@ enum CoverSpecPrompt {
         if !sound.isEmpty { lines.append("Rendered with the musician's own sound \"\(sound.prefix(60))\"; let its name colour the mood, never draw it.") }
         let lyrics = CoverConceptPrompt.lyricExcerpt(brief.lyrics)
         if !lyrics.isEmpty { lines.append("Lyrics (excerpt):\n\(lyrics)") }
-        let images = CoverGuidance.lyricImages(in: brief.lyrics)
+        let images = CoverGuidance.lyricLines(in: brief.lyrics)
         if !images.isEmpty { lines.append("Vivid images in the lyrics: \(images.joined(separator: "; "))") }
         var wishes: [String] = []
         if let mood = guidance.mood { wishes.append("mood \(mood.rawValue)") }
@@ -441,7 +443,7 @@ enum CoverSpecPrompt {
 @available(macOS 26.0, iOS 26.0, *)
 @Generable(description: "The art direction for a printed record sleeve")
 struct GeneratedCoverSpec {
-    @Guide(description: "The subject in two to six words, with no people and no text")
+    @Guide(description: "The subject in one to three words, a concrete thing that can be seen, with no people and no text")
     var subject: String
     @Guide(description: "What the sleeve shows", .anyOf(CoverSpec.Motif.allCases.map(\.rawValue)))
     var motif: String
@@ -455,7 +457,7 @@ struct GeneratedCoverSpec {
     var mood: String
     @Guide(description: "One evocative lowercase line of 4 to 9 words describing the image")
     var caption: String
-    @Guide(description: "Concrete visual concepts for an image generator: noun phrases of 2 to 6 words for the setting, details, light and colours, with no people and no text", .count(3...4))
+    @Guide(description: "Concrete visual concepts for an image generator: noun phrases of 1 to 3 words for the setting, details, light and colours, with no people, no text and no style words", .count(2...3))
     var phrases: [String]
 }
 

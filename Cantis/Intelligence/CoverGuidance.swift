@@ -3,45 +3,84 @@ import Foundation
 /// How Cantis guides Apple Intelligence's image generation toward a record cover. Shared by the Mac and iPhone/iPad
 /// apps, and kept free of any framework call so every rule here can be tested and tuned in one place.
 ///
-/// A cover's guidance is built in layers, most specific first:
+/// Image Playground shows the concepts it is given as one line above the image, and an image model reads a long list
+/// of long phrases as a poster brief: it starts drawing type. So a cover gets **two to four concepts of one to three
+/// words each** (`concise(_:)`), chosen in layers, most specific first:
 ///
-/// 1. **The take.** Its title, brief, style tags, tempo (when the brief or tags say it), lyrics and personal sound go to
-///    Foundation Models (`CoverSpecPrompt`), which answers with a focal subject and a few concrete visual concepts
-///    (`CoverSpec.subject` and `.phrases`). Lyrics are a first-class input: a vivid line or two becomes a concept even
-///    when the language model can't answer (`lyricImages(in:)`).
-/// 2. **The musician's steering.** Mood, inks, motif, finish and "more like…" (`CoverSteering`) become concepts of
-///    their own, so they reach Image Playground as words as well as reaching the press as inks. They are placed
-///    right after the subject, so they are never the ones cut when the list is full.
-/// 3. **The genre.** Each style family has a default scene (`Genre.scene`): lo-fi is warm, grainy and intimate,
-///    synthwave a neon horizon, orchestral vast and dramatic, ambient soft fields, rock high-contrast and raw, folk
-///    natural and textural.
-/// 4. **How records look.** `recordCover` is the default art direction every cover gets: a square, full-bleed
-///    composition with one bold focal subject, a silhouette that reads at thumbnail size, a limited palette with room
-///    for contrast, generous negative space and no lettering or borders. It is phrased positively ("wordless",
-///    "full-bleed") because image models tend to draw what a negative names.
+/// 1. **The take.** Its title, brief, style tags, tempo, lyrics and personal sound go to Foundation Models
+///    (`CoverSpecPrompt`), which answers with a focal subject and a few concrete visual concepts (`CoverSpec.subject`
+///    and `.phrases`). Lyrics are a first-class input: a vivid image from them becomes a concept even when the
+///    language model can't answer (`lyricImages(in:)`).
+/// 2. **The musician's steering.** "More like…", mood and inks become concepts placed right after the subject, so
+///    they are never the ones cut. Motif and finish change the pressed source sleeve instead.
+/// 3. **The genre.** Each style family has a short default scene (`Genre.scene`): lo-fi a lamplit room, synthwave a
+///    neon horizon, orchestral vast mountains, ambient misty fields, rock hard light, folk a wild meadow.
+/// 4. **How records look.** The record-cover direction (`recordRules`) is carried by everything except words: the
+///    source image is a Cantis pressing (one focal subject, open negative space, a few inks, square and full-bleed),
+///    the subject always leads, the size is square and personalization is off. It is never written out as a concept:
+///    naming "album cover", "poster", "bold" or "graphic" is what makes an image model draw a title or an initial.
 ///
-/// Every concept is passed through `CoverConcept.sanitized(_:)`, so nothing asks for lettering or people. Image
-/// Playground draws people only from a chosen identity, and Cantis turns personalization off as well.
+/// Every concept is passed through `CoverConcept.sanitized(_:)` and `typeWords`, so nothing asks for lettering, type
+/// or people.
 enum CoverGuidance {
     // MARK: The record-cover layer
 
-    /// The default art direction for any record cover, as one concept. Tune here.
-    static let recordCover = "a wordless full-bleed album cover with one bold focal subject, a strong simple shape that reads at thumbnail size, a limited palette and open negative space"
-
-    /// The rules `recordCover` carries, one per line, for documentation and tests.
+    /// How a record cover looks, and how Cantis gets there without saying so to the image model.
     static let recordRules = [
-        "square album-cover composition",
-        "one bold focal subject",
-        "strong silhouette readable at thumbnail size",
-        "limited palette with room for contrast",
-        "no typography, frames or borders",
-        "generous negative space",
-        "genre-appropriate mood",
+        "square album-cover composition: a square size and a square pressed source",
+        "one focal subject: the subject is always the first concept",
+        "strong silhouette readable at thumbnail size: the pressed source's one large shape",
+        "limited palette with room for contrast: the source's few inks and at most one colour concept",
+        "no typography, frames or borders: no type-suggesting words reach the image model",
+        "generous negative space: the source's open ground",
+        "genre-appropriate mood: the genre's scene",
     ]
 
-    /// The most concepts one cover sends. Image Playground shows them as one line above the image, so a few strong
-    /// ones read better than many.
-    static let maximumConcepts = 8
+    /// The most concepts one cover sends. Image Playground shows them as one line above the image, and fewer, shorter
+    /// concepts keep it from drawing type.
+    static let maximumConcepts = 4
+    /// The most content words (not counting articles and prepositions) one concept may have.
+    static let maximumConceptWords = 3
+
+    /// Words that steer an image model toward type, posters, logos or badges even when no lettering is named. A
+    /// concept loses these words; phrases that name lettering outright are dropped by `CoverConcept.sanitized(_:)`.
+    static let typeWords: Set<String> = [
+        "bold", "geometric", "graphic", "graphics", "poster", "posters", "print", "printed", "halftone", "risograph",
+        "riso", "typographic", "album", "cover", "covers", "record", "records", "sleeve", "sleeves", "vinyl", "artwork",
+        "design", "minimalist", "iconic", "emblematic", "retro", "vintage", "illustration", "flat", "vector",
+    ]
+
+    private static let articles: Set<String> = ["a", "an", "the", "my", "your", "our", "their", "its", "this", "that"]
+    private static let linkWords: Set<String> = [
+        "over", "on", "in", "under", "through", "of", "across", "into", "beneath", "above", "with", "against", "from",
+        "at", "by", "and", "to", "along", "past", "behind", "below", "around", "toward", "towards", "between", "after",
+        "before", "inside", "near", "upon", "onto", "like", "as", "while", "for", "where", "when", "is", "are", "was",
+    ]
+
+    /// A concept cut down to what an image model should draw: no type-suggesting words, no leading article, and at most
+    /// `maximumConceptWords` content words. A longer phrase keeps its head (the words before its first preposition), so
+    /// "a low sun sinking over wet neon streets" becomes "low sun sinking". Nil when nothing drawable is left.
+    static func concise(_ phrase: String) -> String? {
+        guard let clean = CoverConcept.sanitized([phrase]).first else { return nil }
+        var words = clean.lowercased()
+            .replacingOccurrences(of: "-", with: " ")
+            .split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" })
+            .map { String($0).trimmingCharacters(in: .punctuationCharacters) }
+            .filter { !$0.isEmpty && !typeWords.contains($0) }
+        func trimEnds() {
+            while let first = words.first, articles.contains(first) || linkWords.contains(first) { words.removeFirst() }
+            while let last = words.last, articles.contains(last) || linkWords.contains(last) { words.removeLast() }
+        }
+        trimEnds()
+        let content = words.filter { !articles.contains($0) && !linkWords.contains($0) }
+        if content.count > maximumConceptWords {
+            let head = words.prefix { !linkWords.contains($0) }.filter { !articles.contains($0) }
+            words = Array(head.suffix(maximumConceptWords))
+            trimEnds()
+        }
+        let text = words.joined(separator: " ")
+        return text.count >= 3 ? text : nil
+    }
 
     // MARK: Genre defaults
 
@@ -71,18 +110,18 @@ enum CoverGuidance {
         /// The genre's default scene, as a concept.
         var scene: String {
             switch self {
-            case .lofi: "a warm, grainy, intimate scene in lamp light"
-            case .synthwave: "a neon horizon under a low sun"
-            case .ambient: "soft open fields of colour fading into mist"
-            case .orchestral: "a vast, dramatic landscape under towering sky"
-            case .classical: "an elegant, still scene in moonlight"
-            case .rock: "a raw, high-contrast scene in hard light"
-            case .folk: "a natural, textural landscape of wood, grass and weather"
-            case .hipHop: "a city at night seen from the rooftops"
-            case .jazz: "a smoky late-night scene in low amber light"
-            case .electronic: "bold geometric light cutting through the dark"
-            case .pop: "a bright, playful scene in saturated colour"
-            case .open: "an evocative, atmospheric scene in soft cinematic light"
+            case .lofi: "lamplit room"
+            case .synthwave: "neon horizon"
+            case .ambient: "misty fields"
+            case .orchestral: "vast mountains"
+            case .classical: "moonlit stillness"
+            case .rock: "hard light"
+            case .folk: "wild meadow"
+            case .hipHop: "night rooftops"
+            case .jazz: "amber smoke"
+            case .electronic: "electric light"
+            case .pop: "candy skies"
+            case .open: "soft dusk light"
             }
         }
 
@@ -138,16 +177,10 @@ enum CoverGuidance {
 
     // MARK: Tempo
 
-    /// How a take moves, when its brief or tags say so.
+    /// How a take moves, when its brief or tags say so. It goes to the language model's art direction, which turns it
+    /// into the subject and light rather than a concept of its own.
     enum Tempo: Equatable, Sendable {
         case slow, fast
-
-        var concept: String {
-            switch self {
-            case .slow: "a feeling of stillness and slow drift"
-            case .fast: "a feeling of speed and motion"
-            }
-        }
     }
 
     /// The tempo a brief or its tags give: a BPM ("124 bpm") or a word such as "slow" or "driving". Nil when they
@@ -177,9 +210,9 @@ enum CoverGuidance {
         "harbour", "lighthouse", "rooftop", "rooftops", "avenue", "satellite", "planet", "horizon", "sunset", "sunrise",
     ]
 
-    /// Up to `limit` vivid lines from the lyrics, cleaned into concepts: lines of three to nine words that name
-    /// something visible and nobody in particular, the most visual first. Section tags and repeats are skipped.
-    static func lyricImages(in lyrics: String, limit: Int = 2) -> [String] {
+    /// Up to `limit` vivid lines from the lyrics: lines of three to nine words that name something visible and nobody
+    /// in particular, the most visual first. Section tags and repeats are skipped. For the language model's prompt.
+    static func lyricLines(in lyrics: String, limit: Int = 2) -> [String] {
         var scored: [(score: Int, order: Int, line: String)] = []
         var seen: Set<String> = []
         for (order, raw) in LyricSheet(parsing: lyrics).sections.flatMap(\.lines).enumerated() {
@@ -196,38 +229,53 @@ enum CoverGuidance {
             .prefix(limit).map(\.line)
     }
 
+    /// Up to `limit` short images from the lyrics' most vivid lines, as concepts: from each line, the stretch between
+    /// prepositions that names the most visible things, cut to `maximumConceptWords`. "Neon glow on wet black glass"
+    /// gives "neon glow".
+    static func lyricImages(in lyrics: String, limit: Int = 1) -> [String] {
+        var images: [String] = []
+        for line in lyricLines(in: lyrics, limit: 6) {
+            let words = line.lowercased().split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "’" }).map(String.init)
+            var chunks: [[String]] = [[]]
+            for word in words {
+                if linkWords.contains(word) { chunks.append([]) } else { chunks[chunks.count - 1].append(word) }
+            }
+            // The stretch naming the most visible things; the earlier one when two name as many.
+            var best: [String] = []
+            for chunk in chunks.map({ $0.filter { !articles.contains($0) } }) where chunk.count <= maximumConceptWords {
+                if chunk.filter(visualWords.contains).count > best.filter(visualWords.contains).count { best = chunk }
+            }
+            guard best.contains(where: visualWords.contains), let image = concise(best.joined(separator: " ")),
+                  !images.contains(image) else { continue }
+            images.append(image)
+            if images.count == limit { break }
+        }
+        return images
+    }
+
     // MARK: Steering
 
     static func concept(for mood: CoverSpec.Mood) -> String {
         switch mood {
-        case .nocturnal: "deep nocturnal blue light"
-        case .golden: "warm golden-hour light"
-        case .bright: "bright, clear daylight"
-        case .hushed: "hushed, muted light"
-        case .stormy: "a stormy, dramatic sky"
-        case .dreamy: "a dreamy soft haze"
+        case .nocturnal: "midnight blue"
+        case .golden: "golden hour"
+        case .bright: "clear daylight"
+        case .hushed: "muted light"
+        case .stormy: "storm clouds"
+        case .dreamy: "dreamy haze"
         }
     }
 
     static func concept(for palette: CoverPalette) -> String {
         switch palette {
-        case .cobaltNight: "cobalt blue and hot pink on black"
-        case .neonDusk: "violet and hot pink dusk colours"
-        case .paperInk: "black ink on cream paper"
-        case .emberGlow: "ember orange and gold against night blue"
-        case .tide: "deep sea blues and pale mist"
-        case .moss: "moss green and ochre on sand"
-        case .haze: "pale mist and blush pink"
-        case .rust: "rust red, sand and charcoal"
-        }
-    }
-
-    static func concept(for texture: CoverSpec.Texture) -> String {
-        switch texture {
-        case .halftone: "printed halftone dot texture"
-        case .grain: "fine film grain"
-        case .riso: "two-ink risograph print texture"
-        case .clean: "clean flat colour"
+        case .cobaltNight: "cobalt and pink"
+        case .neonDusk: "violet dusk"
+        case .paperInk: "ink on cream"
+        case .emberGlow: "ember and gold"
+        case .tide: "sea blue mist"
+        case .moss: "moss and ochre"
+        case .haze: "blush mist"
+        case .rust: "rust and sand"
         }
     }
 
@@ -237,7 +285,7 @@ enum CoverGuidance {
     struct Plan: Equatable, Sendable {
         /// The focal subject: the first concept.
         var subject: String
-        /// The text concepts, focal subject first and the record-cover direction last.
+        /// Two to four short text concepts, focal subject first. Image Playground shows them above the image.
         var concepts: [String]
         /// The concept phrase the desk shows in its serif italic caption.
         var caption: String
@@ -245,6 +293,9 @@ enum CoverGuidance {
         var style: CoverImageStyle
         /// The pressed sleeve that seeds Image Playground's composition (`sourceImage`).
         var source: Source
+        /// The take's title and its own words (brief and vivid lyric lines), for Image Playground's concept extraction.
+        var title: String
+        var story: String
     }
 
     /// The Cantis sleeve Image Playground starts from: a pressing of the cover's art direction in the studio's inks.
@@ -263,42 +314,37 @@ enum CoverGuidance {
         Source(spec: spec, seed: CoverArtist.seed(for: brief, round: round), variant: Int(round % UInt64(CoverPress.variants)))
     }
 
-    /// The plan for a take: the art direction (already steered), the take's own words and the musician's steering,
-    /// layered over the genre's scene and the record-cover direction.
+    /// The plan for a take: the subject, then the musician's steering, the take's own images and the genre's scene,
+    /// each cut to a few words, at most `maximumConcepts` in all.
     static func plan(brief: CoverBrief, spec: CoverSpec, steering: CoverSteering = .none, round: UInt64 = 0) -> Plan {
         let genre = genre(tags: brief.tags, description: brief.description)
-        // The subject leads, so it passes the same sanitizer as every other concept; one that would draw people or
+        // The subject leads, so it passes the same rules as every other concept; one that would draw people or
         // lettering gives way to the motif's own subject.
-        let subject = CoverConcept.sanitized([spec.subject]).first ?? spec.motif.subject
+        let subject = concise(spec.subject) ?? concise(spec.motif.subject) ?? spec.motif.rawValue
         var concepts: [String] = [subject]
         func add(_ phrase: String?) {
-            guard let phrase, let clean = CoverConcept.sanitized([phrase]).first,
+            guard concepts.count < maximumConcepts, let phrase, let clean = concise(phrase),
                   !concepts.contains(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) else { return }
             concepts.append(clean)
         }
         // The musician's own words and chips come first after the subject, so they survive when the list is full.
-        add(steering.trimmedNudge.isEmpty ? nil : String(steering.trimmedNudge.prefix(70)))
+        add(steering.trimmedNudge.isEmpty ? nil : steering.trimmedNudge)
         if steering.mood != nil { add(concept(for: spec.mood)) }
         if steering.palette != nil { add(concept(for: spec.palette)) }
-        if steering.texture != nil { add(concept(for: spec.texture)) }
-        // Then the take: a vivid lyric line, Apple Intelligence's concepts and the genre's scene. A chosen motif
-        // replaces the directed picture, so the directed phrases that described it give way.
-        add(lyricImages(in: brief.lyrics, limit: 1).first)
+        // Then the take: a vivid lyric image, Apple Intelligence's first concept and the genre's scene. A chosen motif
+        // replaces the directed picture, so the directed phrase that described it gives way.
+        add(lyricImages(in: brief.lyrics).first)
         let motifSteered = steering.motif != nil && spec.subject == spec.motif.subject
-        if !motifSteered { spec.phrases.prefix(2).forEach(add) }
+        if !motifSteered { add(spec.phrases.first) }
         add(genre.scene)
-        // Then what nobody chose by hand: the tempo, and the direction's light, inks and finish.
-        if let tempo = tempo(tags: brief.tags, description: brief.description) { add(tempo.concept) }
+        // Then what nobody chose by hand, if there is room: the light and the inks.
         add(concept(for: spec.mood))
         add(concept(for: spec.palette))
-        add(concept(for: spec.texture))
-        // The record-cover direction always closes the list, even when the take's own concepts fill it.
-        let room = maximumConcepts - 1
-        if concepts.count > room { concepts = Array(concepts.prefix(room)) }
-        concepts.append(recordCover)
         let caption = spec.caption.isEmpty ? subject : spec.caption
+        let story = ([brief.description] + lyricLines(in: brief.lyrics))
+            .filter { !$0.isEmpty }.joined(separator: ". ")
         return Plan(subject: subject, concepts: concepts, caption: caption, genre: genre, style: genre.style,
-                    source: source(for: spec, brief: brief, round: round))
+                    source: source(for: spec, brief: brief, round: round), title: brief.title, story: story)
     }
 }
 
@@ -324,7 +370,9 @@ enum CoverControl: String, CaseIterable, Sendable {
     static func offered(for route: CoverArtist.Route) -> [CoverControl] {
         switch route {
         case .generated: [.mood, .inks, .motif, .finish, .studioPrint, .moreLike, .tryAgain, .useCover]
-        case .playground: [.mood, .inks, .motif, .finish, .studioPrint, .moreLike, .tryAgain]
+        // Image Playground has its own Done, Cancel and more-images controls; Cantis keeps only the steering that
+        // rebuilds it from a fresh sleeve, and the studio print finish applied when its drawing arrives.
+        case .playground: [.mood, .inks, .motif, .finish, .studioPrint, .moreLike]
         case .pressed: [.mood, .inks, .motif, .finish, .moreLike, .tryAgain, .remix, .useCover]
         // An image of the musician's own is offered plain and in a few inks: there is nothing to steer.
         case .treating: [.useCover]
