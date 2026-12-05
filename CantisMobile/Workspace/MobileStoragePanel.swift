@@ -47,11 +47,11 @@ struct MobileStoragePanel: View {
         .animation(reduceMotion ? nil : MobileStudioMotion.select, value: storage.preferences)
         .task { await storage.measure() }
         .confirmationDialog("Clear caches?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Clear \(StorageMeter.format(storage.bytes(.caches)))", role: .destructive) {
+            Button("Clear \(StorageMeter.format(storage.clearableBytes))", role: .destructive) {
                 Task { await storage.clearCaches() }
             }
         } message: {
-            Text("Takes, mixes and recordings are not affected. The next take may take a little longer to start. This can’t be undone.")
+            Text("Core AI’s compiled models and the network cache go. Takes, mixes and recordings stay. The next take may take a little longer to start. This can’t be undone.")
         }
         .sheet(isPresented: Binding(get: { leftovers != nil }, set: { if !$0 { leftovers = nil } })) {
             NavigationStack {
@@ -141,6 +141,12 @@ struct MobileStoragePanel: View {
                     if format != TakeAudioFormat.allCases.last { Divider().overlay(StudioPalette.rule) }
                 }
             }
+            if storage.preferences.takes.isLossy {
+                Text(TakeAudioFormat.redrawNote)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
             Button(showsDetails ? "Hide codecs" : "Show codecs") { showsDetails.toggle() }
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(StudioPalette.ink)
@@ -184,14 +190,19 @@ struct MobileStoragePanel: View {
     private var cleanUp: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Button("Clear caches", systemImage: "arrow.triangle.2.circlepath") { confirmingClear = true }
-                    .buttonStyle(MobileStudioButtonStyle(.secondary))
+                Button("Clear caches", systemImage: "arrow.triangle.2.circlepath") {
+                    Task {
+                        await storage.measureClearable()
+                        confirmingClear = true
+                    }
+                }
+                .buttonStyle(MobileStudioButtonStyle(.secondary))
                 Button(storage.activity == .findingLeftovers ? "Looking…" : "Leftovers", systemImage: "sparkles") {
                     Task { leftovers = await storage.findLeftovers() }
                 }
                 .buttonStyle(MobileStudioButtonStyle(.secondary))
             }
-            .disabled(storage.activity != nil)
+            .disabled(storage.activity != nil || storage.isWorkRunning)
             HStack {
                 Text("Cache limit").font(.subheadline)
                 Spacer()
@@ -201,7 +212,9 @@ struct MobileStoragePanel: View {
                 .pickerStyle(.menu)
                 .tint(StudioPalette.ink)
             }
-            Text("Leftovers are files nothing uses any more; you’ll see the list first.")
+            Text(storage.isWorkRunning
+                 ? "Clean-up waits until the take finishes."
+                 : "Leftovers are files nothing uses any more; you’ll see the list first.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let report = storage.report {

@@ -105,7 +105,8 @@ struct CantisApp: App {
         _editor = State(initialValue: editor)
         _playerViewModel = State(initialValue: player)
         _sidebarViewModel = State(initialValue: sidebar)
-        _soundTraining = State(initialValue: SoundTrainingService(engine: engine))
+        let training = SoundTrainingService(engine: engine)
+        _soundTraining = State(initialValue: training)
         let sounds: SoundLibraryStore
         if let demo = Self.demoSoundsRoot {
             sounds = SoundLibraryStore(root: demo)
@@ -127,6 +128,8 @@ struct CantisApp: App {
         let draft = GenerationViewModel(engine: engine)
         _settingsViewModel = State(initialValue: settings)
         _generationViewModel = State(initialValue: draft)
+        // Clean-up waits while a render or training writes files.
+        storageCenter.workInProgress = { engine.isGenerating || draft.state.isBusy || training.isBusy }
 
         do {
             let container = try ModelContainer(
@@ -164,7 +167,7 @@ struct CantisApp: App {
 
     /// Debug sessions that keep every store, the track library and launch-time maintenance away from
     /// the musician's real files: the layout audit, the sound demo and the render check.
-    static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo || isRenderCheck }
+    nonisolated static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo || isRenderCheck }
 
     /// `--ui-render-check` (Debug only): a real-model render in an isolated home. See `RenderCheck`.
     nonisolated static var isRenderCheck: Bool {
@@ -195,7 +198,10 @@ struct CantisApp: App {
             return url
         }
         #if DEBUG
-        let generated = DemoRender.takes
+        let musiciansTakes = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory)
+            .appending(path: "\(AppConstants.appName)/\(AppConstants.generatedDirectoryName)", directoryHint: .isDirectory)
+        let generated = sessionTakes(demoTakes: DemoRender.takes, musiciansTakes: musiciansTakes) { folder("Generated") }
         #else
         let generated = folder("Generated")
         #endif
@@ -204,8 +210,15 @@ struct CantisApp: App {
                                 diagnostics: folder("Diagnostics"), temporary: folder("Temporary"))
     }
 
+    /// The take folder a debug session's Storage settings measure and sweep. Remove leftovers offers every file
+    /// there that the session's temporary, empty track library doesn't know, so this is the demo's own temporary
+    /// takes folder, or an empty one: never the folder the musician's takes are in.
+    nonisolated static func sessionTakes(demoTakes: URL, musiciansTakes: URL, empty: () -> URL) -> URL {
+        demoTakes.standardizedFileURL.path == musiciansTakes.standardizedFileURL.path ? empty() : demoTakes
+    }
+
     /// `--ui-demo-sounds` (Debug only) seeds a temporary sound library. See `DemoSounds`.
-    static var isSoundDemo: Bool {
+    nonisolated static var isSoundDemo: Bool {
         #if DEBUG
         DemoSounds.isEnabled
         #else

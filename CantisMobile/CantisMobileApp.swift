@@ -33,6 +33,8 @@ struct CantisMobileApp: App {
                     studio.open()
                     // Unfinished work from earlier sessions goes, and caches keep within their limit.
                     storage.maintainAtLaunch()
+                    let rendering = studio
+                    storage.workInProgress = { rendering.active != nil }
                     let store = studio.libraryStore
                     Task { await store.sweepDiscardedTakes(in: RenderMeasurement.renders) }
                     let studio = studio
