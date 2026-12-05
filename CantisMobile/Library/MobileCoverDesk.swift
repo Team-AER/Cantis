@@ -367,6 +367,8 @@ struct MobileCoverGuidance: View {
             }
             .buttonStyle(MobileStudioButtonStyle(.secondary))
             .disabled(artist.isWorking || artist.spec == nil)
+            // Compact shows only the glyph, so the name is given outright.
+            .accessibilityLabel("Try again")
             .accessibilityHint("Presses a fresh set in the same direction.")
             .accessibilityIdentifier("cover-try-again")
             Button {
@@ -378,6 +380,7 @@ struct MobileCoverGuidance: View {
             }
             .buttonStyle(MobileStudioButtonStyle(.secondary))
             .disabled(artist.isWorking || selected?.source != .pressed)
+            .accessibilityLabel("Remix")
             .accessibilityHint("Keeps this cover’s composition and varies its details.")
             .accessibilityIdentifier("cover-remix")
         }
@@ -480,6 +483,8 @@ struct MobileCoverActions: View {
     let choosePhoto: () -> Void
     let chooseFile: () -> Void
     let remove: () -> Void
+    /// The cover's thumbnail for the share sheet, decoded off the main thread rather than in `body`.
+    @State private var preview: Image?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -495,7 +500,7 @@ struct MobileCoverActions: View {
                 Button("Choose from Photos", systemImage: "photo.on.rectangle", action: choosePhoto)
                 Button("Choose from Files", systemImage: "folder", action: chooseFile)
                 if let cover {
-                    ShareLink(item: cover, preview: SharePreview(title, image: Image(uiImage: UIImage(contentsOfFile: cover.path) ?? UIImage()))) {
+                    ShareLink(item: cover, preview: SharePreview(title, image: preview ?? Image(systemName: "photo"))) {
                         Label("Share Cover", systemImage: "square.and.arrow.up")
                     }
                     Divider()
@@ -524,6 +529,12 @@ struct MobileCoverActions: View {
             }
             .accessibilityLabel(offersIntelligence ? "More cover options" : (cover == nil ? "Choose cover" : "Cover"))
             .accessibilityIdentifier("cover-options")
+        }
+        .task(id: cover) {
+            preview = nil
+            guard let cover else { return }
+            let thumbnail = await TakeCoverImages.shared.image(cover, side: 256)
+            preview = thumbnail.map { Image(decorative: $0, scale: 1) }
         }
     }
 }

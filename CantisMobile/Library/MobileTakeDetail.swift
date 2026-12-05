@@ -38,8 +38,15 @@ struct MobileTakeDetail: View {
     @State private var enteredFading: Bool?
     /// The page's frame in global coordinates, to find where an unfolded hinge crosses it.
     @State private var pageFrame = CGRect.zero
-    /// The candidate chosen in the cover desk's crate.
-    @State private var coverSelection: CoverArtist.Candidate.ID?
+    /// The candidate chosen in the cover desk's crate, kept by `MobileIntelligence` so a fold or a size change
+    /// that rebuilds this page keeps it.
+    private var coverSelection: CoverArtist.Candidate.ID? {
+        get { intelligence?.coverSelection }
+        nonmutating set { intelligence?.coverSelection = newValue }
+    }
+    private var coverSelectionBinding: Binding<CoverArtist.Candidate.ID?> {
+        Binding(get: { coverSelection }, set: { coverSelection = $0 })
+    }
     @State private var choosingPhoto = false
     @State private var choosingFile = false
     @State private var photo: PhotosPickerItem?
@@ -158,7 +165,11 @@ struct MobileTakeDetail: View {
             }
             // Library's context menu opens the page first; the desk follows once the page has arrived.
             try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, intelligence.deskRequest == run.id else {
+                // The page went, or another take took its place: the request is stale.
+                if intelligence.deskRequest == run.id { intelligence.deskRequest = nil }
+                return
+            }
             openDesk()
             #if DEBUG
             Task { await automateCover() }
@@ -173,6 +184,10 @@ struct MobileTakeDetail: View {
         }
         .sensoryFeedback(.success, trigger: coversMade)
         .sensoryFeedback(.selection, trigger: coverSelection) { old, new in old != nil && new != nil }
+        // A desk whose page has gone for good (popped, or another take chosen) closes; a fold or a resize that
+        // rebuilds the page keeps it.
+        .onAppear { intelligence?.takePageAppeared(run.id) }
+        .onDisappear { intelligence?.takePageDisappeared(run.id) }
     }
 
     // MARK: Cover
@@ -253,7 +268,7 @@ struct MobileTakeDetail: View {
 
     @ViewBuilder private var coverCrate: some View {
         if let intelligence {
-            MobileCoverCrate(artist: intelligence.artist, selection: $coverSelection, use: use)
+            MobileCoverCrate(artist: intelligence.artist, selection: coverSelectionBinding, use: use)
         }
     }
 
@@ -315,7 +330,6 @@ struct MobileTakeDetail: View {
 
     private func openDesk() {
         guard let intelligence else { return }
-        coverSelection = nil
         // Under Reduce Motion the page takes its new layout at once rather than travelling into it.
         withAnimation(reduceMotion ? nil : MobileStudioMotion.layout) {
             intelligence.openDesk(for: run)
@@ -330,7 +344,9 @@ struct MobileTakeDetail: View {
 
     private func adoptPhoto(_ item: PhotosPickerItem) async {
         do {
-            guard let data = try await item.loadTransferable(type: Data.self), let image = Self.image(from: data) else {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = await Task.detached(priority: .userInitiated, operation: { Self.image(from: data).map(ImageBox.init) }).value?.image
+            else {
                 coverError = "Cantis couldn’t read that photo."
                 return
             }
@@ -341,14 +357,22 @@ struct MobileTakeDetail: View {
     }
 
     private func adoptFile(_ url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let image = TakeCoverFile.load(url, maxPixelSize: TakeCoverFile.maximumSide) else {
-            coverError = "Cantis couldn’t read that image."
-            return
+        Task {
+            // Decoded off the main thread, while the security-scoped grant lasts.
+            let image = await Task.detached(priority: .userInitiated) { () -> ImageBox? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return TakeCoverFile.load(url, maxPixelSize: TakeCoverFile.maximumSide).map(ImageBox.init)
+            }.value?.image
+            guard let image else {
+                coverError = "Cantis couldn’t read that image."
+                return
+            }
+            await treat(image)
         }
-        Task { await treat(image) }
     }
+
+    private struct ImageBox: @unchecked Sendable { let image: CGImage }
 
     /// Opens the desk with the musician's own image: the crate shows it as chosen, then pressed in a few of the
     /// studio's inks, and the plain one is chosen until they pick a treatment.
@@ -356,14 +380,13 @@ struct MobileTakeDetail: View {
         guard let intelligence else { return }
         // Let Photos or Files finish sliding away before the desk arrives.
         try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 420))
+        // The image as chosen arrives with the desk, chosen before the crate is there to choose it.
         withAnimation(reduceMotion ? nil : MobileStudioMotion.layout) {
             intelligence.presentDesk(for: run, chosen: image)
         }
-        // The image as chosen arrives with the desk, before the crate is there to choose it.
-        coverSelection = intelligence.artist.candidates.first?.id
     }
 
-    private static func image(from data: Data) -> CGImage? {
+    nonisolated private static func image(from data: Data) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -388,7 +411,7 @@ struct MobileTakeDetail: View {
             // The crate drops away, or the sheet slides down, before the develop plays on the jacket in full view.
             try? await Task.sleep(for: .milliseconds(reduceMotion ? (fromSheet ? 350 : 0) : (fromSheet ? 480 : 140)))
             do {
-                try intelligence.setCover(image, for: run.id, actionName: actionName, undoManager: undoManager)
+                try await intelligence.setCover(image, for: run.id, actionName: actionName, undoManager: undoManager)
                 coversMade += 1
             } catch {
                 coverError = error.localizedDescription
@@ -399,7 +422,7 @@ struct MobileTakeDetail: View {
     /// Returns the take to its print. Undo (shake, ⌘Z) brings the cover back, so it asks nothing first.
     private func removeCover() {
         do {
-            try intelligence?.setCover(nil, for: run.id, actionName: "Remove Cover", undoManager: undoManager)
+            try intelligence?.setCover(data: nil, for: run.id, actionName: "Remove Cover", undoManager: undoManager)
         } catch {
             coverError = error.localizedDescription
         }
@@ -546,6 +569,25 @@ struct MobileTakeDetail: View {
                     }
                     MobileLibraryAction("Choose cover from Photos", systemImage: "photo.on.rectangle") { choosingPhoto = true }
                     Divider().overlay(StudioPalette.rule)
+                    MobileLibraryAction("Choose cover from Files", systemImage: "folder") { choosingFile = true }
+                    Divider().overlay(StudioPalette.rule)
+                    if let cover = run.coverURL {
+                        ShareLink(item: cover) {
+                            HStack(spacing: 13) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.body.weight(.medium))
+                                    .frame(width: 24)
+                                    .accessibilityHidden(true)
+                                Text("Share cover")
+                                Spacer(minLength: 7)
+                            }
+                            .padding(.vertical, 11)
+                            .frame(minHeight: 48)
+                            .contentShape(.rect)
+                        }
+                        .foregroundStyle(.white)
+                        Divider().overlay(StudioPalette.rule)
+                    }
                     if run.coverURL != nil {
                         MobileLibraryAction("Remove cover", systemImage: "rectangle.badge.xmark", action: removeCover)
                         Divider().overlay(StudioPalette.rule)

@@ -174,6 +174,13 @@ struct MobileLibraryView: View {
         .ignoresSafeArea(.keyboard, edges: searchFocused ? [] : .bottom)
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.audio],
                       allowsMultipleSelection: true, onCompletion: importRecordings)
+        // A desk opened on the take a wide page shows by default becomes the chosen take, so a fold or a narrower
+        // window brings its page (and the desk) back rather than leaving the desk working out of sight.
+        .onChange(of: intelligence?.deskTake) { _, id in
+            guard let id else { return }
+            takeID = id.uuidString
+            compactDetail = Scope.takes.rawValue
+        }
         .task(id: studio.recordingsRevision) { await reload() }
         .task(id: TakeAudioCheck(takes: studio.history.map(\.id), active: scenePhase == .active)) {
             let audio = studio.history.map { ($0.id, $0.audio) }
@@ -713,6 +720,8 @@ struct MobileLibraryView: View {
             return
         }
         if player.url == take.audio { player.stop() }
+        // Its desk closes and a cover being drawn for it is dropped, so nothing writes into a deleted take.
+        intelligence?.takeWillBeDeleted(take.id)
         Task {
             do {
                 try await store.deleteTake(take.id, in: take.folder)

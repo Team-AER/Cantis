@@ -202,6 +202,7 @@ final class MobileStudio {
 
     /// Replace the draft, keeping the brief of the mode family the new composition does not use.
     private func adopt(_ composition: MobileComposition) {
+        draftWillBeReplaced?()
         var next = composition
         next.inactiveBrief = next.mode.usesAudio ? draft.wordsBrief : draft.audioBrief
         pendingTag = ""
@@ -279,12 +280,17 @@ final class MobileStudio {
 
     func recordingsDidChange() { recordingsRevision &+= 1 }
 
-    /// Saves `image` as the take's cover, in its folder, replacing any earlier cover.
-    func setCover(_ image: CGImage, forTake id: UUID) throws {
+    /// Saves an encoded cover (HEIC or JPEG bytes, see `TakeCoverFile`) as the take's cover, in its folder,
+    /// replacing any earlier cover. A take whose folder has gone (deleted meanwhile) is never recreated.
+    func setCover(data: Data, forTake id: UUID) throws {
         guard let index = history.firstIndex(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
         var take = history[index]
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: take.folder.path, isDirectory: &isFolder), isFolder.boolValue else {
+            throw CocoaError(.fileNoSuchFile)
+        }
         let previous = take.coverURL
-        let cover = try TakeCoverFile.write(image, in: take.folder)
+        let cover = try TakeCoverFile.write(data, in: take.folder)
         take.coverFileName = cover.lastPathComponent
         do {
             try take.saveCoverFileName()
@@ -338,7 +344,18 @@ final class MobileStudio {
         catch { message = "Couldn’t save the composition. \(error.localizedDescription)" }
     }
 
-    func start() { start(draft) }
+    func start() {
+        prepareToGenerate?()
+        start(draft)
+    }
+
+    /// Called as Generate starts, before the draft is read: Apple Intelligence hands a finished lyric sheet to the
+    /// draft so the take renders what the musician sees.
+    @ObservationIgnored var prepareToGenerate: (() -> Void)?
+    /// Whether lyrics are being written into the draft. Generate waits for them.
+    @ObservationIgnored var lyricsAreWriting: (() -> Bool)?
+    /// Called before a preset or a reused brief replaces the draft.
+    @ObservationIgnored var draftWillBeReplaced: (() -> Void)?
 
     private typealias Render = @Sendable (GenerationParameters, URL, TakeAudioFormat, MobileStudio) async throws -> Void
 

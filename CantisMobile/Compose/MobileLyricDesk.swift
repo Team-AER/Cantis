@@ -162,7 +162,8 @@ struct MobileLyricDesk: View {
             if intelligence.canUndoLyrics {
                 Button {
                     withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick) {
-                        undoManager?.undo()
+                        // Only the lyrics: whatever else is on top of the scene's undo history stays.
+                        intelligence.undoLyrics(undoManager: undoManager)
                     }
                 } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")

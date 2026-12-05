@@ -76,6 +76,12 @@ final class MobileIntelligence {
     private(set) var deskTake: UUID?
     /// A take asked to open its desk from outside its page, such as Library's context menu.
     var deskRequest: UUID?
+    /// The candidate chosen in the open desk's crate. Kept here, not on the page, so a fold or a size change that
+    /// rebuilds the page keeps the choice.
+    var coverSelection: CoverArtist.Candidate.ID?
+    /// How many take pages for each take are on screen. A desk whose page has gone for good closes.
+    @ObservationIgnored private var deskPages: [UUID: Int] = [:]
+    @ObservationIgnored private var deskWatch: Task<Void, Never>?
 
     // MARK: Covers for new takes
 
@@ -109,6 +115,11 @@ final class MobileIntelligence {
         #if DEBUG
         if Debug.flag("--ui-cover-each-take") { coverEachTake = true }
         #endif
+        // Generate renders the lyrics the musician sees: a dried sheet goes into the draft first.
+        studio.prepareToGenerate = { [weak self] in self?.finishLyricsForGenerate() }
+        studio.lyricsAreWriting = { [weak self] in self?.writer.state == .writing }
+        // A preset or a reused brief replaces the draft: a sheet meant for the old one must not land in it.
+        studio.draftWillBeReplaced = { [weak self] in self?.dropLyrics() }
     }
 
     /// Finds out what this device can do. Called at launch and whenever the app comes back to the front, since
@@ -155,13 +166,50 @@ final class MobileIntelligence {
         begin(brief, undoManager: undoManager)
         action = "Write Lyrics"
         writer.write(brief)
+        announceLyrics()
     }
 
     func refineLyrics(_ refinement: LyricRefinement, for brief: LyricBrief, undoManager: UndoManager?) {
         begin(brief, undoManager: undoManager)
         action = "Refine Lyrics"
         writer.refine(brief, refinement)
+        announceLyrics()
     }
+
+    /// Tells VoiceOver how the writing ended: finished, stopped or failed.
+    private func announceLyrics() {
+        lyricWatch?.cancel()
+        lyricWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                switch self.writer.state {
+                case .writing, .idle:
+                    try? await Task.sleep(for: .milliseconds(150))
+                    continue
+                case .finished:
+                    let count = self.writer.sheet.lineCount
+                    Self.announce("Lyrics written, \(count) \(count == 1 ? "line" : "lines").")
+                case .cancelled:
+                    Self.announce("Stopped writing lyrics.")
+                case .failed(let issue):
+                    Self.announce("Couldn’t write lyrics. \(issue.message)")
+                }
+                return
+            }
+        }
+    }
+
+    /// A VoiceOver announcement, for changes that happen away from the focused element.
+    static func announce(_ text: String) {
+        AccessibilityNotification.Announcement(text).post()
+    }
+
+    @ObservationIgnored private var lyricWatch: Task<Void, Never>?
+    /// Lyric changes register their undo steps on this, apart from cover changes, so a replaced draft can drop
+    /// just its lyric steps.
+    @ObservationIgnored private let lyricUndoTarget = NSObject()
+    /// The scene's undo history the latest write belongs to, for hand-offs that don't come from the lyric desk.
+    @ObservationIgnored private weak var lyricUndoManager: UndoManager?
 
     func stopLyrics() {
         writer.cancel()
@@ -183,12 +231,39 @@ final class MobileIntelligence {
 
     private func replaceLyrics(with lyrics: String, previous: String, name: String, undoManager: UndoManager?) {
         studio.draft.lyrics = lyrics
-        undoManager?.registerUndo(withTarget: self) { intelligence in
-            // After an undo or redo the field is the musician's again, so the in-place Undo stands aside.
+        undoManager?.registerUndo(withTarget: lyricUndoTarget) { [weak self] _ in
+            guard let intelligence = self else { return }
+            // After an undo or redo the field is the musician's again, so the in-place Undo stands aside. Redo puts
+            // back the lyrics as they were when undone, edits made by hand after the write included.
+            let current = intelligence.studio.draft.lyrics
             intelligence.lyricsHandedOff = nil
-            intelligence.replaceLyrics(with: previous, previous: lyrics, name: name, undoManager: undoManager)
+            intelligence.replaceLyrics(with: previous, previous: current, name: name, undoManager: undoManager)
         }
         undoManager?.setActionName(name)
+    }
+
+    /// The in-place Undo: puts back the lyrics from before the latest write, whatever else is on top of the scene's
+    /// undo history (a cover changed in Library, say). Redo through the history writes the result back.
+    func undoLyrics(undoManager: UndoManager?) {
+        guard canUndoLyrics, let before = lyricsBefore else { return }
+        replaceLyrics(with: before, previous: studio.draft.lyrics, name: action, undoManager: undoManager)
+        lyricsHandedOff = nil
+    }
+
+    /// Generate was pressed: a finished sheet, dried or still drying, goes into the draft now so the take renders it.
+    func finishLyricsForGenerate() {
+        if inkPhase == .finished { handOffLyrics(undoManager: lyricUndoManager) }
+    }
+
+    /// The draft is being replaced: stop writing, drop the sheet, and forget this draft's lyric undo steps, which
+    /// would otherwise write into the new one.
+    func dropLyrics() {
+        lyricWatch?.cancel()
+        writer.reset()
+        handedOff = true
+        lyricsBefore = nil
+        lyricsHandedOff = nil
+        lyricUndoManager?.removeAllActions(withTarget: lyricUndoTarget)
     }
 
     /// Whether the in-place Undo should show: the field still holds the result just written. Typing ends the offer;
@@ -200,6 +275,7 @@ final class MobileIntelligence {
     private func begin(_ brief: LyricBrief, undoManager: UndoManager?) {
         // A result still dissolving goes into the field first, so its undo is in the history before the next.
         if inkPhase == .finished { handOffLyrics(undoManager: undoManager) }
+        lyricUndoManager = undoManager
         lyricsBefore = studio.draft.lyrics
         handedOff = false
     }
@@ -216,8 +292,38 @@ final class MobileIntelligence {
             artist.reset()
         }
         deskTake = take.id
+        coverSelection = nil
         if deskRequest == take.id { deskRequest = nil }
         artist.make(coverBrief(for: take))
+        announceCandidates()
+    }
+
+    /// Tells VoiceOver when the crate's candidates arrive, or that none could be made.
+    private func announceCandidates() {
+        deskWatch?.cancel()
+        deskWatch = Task { [weak self] in
+            var announcedFirst = false
+            while !Task.isCancelled {
+                guard let self, self.deskTake != nil else { return }
+                if !announcedFirst, !self.artist.candidates.isEmpty {
+                    announcedFirst = true
+                    Self.announce("Covers arriving in the crate.")
+                }
+                switch self.artist.state {
+                case .finished:
+                    let count = self.artist.candidates.count
+                    Self.announce("\(count) \(count == 1 ? "cover" : "covers") ready to choose.")
+                    return
+                case .failed(let issue):
+                    Self.announce("Couldn’t make covers. \(issue.message)")
+                    return
+                case .cancelled:
+                    return
+                default:
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
+        }
     }
 
     /// Opens a take's desk with an image of the musician's own: first as chosen, then treated in the press's inks, to
@@ -229,11 +335,46 @@ final class MobileIntelligence {
         deskTake = take.id
         if deskRequest == take.id { deskRequest = nil }
         artist.present(chosen: image)
+        // The image as chosen is chosen until the musician picks a treatment.
+        coverSelection = artist.candidates.first?.id
     }
 
+    /// Closes the desk. Its candidates are let go once the desk's close has played, so they don't stay in memory.
     func closeDesk() {
         artist.cancel()
+        deskWatch?.cancel()
         deskTake = nil
+        coverSelection = nil
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, self.deskTake == nil else { return }
+            self.artist.reset()
+        }
+    }
+
+    /// A take page came on screen.
+    func takePageAppeared(_ id: UUID) {
+        deskPages[id, default: 0] += 1
+    }
+
+    /// A take page left the screen. If no page for the take comes back (a fold or a resize rebuilds the page at
+    /// once; popping it or choosing another take doesn't), its desk closes and any request to open one is dropped,
+    /// so nothing keeps drawing out of sight.
+    func takePageDisappeared(_ id: UUID) {
+        deskPages[id] = max(0, (deskPages[id] ?? 1) - 1)
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, (self.deskPages[id] ?? 0) == 0 else { return }
+            if self.deskTake == id { self.closeDesk() }
+            if self.deskRequest == id { self.deskRequest = nil }
+        }
+    }
+
+    /// A take is being deleted: its desk closes and a cover being pressed for it is dropped.
+    func takeWillBeDeleted(_ id: UUID) {
+        if deskTake == id { closeDesk() }
+        if deskRequest == id { deskRequest = nil }
+        dropPressedCover(id)
     }
 
     /// Opens the take's page with its desk, from outside the page.
@@ -242,26 +383,66 @@ final class MobileIntelligence {
     }
 
     /// Puts `image` on the take as its cover, or returns it to its print for nil, as one undoable change named
-    /// `actionName`. The cover it replaces is kept in memory by the undo, so even a removed cover comes back.
-    func setCover(_ image: CGImage?, for id: UUID, actionName: String, undoManager: UndoManager?) throws {
-        let previous = studio.history.first { $0.id == id }?.coverURL
-            .flatMap { TakeCoverFile.load($0, maxPixelSize: TakeCoverFile.maximumSide) }
+    /// `actionName`. The image is encoded off the main thread. The cover it replaces is kept by the undo as its file's
+    /// bytes, so even a removed cover comes back exactly, without decoding or encoding it again.
+    func setCover(_ image: CGImage?, for id: UUID, actionName: String, undoManager: UndoManager?) async throws {
+        let data: Data?
         if let image {
-            try studio.setCover(image, forTake: id)
+            let quality = StoragePreferences.current.covers
+            let box = ImageBox(image: image)
+            data = await Task.detached(priority: .userInitiated) { TakeCoverFile.encoded(box.image, quality: quality) }.value
+            guard data != nil else { throw CocoaError(.fileWriteUnknown) }
+        } else {
+            data = nil
+        }
+        try setCover(data: data, for: id, actionName: actionName, undoManager: undoManager)
+    }
+
+    /// `setCover(_:for:actionName:undoManager:)` with the cover's encoded bytes, as undo and redo put them back.
+    func setCover(data: Data?, for id: UUID, actionName: String, undoManager: UndoManager?) throws {
+        // The musician's choice wins over a cover still being drawn for the new take.
+        dropPressedCover(id)
+        let previous = studio.history.first { $0.id == id }?.coverURL.flatMap { try? Data(contentsOf: $0) }
+        if let data {
+            try studio.setCover(data: data, forTake: id)
             warm(id)
         } else {
             try studio.removeCover(fromTake: id)
         }
         undoManager?.registerUndo(withTarget: self) { intelligence in
-            try? intelligence.setCover(previous, for: id, actionName: actionName, undoManager: undoManager)
+            try? intelligence.setCover(data: previous, for: id, actionName: actionName, undoManager: undoManager)
         }
         undoManager?.setActionName(actionName)
+        let title = studio.history.first { $0.id == id }?.libraryTitle ?? "the take"
+        Self.announce(data == nil ? "Cover removed from \(title)." : "Cover set on \(title).")
     }
 
-    /// Puts `image` on the take as its cover, outside the undo history, as a new take's cover goes on.
-    func use(_ image: CGImage, for id: UUID) throws {
-        try studio.setCover(image, forTake: id)
+    /// Puts a new take's cover on it, outside the undo history, encoded off the main thread. A take that has a cover
+    /// by now (the musician set one while this one was drawn) keeps it.
+    func use(_ image: CGImage, for id: UUID) async throws {
+        guard studio.history.first(where: { $0.id == id })?.coverURL == nil else { return }
+        let quality = StoragePreferences.current.covers
+        let box = ImageBox(image: image)
+        guard let data = await Task.detached(priority: .userInitiated, operation: { TakeCoverFile.encoded(box.image, quality: quality) }).value
+        else { throw CocoaError(.fileWriteUnknown) }
+        guard studio.history.first(where: { $0.id == id })?.coverURL == nil else { return }
+        try studio.setCover(data: data, forTake: id)
         warm(id)
+        let title = studio.history.first { $0.id == id }?.libraryTitle ?? "the new take"
+        Self.announce("Cover added to \(title).")
+    }
+
+    private struct ImageBox: @unchecked Sendable { let image: CGImage }
+
+    /// Forgets a cover being drawn, or waiting, for a new take.
+    private func dropPressedCover(_ id: UUID) {
+        readyCovers[id] = nil
+        finishedTakes.remove(id)
+        if pressTake == id {
+            pressWatch?.cancel()
+            pressArtist.cancel()
+            pressTake = nil
+        }
     }
 
     /// Decodes a new cover at the sizes the jackets, the pill and a flying sleeve draw it, so none of them shows
@@ -337,16 +518,18 @@ final class MobileIntelligence {
         return finishedTakes.contains(id) && readyCovers[id] != nil
     }
 
-    /// Puts the take's waiting cover on it, now that its pressing has come to rest. Returns whether there was one.
+    /// Puts the take's waiting cover on it, now that its pressing has come to rest. Returns whether it went on: a
+    /// take the musician has already given a cover keeps theirs.
     @discardableResult
-    func applyPressedCover(_ id: UUID) -> Bool {
+    func applyPressedCover(_ id: UUID) async -> Bool {
         collect(id)
         guard finishedTakes.contains(id), let image = readyCovers.removeValue(forKey: id) else { return false }
         finishedTakes.remove(id)
         if pressTake == id { pressTake = nil }
+        guard studio.history.first(where: { $0.id == id })?.coverURL == nil else { return false }
         do {
-            try use(image, for: id)
-            return true
+            try await use(image, for: id)
+            return studio.history.first { $0.id == id }?.coverURL != nil
         } catch {
             return false
         }
@@ -356,7 +539,7 @@ final class MobileIntelligence {
     /// the record comes to rest.
     private func deliver(_ id: UUID) {
         guard pressingOnScreen != id, hasPressedCover(id) else { return }
-        applyPressedCover(id)
+        Task { await applyPressedCover(id) }
     }
 
     // MARK: Descriptions

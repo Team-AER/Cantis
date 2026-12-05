@@ -220,7 +220,8 @@ struct MobileComposeView: View {
             let complete = ending?.status == .complete
             // A cover Apple Intelligence drew while the take rendered goes on now, so the jacket cross-develops from
             // its print into the cover before the sleeve is handed over.
-            let developing = complete && intelligence?.applyPressedCover(id) == true
+            var developing = false
+            if complete, let intelligence { developing = await intelligence.applyPressedCover(id) }
             #if DEBUG
             MobileIntelligence.Debug.report("pressing rested", "complete=\(complete) developing=\(developing)")
             #endif
@@ -1108,7 +1109,8 @@ struct MobileComposeView: View {
     /// Keeps lyric ink's newest line in view as the sheet grows down the page, unless the musician has scrolled
     /// away themselves. The page only ever moves down to the pen, never back.
     private func followPen(_ pen: CGRect) {
-        guard penFollows, stageRun == nil, viewportSize.height > 0 else { return }
+        // A field being edited keeps its place: the page never scrolls away from the caret.
+        guard penFollows, editing == nil, stageRun == nil, viewportSize.height > 0 else { return }
         // Clear of the dock and the tab bar, whichever lie over the page's foot.
         let floor = viewportSize.height - bottomControlsHeight - 28
         let deficit = pen.maxY - floor
