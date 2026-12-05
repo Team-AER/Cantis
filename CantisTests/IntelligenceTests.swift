@@ -423,7 +423,7 @@ final class TakeCoverTests: XCTestCase {
         let first = try TakeCoverFile.write(image(), in: folder, besideAudioNamed: "generated-ABC.wav")
         XCTAssertEqual(first.deletingLastPathComponent().standardizedFileURL, folder.standardizedFileURL)
         XCTAssertTrue(first.lastPathComponent.hasPrefix("generated-ABC.cover-"))
-        XCTAssertEqual(first.pathExtension, "jpg")
+        XCTAssertEqual(first.pathExtension, TakeCoverFile.canEncodeHEIC ? "heic" : "jpg")
         XCTAssertNotNil(TakeCoverFile.load(first))
         XCTAssertEqual(TakeCoverFile.load(first, maxPixelSize: 16)?.width, 16)
 
@@ -440,8 +440,10 @@ final class TakeCoverTests: XCTestCase {
     }
 
     func testLargeCoversAreStoredAtAModestSize() throws {
-        let url = try TakeCoverFile.write(image(side: 2_000), in: folder)
-        XCTAssertEqual(TakeCoverFile.load(url)?.width, TakeCoverFile.maximumSide)
+        let efficient = try TakeCoverFile.write(image(side: 2_000), in: folder, quality: .efficient)
+        XCTAssertEqual(TakeCoverFile.load(efficient)?.width, 1024)
+        let high = try TakeCoverFile.write(image(side: 2_000), in: folder, quality: .high)
+        XCTAssertEqual(TakeCoverFile.load(high)?.width, TakeCoverFile.maximumSide)
     }
 
     func testRemovingOnlyEverTouchesCoverFiles() throws {

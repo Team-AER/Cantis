@@ -191,10 +191,10 @@ final class ServiceTests: XCTestCase {
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
-        let orphan = tmpDir.appendingPathComponent("orphan.wav")
-        let kept = tmpDir.appendingPathComponent("generated-kept.wav")
-        let keptCover = tmpDir.appendingPathComponent("generated-kept.cover-0a1b2c3d.jpg")
-        let orphanCover = tmpDir.appendingPathComponent("generated-gone.cover-ffffffff.jpg")
+        let orphan = tmpDir.appendingPathComponent("orphan.m4a")
+        let kept = tmpDir.appendingPathComponent("generated-kept.m4a")
+        let keptCover = tmpDir.appendingPathComponent("generated-kept.cover-0a1b2c3d.heic")
+        let orphanCover = tmpDir.appendingPathComponent("generated-gone.cover-ffffffff.heic")
         for file in [orphan, kept, keptCover, orphanCover] {
             try Data("RIFF".utf8).write(to: file)
             // Written well before the sweep, as files left by a crash would be.
