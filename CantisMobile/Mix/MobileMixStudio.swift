@@ -19,6 +19,9 @@ final class MobileMixStudio {
     @ObservationIgnored private var work: Task<Void, Never>?
     /// Files waiting to import, each with the lane it was dropped on. New lanes go below that lane, or at the end.
     @ObservationIgnored private var pendingImports: [(url: URL, after: UUID?)] = []
+    /// The name a lane takes for audio the app knows by another name, such as a take's title for its `track` file.
+    /// Audio it does not know is named after its file.
+    @ObservationIgnored var describe: (URL) -> String? = { _ in nil }
     private var undoStack: [MixSession] = []
     private var redoStack: [MixSession] = []
     @ObservationIgnored private var adjustmentStart: MixSession?
@@ -107,17 +110,17 @@ final class MobileMixStudio {
         guard !busy, !pendingImports.isEmpty else { return }
         let store = self.store
         let id = session.id
-        let requests = pendingImports
+        let requests = pendingImports.map { ($0.url, $0.after, describe($0.url)) }
         pendingImports.removeAll()
         run("Importing audio…") {
             let (groups, failures) = try await Self.background {
                 var imported: [(after: UUID?, tracks: [MixTrack])] = []
                 var failures: [String] = []
                 do {
-                    for (url, after) in requests {
+                    for (url, after, name) in requests {
                         do {
                             try Task.checkCancellation()
-                            let title = Self.title(url.deletingPathExtension().lastPathComponent)
+                            let title = Self.title(name ?? url.deletingPathExtension().lastPathComponent)
                             imported.append((after, try store.importAudio(url, into: id, name: title)))
                         } catch is CancellationError {
                             throw CancellationError()
