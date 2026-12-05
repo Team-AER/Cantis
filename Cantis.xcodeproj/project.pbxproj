@@ -11,6 +11,8 @@
 		D5CB00000000000000000002 /* StudioPressing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000002 /* StudioPressing.swift */; };
 		D5CB00000000000000000003 /* StudioInstrument.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000003 /* StudioInstrument.swift */; };
 		D5CB00000000000000000004 /* RecordSleeve.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000004 /* RecordSleeve.swift */; };
+		D5CB00000000000000000005 /* StudioSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000005 /* StudioSlider.swift */; };
+		D5CB00000000000000000006 /* NowPlayingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000006 /* NowPlayingSession.swift */; };
 		AE1100010000000000000001 /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = AE2200010000000000000001 /* MLX */; };
 		AE1100010000000000000002 /* MLXNN in Frameworks */ = {isa = PBXBuildFile; productRef = AE2200010000000000000002 /* MLXNN */; };
 		AE1100010000000000000008 /* MLXOptimizers in Frameworks */ = {isa = PBXBuildFile; productRef = AE2200010000000000000008 /* MLXOptimizers */; };
@@ -76,6 +78,8 @@
 		D5CA00000000000000000002 /* StudioPressing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioPressing.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA00000000000000000003 /* StudioInstrument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioInstrument.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA00000000000000000004 /* RecordSleeve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/RecordSleeve.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA00000000000000000005 /* StudioSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioSlider.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA00000000000000000006 /* NowPlayingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/NowPlayingSession.swift"; sourceTree = SOURCE_ROOT; };
 		1C7263572FA2955B007D20ED /* Cantis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cantis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		77D2D40DBC570EEEFE000A0B /* MusicRenderIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/MusicRenderIO.swift"; sourceTree = SOURCE_ROOT; };
 		CDBDEEF413F36A827C4FB894 /* GenerationProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/GenerationProgress.swift"; sourceTree = SOURCE_ROOT; };
@@ -218,6 +222,8 @@
 				D5CA00000000000000000002 /* StudioPressing.swift */,
 				D5CA00000000000000000003 /* StudioInstrument.swift */,
 				D5CA00000000000000000004 /* RecordSleeve.swift */,
+				D5CA00000000000000000005 /* StudioSlider.swift */,
+				D5CA00000000000000000006 /* NowPlayingSession.swift */,
 				3F1252EBD89AE43E6596E0E7 /* MobileSFTRenderer.swift */,
 				1008577D0BD466327BA989E8 /* MobileStudio.swift */,
 				19B383853AF04F965842CFF1 /* RenderMeasurement.swift */,
@@ -417,6 +423,8 @@
 				D5CB00000000000000000002 /* StudioPressing.swift in Sources */,
 				D5CB00000000000000000003 /* StudioInstrument.swift in Sources */,
 				D5CB00000000000000000004 /* RecordSleeve.swift in Sources */,
+				D5CB00000000000000000005 /* StudioSlider.swift in Sources */,
+				D5CB00000000000000000006 /* NowPlayingSession.swift in Sources */,
 				AEEFED5AA01CEDF9445E6262 /* MobileSFTRenderer.swift in Sources */,
 				2564E12916624B6E7160FB2D /* MobileStudio.swift in Sources */,
 				31F83C53BF7C984140470BB7 /* RenderMeasurement.swift in Sources */,

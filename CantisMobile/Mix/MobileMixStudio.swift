@@ -1,5 +1,6 @@
 import AVFAudio
 import Foundation
+import MediaPlayer
 import Observation
 
 @MainActor
@@ -20,11 +21,44 @@ final class MobileMixStudio {
     private var undoStack: [MixSession] = []
     private var redoStack: [MixSession] = []
     @ObservationIgnored private var adjustmentStart: MixSession?
+    @ObservationIgnored private var nowPlaying: NowPlayingSession?
+    @ObservationIgnored private var nowPlayingState: NowPlayingState?
+
+    /// What the system shows for a mix. Fader and pan edits leave it unchanged.
+    private struct NowPlayingState: Equatable {
+        var title: String
+        var duration: Double
+        var hasTracks: Bool
+        var isPlaying: Bool
+        var isRequested: Bool
+    }
 
     init(store: MixSessionStore = MixSessionStore()) {
         self.store = store
         playback = MixPlayback(store: store)
         playback.didFail = { [weak self] error in self?.errorMessage = error.localizedDescription }
+        nowPlaying = NowPlayingSession(commands: .init(
+            play: { [weak self] in
+                guard let self, !session.tracks.isEmpty, !busy else { return false }
+                if !isPlaying { togglePlayback() }
+                return true
+            },
+            pause: { [weak self] in
+                guard let self, isPlaying else { return false }
+                playback.pause()
+                return true
+            },
+            toggle: { [weak self] in
+                guard let self, !session.tracks.isEmpty, !busy else { return false }
+                togglePlayback()
+                return true
+            },
+            seek: { [weak self] time in
+                guard let self, !session.tracks.isEmpty, !busy else { return false }
+                seek(to: time)
+                return true
+            }))
+        observeTransport()
         do {
             if let current = try store.load() { show(current) }
         } catch {
@@ -355,7 +389,51 @@ final class MobileMixStudio {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func stop() { playback.yieldPlayback() }
+    func stop() {
+        playback.yieldPlayback()
+        nowPlaying?.clear()
+        nowPlayingState = nil
+    }
+
+    func seek(to position: Double) {
+        playback.seek(to: position)
+        publishNowPlaying(force: true)
+    }
+
+    /// Republish when the transport, title, length or emptiness changes. The system extrapolates position
+    /// from the rate. Observation tracks `session` as a whole, so gain and pan edits still wake this up;
+    /// they are dropped by comparing `NowPlayingState` before anything is published.
+    private func observeTransport() {
+        withObservationTracking {
+            _ = playback.isPlaying
+            _ = playback.isPlaybackRequested
+            _ = session.title
+            _ = session.duration
+            _ = session.tracks.isEmpty
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.publishNowPlaying()
+                self?.observeTransport()
+            }
+        }
+    }
+
+    private func publishNowPlaying(force: Bool = false) {
+        guard let nowPlaying else { return }
+        let state = NowPlayingState(title: session.title, duration: session.duration, hasTracks: !session.tracks.isEmpty,
+                                    isPlaying: playback.isPlaying, isRequested: playback.isPlaybackRequested)
+        guard force || state != nowPlayingState else { return }
+        nowPlayingState = state
+        guard state.hasTracks else {
+            nowPlaying.clear()
+            return
+        }
+        nowPlaying.update(.init(title: session.title, artist: "Cantis mix", duration: session.duration,
+                                elapsed: playback.position, isPlaying: playback.isPlaying),
+                          claim: playback.isPlaybackRequested, artworkKey: "mix") {
+            NowPlayingSession.appIconArtwork()
+        }
+    }
 
     func checkMix(_ snapshot: MixSession, selectedID: UUID?, near position: Double) async throws -> MixCheck.Report {
         guard !busy, session == snapshot else { throw CancellationError() }
@@ -373,7 +451,7 @@ final class MobileMixStudio {
         guard !busy, session == snapshot else { return }
         stop()
         if let trackID { selectedID = trackID }
-        playback.seek(to: position)
+        seek(to: position)
     }
 
     func previewFinding(at position: Double, in snapshot: MixSession, fix: MixCheck.Fix? = nil, inMono: Bool = false) {
