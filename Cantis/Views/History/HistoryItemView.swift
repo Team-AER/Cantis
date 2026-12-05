@@ -15,7 +15,8 @@ struct HistoryItemView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            RecordSleeve(name: track.title, tags: track.tags, lifted: selected || hovered || playing, turning: playing)
+            RecordSleeve(name: track.title, tags: track.tags, lifted: selected || hovered || playing, turning: playing,
+                         cover: track.coverURL)
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
                     .font(.headline)

@@ -61,7 +61,7 @@ struct MobileTakeReadyPill: View {
     }
 
     private var sleeve: some View {
-        RecordSleeve(name: result.libraryTitle, tags: result.libraryTags)
+        RecordSleeve(name: result.libraryTitle, tags: result.libraryTags, cover: result.coverURL)
             .frame(width: Self.sleeveSide, height: Self.sleeveSide)
             // The print runs left to right like a press; Reduce Motion fades it in instead.
             .mask(alignment: .leading) {

@@ -350,7 +350,7 @@ struct HistoryBrowserView: View {
             }
             .libraryDraggable(viewModel.audioURL(stored: track.audioFilePath ?? ""), title: track.title,
                               enabled: track.audioFilePath != nil) {
-                RecordSleeve(name: track.title, tags: track.tags).frame(width: 64, height: 64)
+                RecordSleeve(name: track.title, tags: track.tags, cover: track.coverURL).frame(width: 64, height: 64)
             }
     }
 

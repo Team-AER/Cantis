@@ -2,38 +2,57 @@ import SwiftUI
 
 /// Small-format sleeve prints, drawn in the same inks as the studio instruments.
 /// Tags choose the print family. The title fixes its composition across launches.
+///
+/// A take with a generated cover passes its file as `cover`: the jacket then shows the cover, keeping the record, its
+/// lift and its offset. A cover set while the jacket is on screen develops over the print (`DevelopingCover`); one
+/// loaded from disk fades in, or shows at once when it is already decoded.
 struct RecordSleeve: View {
     enum Print: CaseIterable {
         case horizon, grooves, folds
     }
 
-    private let print: Print
+    private let printFamily: Print
     private let offset: CGFloat
     var lifted: Bool
     /// Nil draws the plain record. Otherwise the record carries its printed label, which turns at 33⅓ rpm while
     /// this is true, as Library's playing take does.
     var turning: Bool?
+    /// The take's generated cover file, or nil for the procedural print.
+    var cover: URL?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+    @State private var loaded: LoadedCover?
+    /// The cover the jacket was first shown with. Loading it is not an arrival, so it fades rather than develops.
+    @State private var firstCover: URL??
+    @State private var pixelSide = 256
+    /// Once a cover has shown, the jacket keeps its develop stage so removing the cover fades back to the print.
+    @State private var hadCover = false
 
-    init(name: String, tags: [String], lifted: Bool = false, turning: Bool? = nil) {
+    private struct LoadedCover {
+        let url: URL
+        let image: CGImage
+    }
+
+    init(name: String, tags: [String], lifted: Bool = false, turning: Bool? = nil, cover: URL? = nil) {
         let sum = name.utf8.reduce(0) { ($0 * 31 + Int($1)) % 997 }
         let styles = Set(tags.map { $0.lowercased() })
         if !styles.isDisjoint(with: ["electronic", "synth", "driving"]) {
-            print = .horizon
+            printFamily = .horizon
         } else if !styles.isDisjoint(with: ["lofi", "jazz", "intimate"]) {
-            print = .grooves
+            printFamily = .grooves
         } else if !styles.isDisjoint(with: ["cinematic", "orchestral", "uplifting"]) {
-            print = .folds
+            printFamily = .folds
         } else {
-            print = Print.allCases[sum % Print.allCases.count]
+            printFamily = Print.allCases[sum % Print.allCases.count]
         }
         offset = CGFloat(sum % 15) - 7
         self.lifted = lifted
         self.turning = turning
+        self.cover = cover
     }
 
     init(print: Print, lifted: Bool = false) {
-        self.print = print
+        self.printFamily = print
         self.lifted = lifted
         offset = 0
     }
@@ -49,15 +68,8 @@ struct RecordSleeve: View {
                     .overlay { if let turning { SleeveRecordLabel(turning: turning) } }
                     .padding(side * 0.06)
                     .offset(x: lifted ? side * 0.23 : 0)
-                Canvas { context, size in
-                    context.scaleBy(x: size.width / 100, y: size.height / 100)
-                    switch print {
-                    case .horizon: drawHorizon(in: context)
-                    case .grooves: drawGrooves(in: context)
-                    case .folds: drawFolds(in: context)
-                    }
-                }
-                .clipShape(.rect(cornerRadius: side * 0.055))
+                art
+                    .clipShape(.rect(cornerRadius: side * 0.055))
                 .overlay { RoundedRectangle(cornerRadius: side * 0.055).strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
             }
             .frame(width: side, height: side)
@@ -66,6 +78,53 @@ struct RecordSleeve: View {
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+        .onGeometryChange(for: CGFloat.self, of: { min($0.size.width, $0.size.height) }) { side in
+            pixelSide = max(64, Int(side * displayScale))
+        }
+        .onAppear { if firstCover == nil { firstCover = .some(cover) } }
+        .task(id: CoverRequest(url: cover, side: pixelSide)) {
+            guard let cover else {
+                loaded = nil
+                return
+            }
+            guard loaded?.url != cover else { return }
+            hadCover = true
+            if let image = await TakeCoverImages.shared.image(cover, side: pixelSide), !Task.isCancelled {
+                loaded = LoadedCover(url: cover, image: image)
+            }
+        }
+    }
+
+    private struct CoverRequest: Equatable {
+        let url: URL?
+        let side: Int
+    }
+
+    @ViewBuilder private var art: some View {
+        if cover == nil && !hadCover {
+            procedural
+        } else {
+            let shown = cover.flatMap { url in
+                loaded?.url == url ? loaded : TakeCoverImages.shared.cached(url, side: pixelSide).map { LoadedCover(url: url, image: $0) }
+            }
+            // The cover the jacket opened with only loads; any other has just been made or chosen.
+            let opening = shown != nil && shown?.url == firstCover.flatMap { $0 }
+            DevelopingCover(cover: shown?.image, coverID: shown?.url, initialArrival: .instant,
+                            arrival: opening ? .fade : .develop) {
+                procedural
+            }
+        }
+    }
+
+    private var procedural: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 100, y: size.height / 100)
+            switch printFamily {
+            case .horizon: drawHorizon(in: context)
+            case .grooves: drawGrooves(in: context)
+            case .folds: drawFolds(in: context)
+            }
+        }
     }
 
     private var square: Path { Path(CGRect(x: 0, y: 0, width: 100, height: 100)) }

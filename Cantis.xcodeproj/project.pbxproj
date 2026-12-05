@@ -62,6 +62,17 @@
 		5B2B06A8BD5A7E303B785447 /* MixCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 785519B20753BAF21058C487 /* MixCheck.swift */; };
 		0847E6D8A77C85DFDE73296C /* MixTonalFriction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E2321A9A6672F47663DF03B /* MixTonalFriction.swift */; };
 		6DA696C2E8A438537808004C /* AudioFFT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65CBFBF28F07772C40BB37EE /* AudioFFT.swift */; };
+		D5CB0000000000000000B001 /* LyricSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B001 /* LyricSheet.swift */; };
+		D5CB0000000000000000B002 /* IntelligenceIssue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B002 /* IntelligenceIssue.swift */; };
+		D5CB0000000000000000B003 /* LyricWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B003 /* LyricWriter.swift */; };
+		D5CB0000000000000000B004 /* CoverConcept.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B004 /* CoverConcept.swift */; };
+		D5CB0000000000000000B005 /* CoverArtist.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B005 /* CoverArtist.swift */; };
+		D5CB0000000000000000B006 /* TakeCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B006 /* TakeCover.swift */; };
+		D5CB0000000000000000B007 /* IntelligenceDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B007 /* IntelligenceDemo.swift */; };
+		D5CB0000000000000000B008 /* LyricInk.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B008 /* LyricInk.swift */; };
+		D5CB0000000000000000B009 /* CoverDevelop.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B009 /* CoverDevelop.swift */; };
+		D5CB0000000000000000B010 /* CoverCandidatePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B010 /* CoverCandidatePicker.swift */; };
+		D5CB0000000000000000B011 /* CoverDevelop.metal in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B011 /* CoverDevelop.metal */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -128,6 +139,17 @@
 		9E2321A9A6672F47663DF03B /* MixTonalFriction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixTonalFriction.swift"; sourceTree = SOURCE_ROOT; };
 		257C4C89111E6EF2BCA68FC3 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CantisMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		65CBFBF28F07772C40BB37EE /* AudioFFT.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Utilities/AudioFFT.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B001 /* LyricSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/LyricSheet.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B002 /* IntelligenceIssue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/IntelligenceIssue.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B003 /* LyricWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/LyricWriter.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B004 /* CoverConcept.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverConcept.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B005 /* CoverArtist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverArtist.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B006 /* TakeCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/TakeCover.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B007 /* IntelligenceDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/IntelligenceDemo.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B008 /* LyricInk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/LyricInk.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B009 /* CoverDevelop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/CoverDevelop.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B010 /* CoverCandidatePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/CoverCandidatePicker.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B011 /* CoverDevelop.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = "Cantis/Resources/CoverDevelop.metal"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -227,6 +249,17 @@
 				D5CA00000000000000000004 /* RecordSleeve.swift */,
 				D5CA00000000000000000005 /* StudioSlider.swift */,
 				D5CA00000000000000000006 /* NowPlayingSession.swift */,
+				D5CA0000000000000000B001 /* LyricSheet.swift */,
+				D5CA0000000000000000B002 /* IntelligenceIssue.swift */,
+				D5CA0000000000000000B003 /* LyricWriter.swift */,
+				D5CA0000000000000000B004 /* CoverConcept.swift */,
+				D5CA0000000000000000B005 /* CoverArtist.swift */,
+				D5CA0000000000000000B006 /* TakeCover.swift */,
+				D5CA0000000000000000B007 /* IntelligenceDemo.swift */,
+				D5CA0000000000000000B008 /* LyricInk.swift */,
+				D5CA0000000000000000B009 /* CoverDevelop.swift */,
+				D5CA0000000000000000B010 /* CoverCandidatePicker.swift */,
+				D5CA0000000000000000B011 /* CoverDevelop.metal */,
 				3F1252EBD89AE43E6596E0E7 /* MobileSFTRenderer.swift */,
 				1008577D0BD466327BA989E8 /* MobileStudio.swift */,
 				19B383853AF04F965842CFF1 /* RenderMeasurement.swift */,
@@ -429,6 +462,17 @@
 				D5CB00000000000000000004 /* RecordSleeve.swift in Sources */,
 				D5CB00000000000000000005 /* StudioSlider.swift in Sources */,
 				D5CB00000000000000000006 /* NowPlayingSession.swift in Sources */,
+				D5CB0000000000000000B001 /* LyricSheet.swift in Sources */,
+				D5CB0000000000000000B002 /* IntelligenceIssue.swift in Sources */,
+				D5CB0000000000000000B003 /* LyricWriter.swift in Sources */,
+				D5CB0000000000000000B004 /* CoverConcept.swift in Sources */,
+				D5CB0000000000000000B005 /* CoverArtist.swift in Sources */,
+				D5CB0000000000000000B006 /* TakeCover.swift in Sources */,
+				D5CB0000000000000000B007 /* IntelligenceDemo.swift in Sources */,
+				D5CB0000000000000000B008 /* LyricInk.swift in Sources */,
+				D5CB0000000000000000B009 /* CoverDevelop.swift in Sources */,
+				D5CB0000000000000000B010 /* CoverCandidatePicker.swift in Sources */,
+				D5CB0000000000000000B011 /* CoverDevelop.metal in Sources */,
 				AEEFED5AA01CEDF9445E6262 /* MobileSFTRenderer.swift in Sources */,
 				2564E12916624B6E7160FB2D /* MobileStudio.swift in Sources */,
 				31F83C53BF7C984140470BB7 /* RenderMeasurement.swift in Sources */,

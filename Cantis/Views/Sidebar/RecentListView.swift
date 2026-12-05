@@ -23,7 +23,7 @@ struct RecentListView: View {
                         withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebar.showPlayer = true }
                     } label: {
                         HStack(spacing: 9) {
-                            RecordSleeve(name: track.title, tags: track.tags, lifted: selected)
+                            RecordSleeve(name: track.title, tags: track.tags, lifted: selected, cover: track.coverURL)
                                 .frame(width: 22, height: 22)
                             Text(track.title).lineLimit(1)
                                 .font(.callout)

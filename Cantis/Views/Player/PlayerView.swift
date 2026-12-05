@@ -99,7 +99,7 @@ struct PlayerView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: docked ? 12 : 16) {
-            RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying)
+            RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying, cover: track.coverURL)
                 .frame(width: docked ? 44 : 55, height: docked ? 44 : 55)
                 .padding(.trailing, 3)
             VStack(alignment: .leading, spacing: docked ? 3 : 5) {

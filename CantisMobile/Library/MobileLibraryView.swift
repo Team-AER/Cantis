@@ -482,7 +482,7 @@ struct MobileLibraryView: View {
                         // away from it, the sleeve leaving the menu behind.
                         .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil,
                                                 sleeve: 96) {
-                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags)
+                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags, cover: take.coverURL)
                         }
                         .contextMenu { takeMenu(take) }
                         .matchedTransitionSource(id: take.id, in: compactTransition)
@@ -1003,7 +1003,7 @@ private struct MobileLibraryTakeRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 7) {
                 if !typeSize.isAccessibilitySize {
-                    RecordSleeve(name: run.libraryTitle, tags: run.libraryTags)
+                    RecordSleeve(name: run.libraryTitle, tags: run.libraryTags, cover: run.coverURL)
                         .opacity(sleeveHidden ? 0 : 1)
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
                             sleeveFrame = $0
