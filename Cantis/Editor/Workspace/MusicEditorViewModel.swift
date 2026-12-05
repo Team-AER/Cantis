@@ -382,6 +382,7 @@ final class MusicEditorViewModel {
                 let name = url.deletingPathExtension().lastPathComponent
                 var imported = try await Self.background { try store.importAudio(url, into: id, name: name) }
                 for i in imported.indices {
+                    imported[i].isStem = true
                     imported[i].offset = track.offset
                     imported[i].gainDB = track.gainDB
                     imported[i].pan = track.pan

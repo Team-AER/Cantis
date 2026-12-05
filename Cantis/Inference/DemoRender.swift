@@ -12,7 +12,7 @@ enum DemoRender {
     static let seconds = 15.0
     private static let sampleRate = 48_000.0
     /// A layout audit keeps everything out of the real library, demo takes included.
-    private static let takes = CantisApp.isLayoutAudit
+    static let takes = CantisApp.isLayoutAudit
         ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Demo-Takes-\(UUID())", directoryHint: .isDirectory)
         : FileUtilities.generatedAudioDirectory
 

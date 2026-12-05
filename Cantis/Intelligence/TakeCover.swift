@@ -169,6 +169,9 @@ final class TakeCoverImages: @unchecked Sendable {
         cache.countLimit = 96
     }
 
+    /// Forgets every decoded cover, for Clear caches.
+    func removeAll() { cache.removeAllObjects() }
+
     /// A decoded image already in the cache, for drawing without a flash.
     func cached(_ url: URL, side: Int) -> CGImage? {
         cache.object(forKey: key(url, side))

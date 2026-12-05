@@ -37,6 +37,8 @@ struct MixTrack: Codable, Equatable, Identifiable, Sendable {
     var isSolo = false
     // A mono clip inverts its single channel. A stereo clip inverts its right channel.
     var isPolarityInverted: Bool? = nil
+    /// True for a lane separation made from another, so Storage can show stems on their own.
+    var isStem: Bool? = nil
 
     var channelCount: Int { channels.count }
     var duration: Double { max(0, trimEnd - trimStart) }

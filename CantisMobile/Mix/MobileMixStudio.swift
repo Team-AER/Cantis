@@ -289,6 +289,7 @@ final class MobileMixStudio {
                 let label = url.deletingPathExtension().lastPathComponent
                 var parts = try store.importAudio(url, into: id, name: "\(track.name) · \(label)")
                 for index in parts.indices {
+                    parts[index].isStem = true
                     parts[index].offset = track.offset
                     parts[index].gainDB = track.gainDB
                     parts[index].pan = track.pan

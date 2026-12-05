@@ -121,7 +121,14 @@ final class HistoryService {
 
     /// `reconcileOrphans()` for a given folder, so tests never sweep the musician's Generated folder.
     func reconcileOrphans(in dir: URL) async throws {
-        // A file written after the sweep began (a cover saved meanwhile) may not be in this fetch: it stays.
+        let orphans = try await orphans(in: dir)
+        await Task.detached(priority: .background) { StorageMeter.remove(orphans) }.value
+    }
+
+    /// Files in `dir` that no take refers to: audio and covers left by a take deleted while its file was open, or by
+    /// a write that stopped partway. Files written after the search began (a cover saved meanwhile) are never
+    /// listed. The SwiftData fetch runs on the caller's actor; the walk runs in the background.
+    func orphans(in dir: URL) async throws -> [StorageLeftover] {
         let started = Date.now
         let allTracks = try context.fetch(FetchDescriptor<GeneratedTrack>())
         // Use resolvingSymlinksInPath() so that /var/folders and
@@ -131,21 +138,23 @@ final class HistoryService {
                 .resolvingSymlinksInPath().path
         })
 
-        await Task.detached(priority: .background) {
-            let fm = FileManager.default
-            guard let enumerator = fm.enumerator(
-                at: dir, includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey]
-            ) else { return }
+        return await Task.detached(priority: .utility) {
+            let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey]
+            guard let enumerator = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys) else { return [] }
+            var found: [StorageLeftover] = []
             // Use nextObject() — DirectoryEnumerator.makeIterator() is unavailable
             // in async contexts (Swift 6 concurrency restriction on NSEnumerator).
             while let fileURL = enumerator.nextObject() as? URL {
-                let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
+                let values = try? fileURL.resourceValues(forKeys: Set(keys))
                 guard values?.isRegularFile == true else { continue }
                 if let modified = values?.contentModificationDate, modified >= started.addingTimeInterval(-1) { continue }
-                if !referencedPaths.contains(fileURL.resolvingSymlinksInPath().path) {
-                    try? fm.removeItem(at: fileURL)
-                }
+                guard !referencedPaths.contains(fileURL.resolvingSymlinksInPath().path) else { continue }
+                let name = fileURL.lastPathComponent
+                let reason = name.hasPrefix(".") ? "Unfinished save"
+                    : TakeCoverFile.isCover(named: name) ? "Cover of a deleted take" : "Audio of a deleted take"
+                found.append(StorageLeftover(url: fileURL, bytes: StorageMeter.allocatedSize(of: fileURL), reason: reason))
             }
+            return found
         }.value
     }
 }
