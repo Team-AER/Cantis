@@ -1,4 +1,5 @@
 import AppKit
+import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -22,9 +23,14 @@ struct PlayerView: View {
     @Environment(PlayerViewModel.self) private var viewModel
     @Environment(SettingsViewModel.self) private var settings
     @Environment(GenerationViewModel.self) private var generation
+    @Environment(StudioIntelligence.self) private var intelligence
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var display: SignalDisplay = .waveform
+    /// The take's jacket travels between the header and the cover stage.
+    @Namespace private var jacket
 
     private enum SignalDisplay: String, CaseIterable {
         case waveform = "Waveform"
@@ -36,6 +42,11 @@ struct PlayerView: View {
     }
 
     private var isPlaying: Bool { isLoaded && viewModel.isPlaying }
+
+    /// The cover session for this take, while its jacket is on the stage.
+    private var coverSession: TakeCoverSession? {
+        intelligence.session.flatMap { $0.track.id == track.id ? $0 : nil }
+    }
 
     var body: some View {
         ScrollView {
@@ -67,14 +78,24 @@ struct PlayerView: View {
                 }
                 header.padding(.top, 6)
             }
+            if let coverSession {
+                TakeCoverStage(track: track, session: coverSession, jacket: jacket)
+                    .transition(stageTransition)
+            }
             notices
             instrument
-            addToMixButton
+            takeActions
             secondaryControls
             Divider()
             details
         }
         .padding(20)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.travel, value: coverSession?.id)
+    }
+
+    /// The stage opens below the header as the jacket travels onto it, and closes as the jacket travels home.
+    private var stageTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: -10)), removal: .opacity)
     }
 
     /// The docked strip keeps the transport beside the title and controls, and
@@ -85,23 +106,34 @@ struct PlayerView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     notices
-                    addToMixButton
+                    takeActions
                     secondaryControls
                 }
                 .frame(width: 260)
                 instrument
             }
+            if let coverSession {
+                TakeCoverStage(track: track, session: coverSession, jacket: jacket)
+                    .transition(stageTransition)
+            }
             Divider()
             details
         }
         .padding(16)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.travel, value: coverSession?.id)
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: docked ? 12 : 16) {
-            RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying, cover: track.coverURL)
-                .frame(width: docked ? 44 : 55, height: docked ? 44 : 55)
-                .padding(.trailing, 3)
+            ZStack {
+                // While the cover stage is open the jacket is up there; its place in the header waits for it.
+                if coverSession == nil {
+                    RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying, cover: track.coverURL)
+                        .modifier(SharedJacket(namespace: jacket, enabled: !reduceMotion))
+                }
+            }
+            .frame(width: docked ? 44 : 55, height: docked ? 44 : 55)
+            .padding(.trailing, 3)
             VStack(alignment: .leading, spacing: docked ? 3 : 5) {
                 Text(track.title)
                     .font(.system(size: docked ? 21 : 27, weight: .medium, design: .serif).italic())
@@ -131,6 +163,14 @@ struct PlayerView: View {
         }
     }
 
+    private var takeActions: some View {
+        HStack(spacing: 8) {
+            addToMixButton
+            coverControl
+        }
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: coverSession == nil)
+    }
+
     private var addToMixButton: some View {
         Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(track) }
             .buttonStyle(.studioSecondary)
@@ -138,6 +178,37 @@ struct PlayerView: View {
             .disabled(track.audioFilePath == nil)
             .accessibilityIdentifier("player-add-to-mix")
             .help("Open Mix and add this recording to the current mix")
+    }
+
+    /// The Cover menu: make one with Apple Intelligence where it can here, choose an image from Finder or Photos,
+    /// share the cover, or go back to the printed sleeve. Only what can work here is offered.
+    @ViewBuilder private var coverControl: some View {
+        if coverSession == nil, track.audioFilePath != nil {
+            let actions = intelligence.coverActions(hasCover: track.coverURL != nil)
+            Menu {
+                TakeCoverMenuItems(track: track, actions: actions, perform: perform)
+            } label: {
+                Label("Cover", systemImage: "photo.artframe")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.studioSecondary)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(track.coverURL == nil ? "Make or choose an album cover for this take" : "Change, share or remove this take’s cover")
+            .accessibilityLabel("Cover")
+            .accessibilityValue(track.coverURL == nil ? "Printed sleeve" : "Album cover")
+            .accessibilityIdentifier("player-cover")
+            .transition(.opacity)
+        }
+    }
+
+    private func perform(_ action: TakeCoverAction) {
+        switch action {
+        case .make, .replace: intelligence.makeCover(for: track, in: modelContext, undoManager: undoManager)
+        case .chooseImage: intelligence.chooseImage(for: track, from: .files)
+        case .choosePhoto: intelligence.chooseImage(for: track, from: .photos)
+        case .remove: intelligence.removeCover(from: track, in: modelContext, undoManager: undoManager)
+        }
     }
 
     @ViewBuilder private var details: some View {

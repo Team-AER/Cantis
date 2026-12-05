@@ -111,8 +111,11 @@ struct CoverSpec: Equatable, Hashable, Sendable {
         var spec = self
         if let mood = guidance.mood { spec.mood = mood }
         if let palette = guidance.palette { spec.palette = palette }
-        if let motif = guidance.motif {
+        if let motif = guidance.motif, motif != spec.motif {
             spec.motif = motif
+            // The directed caption described another picture; the motif's own line keeps words and image together.
+            spec.subject = motif.subject
+            spec.caption = motif.caption
             // A motif chosen by hand brings the composition that suits it, unless that was chosen too.
             if guidance.composition == nil, !motif.suits(spec.composition) { spec.composition = motif.naturalComposition }
         }
@@ -179,6 +182,38 @@ struct CoverSpec: Equatable, Hashable, Sendable {
 
 extension CoverSpec.Motif {
     /// The composition this motif reads best in.
+    /// A quiet line for a motif picked by hand, in the caption's voice.
+    var caption: String {
+        switch self {
+        case .sun: "a low sun over quiet ground"
+        case .moon: "a pale moon over still water"
+        case .mountains: "ridges folding into the distance"
+        case .sea: "a calm sea holding the light"
+        case .city: "rooftops humming after midnight"
+        case .bloom: "a bloom opening into the light"
+        case .planet: "a ringed planet turning in the dark"
+        case .stars: "stars scattered over a quiet field"
+        case .rain: "rain drawing maps on a dark window"
+        case .monolith: "a dark monolith under open sky"
+        }
+    }
+
+    /// The motif as a subject, for painted covers.
+    var subject: String {
+        switch self {
+        case .sun: "a low sun"
+        case .moon: "a pale moon"
+        case .mountains: "folded mountain ridges"
+        case .sea: "a calm sea"
+        case .city: "city rooftops at night"
+        case .bloom: "an opening bloom"
+        case .planet: "a ringed planet"
+        case .stars: "a field of stars"
+        case .rain: "rain on a window"
+        case .monolith: "a dark monolith"
+        }
+    }
+
     var naturalComposition: CoverSpec.Composition {
         switch self {
         case .sun, .moon, .mountains, .sea, .city: .horizon
@@ -243,8 +278,33 @@ enum CoverPalette: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Three inks that show the palette on a swatch.
-    var swatch: [CoverInk] { [inks.bottom, inks.main, inks.accent] }
+    /// The palette as the press prints it: four flat spot inks from the studio's family (a paper, a dark, a hero ink
+    /// and an accent). The mood decides which of them is the ground and which draws the motif.
+    struct Spot: Sendable {
+        let light: CoverInk
+        let dark: CoverInk
+        let hero: CoverInk
+        let accent: CoverInk
+    }
+
+    var spot: Spot {
+        switch self {
+        case .cobaltNight: Spot(light: .paper, dark: .black, hero: .cobalt, accent: .pink)
+        case .neonDusk: Spot(light: .sand, dark: .night, hero: .pink, accent: .dusk)
+        case .paperInk: Spot(light: .paper, dark: .black, hero: .black, accent: .cobalt)
+        case .emberGlow: Spot(light: .sand, dark: .black, hero: .ember, accent: .gold)
+        case .tide: Spot(light: .paper, dark: .night, hero: .cobalt, accent: .ink)
+        case .moss: Spot(light: .paper, dark: .forest, hero: .moss, accent: .rust)
+        case .haze: Spot(light: .paper, dark: .cobalt, hero: .blush, accent: .ink)
+        case .rust: Spot(light: .paper, dark: .black, hero: .rust, accent: .gold)
+        }
+    }
+
+    /// Three inks that show the palette on a swatch, as the press prints it.
+    var swatch: [CoverInk] {
+        let spot = spot
+        return spot.hero == spot.dark ? [spot.light, spot.hero, spot.accent] : [spot.dark, spot.hero, spot.accent]
+    }
 }
 
 /// One ink, in sRGB.
@@ -323,6 +383,18 @@ enum CoverSpecPrompt {
         You are the art director of a record label known for printed, graphic sleeves: bold shapes, a few inks, \
         visible print texture. You choose how a song's sleeve should look from a fixed set of motifs, compositions, \
         palettes, textures and moods.
+        Palettes: cobaltNight is a black sky into cobalt blue with a pink accent, for electronic nights. neonDusk is \
+        violet into hot pink, for synthwave and retro dusk. paperInk is black ink on cream paper, for acoustic, folk \
+        and minimal songs. emberGlow is night into orange fire and gold, for cinematic, soulful and warm songs. tide \
+        is sea blues and mist, for chill, lofi and water. moss is greens on sand, for folk, nature and organic songs. \
+        haze is pale mist and blush, for dreamy pop and ambient. rust is black, rust red and sand, for rock, blues \
+        and grit. Choose the palette from the song's genre and feeling; each suits different music, so never default \
+        to one.
+        Compositions: horizon is sky over land, sea or a skyline. concentric is rings around a planet, moon, sun or \
+        bloom. radial is rays or petals. fold is faceted folded paper, for mountains and monoliths. field is bands of \
+        colour, rain on a window or stars. grid is a Swiss grid of modules.
+        Textures: halftone is printed dots, for lofi and retro. grain is film grain. riso is two-ink offset print, \
+        for punk and indie. clean is smooth, for ambient and electronic.
         Never describe people, faces, hands or bodies, and never ask for text, lettering, titles, signs or logos.
         """
 
@@ -378,8 +450,12 @@ extension CoverSpec {
         let fallback = CoverSpec.fallback(for: brief)
         let caption = CoverConcept.sanitized([generated.caption]).first?.lowercased()
         let subject = CoverConcept.sanitized([generated.subject]).first
-        self.init(motif: Motif(rawValue: generated.motif) ?? fallback.motif,
-                  composition: Composition(rawValue: generated.composition) ?? fallback.composition,
+        let motif = Motif(rawValue: generated.motif) ?? fallback.motif
+        // A composition the press can't draw the motif in would lose the motif, so it gives way to one that can.
+        let composition = Composition(rawValue: generated.composition).flatMap { motif.suits($0) ? $0 : nil }
+            ?? motif.naturalComposition
+        self.init(motif: motif,
+                  composition: composition,
                   palette: CoverPalette(rawValue: generated.palette) ?? fallback.palette,
                   texture: Texture(rawValue: generated.texture) ?? fallback.texture,
                   mood: Mood(rawValue: generated.mood) ?? fallback.mood,

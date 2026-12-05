@@ -210,28 +210,32 @@ struct CoverCandidatePicker: View {
 
     private var guidance: some View {
         VStack(alignment: .leading, spacing: 8) {
-            GuidanceRow(title: "Mood") {
+            GuidanceRow(title: "Mood", selection: shown.mood) {
                 ForEach(CoverSpec.Mood.allCases) { mood in
                     chip(mood.title, selected: shown.mood == mood) { steer { $0.mood = mood } }
+                        .id(mood)
                 }
             }
-            GuidanceRow(title: "Inks") {
+            GuidanceRow(title: "Inks", selection: shown.palette) {
                 ForEach(CoverPalette.allCases) { palette in
                     Button { steer { $0.palette = palette } } label: { PaletteSwatch(palette: palette) }
                         .buttonStyle(SwatchStyle(selected: shown.palette == palette))
                         .help(palette.title)
                         .accessibilityLabel(palette.title)
                         .accessibilityAddTraits(shown.palette == palette ? .isSelected : [])
+                        .id(palette)
                 }
             }
-            GuidanceRow(title: "Motif") {
+            GuidanceRow(title: "Motif", selection: shown.motif) {
                 ForEach(CoverSpec.Motif.allCases) { motif in
                     chip(motif.title, selected: shown.motif == motif) { steer { $0.motif = motif } }
+                        .id(motif)
                 }
             }
-            GuidanceRow(title: "Finish") {
+            GuidanceRow(title: "Finish", selection: shown.texture) {
                 ForEach(CoverSpec.Texture.allCases) { texture in
                     chip(texture.title, selected: shown.texture == texture) { steer { $0.texture = texture } }
+                        .id(texture)
                 }
                 if artist.capability == .pressedAndPainted {
                     chip("Painted", selected: artist.guidance.includesPainted) { steer { $0.includesPainted.toggle() } }
@@ -299,10 +303,14 @@ struct CoverCandidatePicker: View {
     }
 }
 
-/// A labelled row of chips that scrolls sideways when it runs out of room.
-private struct GuidanceRow<Content: View>: View {
+/// A labelled row of chips that scrolls sideways when it runs out of room, keeping its chosen chip in view.
+private struct GuidanceRow<Selection: Hashable, Content: View>: View {
     let title: String
+    /// The chosen chip's id; the row glides to it when Apple Intelligence or the musician picks another.
+    let selection: Selection?
     @ViewBuilder let content: Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 10) {
@@ -313,14 +321,26 @@ private struct GuidanceRow<Content: View>: View {
                 .tracking(0.6)
                 .frame(width: 52, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) { content }.padding(.vertical, 2)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) { content }.padding(.vertical, 2)
+                }
+                .scrollIndicators(.never)
+                .scrollClipDisabled(false)
+                .onAppear { reveal(selection, with: reader, animated: false) }
+                .onChange(of: selection) { _, chosen in reveal(chosen, with: reader, animated: true) }
             }
-            .scrollIndicators(.never)
-            .scrollClipDisabled(false)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+
+    /// Brings the chosen chip into view, moving the row only as far as it needs to (not at all if it already shows).
+    private func reveal(_ chosen: Selection?, with reader: ScrollViewProxy, animated: Bool) {
+        guard let chosen else { return }
+        withAnimation(animated ? (reduceMotion ? StudioMotion.reduced : StudioMotion.layout) : nil) {
+            reader.scrollTo(chosen)
+        }
     }
 }
 

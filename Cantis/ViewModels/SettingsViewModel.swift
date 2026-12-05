@@ -22,6 +22,12 @@ final class SettingsViewModel {
         didSet { save(key: Keys.lowMemoryMode, value: lowMemoryMode) }
     }
 
+    /// Make an album cover with Apple Intelligence alongside each render. Offered only where covers can be made
+    /// automatically; off by default, because it draws on the same Mac while the take renders.
+    var coverEachTake = false {
+        didSet { save(key: Keys.coverEachTake, value: coverEachTake) }
+    }
+
 
 
     // MARK: - Generation defaults
@@ -107,6 +113,7 @@ final class SettingsViewModel {
         advancedStudio = false
         quantizationMode = .fp16
         lowMemoryMode = AppConstants.isLowMemoryMachine
+        coverEachTake = false
         defaultExportFormat = .wav
         ditVariant = .defaultGenerationVariant
         activeCustomModelID = nil
@@ -122,6 +129,7 @@ final class SettingsViewModel {
         static let advancedStudio = "settings.advancedStudio"
         static let quantizationMode = "settings.quantizationMode"
         static let lowMemoryMode = "settings.lowMemoryMode"
+        static let coverEachTake = "settings.coverEachTake"
         static let defaultExportFormat = "settings.defaultExportFormat"
         static let ditVariant = "settings.ditVariant"
         static let activeCustomModelID = "settings.activeCustomModelID"
@@ -145,6 +153,7 @@ final class SettingsViewModel {
             // `CantisApp.init()` will read it on the next launch as well.
             lowMemoryMode = true
         }
+        coverEachTake = defaults.bool(forKey: Keys.coverEachTake)
         if let id = defaults.string(forKey: Keys.activeCustomModelID), !id.isEmpty {
             activeCustomModelID = id
         }

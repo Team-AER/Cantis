@@ -84,7 +84,11 @@ final class AudioExportService: Sendable {
     }
 
     /// Exports to a caller-chosen URL. Pass `sampleRate <= 0` to keep the source rate.
+    ///
+    /// AAC and Apple Lossless files carry `title` and the `artwork` image (a JPEG or PNG file, such as a take's cover)
+    /// as their metadata, so Music and Finder show the cover. WAV is copied as it is.
     @concurrent func export(sourceURL: URL, destinationURL: URL, format: AudioExportFormat, sampleRate: Double = 0,
+                            title: String? = nil, artwork: URL? = nil,
                             progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
         let manager = FileManager.default
         guard manager.fileExists(atPath: sourceURL.path) else { throw AudioExportError.invalidSource }
@@ -103,8 +107,8 @@ final class AudioExportService: Sendable {
         if format == .wav {
             try manager.copyItem(at: sourceURL, to: output)
         } else {
-            try await transcode(source: sourceURL, destination: output, format: format,
-                                sampleRate: sampleRate, progress: progress)
+            try await transcode(source: sourceURL, destination: output, format: format, sampleRate: sampleRate,
+                                metadata: Self.metadata(title: title, artwork: artwork), progress: progress)
         }
         if manager.fileExists(atPath: destinationURL.path) {
             _ = try manager.replaceItemAt(destinationURL, withItemAt: output)
@@ -119,6 +123,7 @@ final class AudioExportService: Sendable {
         destination: URL,
         format: AudioExportFormat,
         sampleRate: Double,
+        metadata: [AVMetadataItem] = [],
         progress: (@Sendable (Double) -> Void)?
     ) async throws {
         let sourceFile = try AVAudioFile(forReading: source)
@@ -175,6 +180,7 @@ final class AudioExportService: Sendable {
         // Passing the output (compressed) format here was causing AVAssetWriter to fail.
         let writerInput = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings)
         assetWriter.add(writerInput)
+        assetWriter.metadata = metadata
 
         guard assetReader.startReading() else {
             throw AudioExportError.transcodingFailed(assetReader.error?.localizedDescription ?? "Cannot read the source")
@@ -239,6 +245,34 @@ final class AudioExportService: Sendable {
                 }
             }
         }
+    }
+
+    /// AVFoundation's common metadata for an M4A, which the writer stores as the file's song name and cover art. A
+    /// missing or unreadable image is skipped.
+    static func metadata(title: String?, artwork: URL?) -> [AVMetadataItem] {
+        var items: [AVMetadataItem] = []
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            let item = AVMutableMetadataItem()
+            item.identifier = .commonIdentifierTitle
+            item.value = title as NSString
+            item.extendedLanguageTag = "und"
+            items.append(item)
+        }
+        if let artwork, let data = try? Data(contentsOf: artwork), let dataType = artworkDataType(data) {
+            let item = AVMutableMetadataItem()
+            item.identifier = .commonIdentifierArtwork
+            item.dataType = dataType
+            item.value = data as NSData
+            items.append(item)
+        }
+        return items
+    }
+
+    /// The metadata data type for JPEG or PNG image data, read from its signature.
+    private static func artworkDataType(_ data: Data) -> String? {
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return kCMMetadataBaseDataType_JPEG as String }
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return kCMMetadataBaseDataType_PNG as String }
+        return nil
     }
 
     private func avFileType(for format: AudioExportFormat) throws -> AVFileType {

@@ -203,6 +203,8 @@ final class PlayerViewModel {
             return
         }
         let job = UUID()
+        let title = track.title
+        let cover = track.coverURL
         exportID = job
         exportingTrack = ActiveTrackExport(track, destination: destination)
         exportProgress = format == .wav ? nil : 0
@@ -214,7 +216,9 @@ final class PlayerViewModel {
                 exportProgress = nil
             }
             do {
-                let result = try await AudioExportService().export(sourceURL: source, destinationURL: destination, format: format) { fraction in
+                // AAC and Apple Lossless files carry the take's name and cover.
+                let result = try await AudioExportService().export(sourceURL: source, destinationURL: destination, format: format,
+                                                                   title: title, artwork: cover) { fraction in
                     Task { @MainActor in
                         guard self.exportID == job else { return }
                         self.exportProgress = max(self.exportProgress ?? 0, fraction)

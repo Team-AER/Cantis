@@ -37,6 +37,25 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-train`: with `--ui-demo-sounds`, presses Train on the demo sound once.
 /// - `--ui-demo-mouse <step>`: delivers real mouse events to the window: `hover:`, `click:`, `doubleclick:` and
 ///   `drag:` steps on takes, recordings, versions, presets and toolbar tabs. See `DemoMouse`.
+///
+/// Apple Intelligence (add `--ui-demo-intelligence` for the stand-ins, or leave it out for the real models; see
+/// `IntelligenceDemo`). Each prints `INTELLIGENCE CHECK` lines to standard output as it goes.
+/// - `--ui-demo-write-lyrics`: on Compose, writes a brief if there is none and writes lyrics for it.
+///   `--ui-demo-lyrics-length <seconds>` sets the take's length first (30 by default).
+/// - `--ui-demo-refine <tighterRhymes|simpler|moreVivid|fitToLength>`: once the written lyrics have landed, refines them.
+/// - `--ui-demo-lyrics-stop`: stops the writing partway.
+/// - `--ui-demo-lyrics-undo`: once the lyrics have landed, puts back what was there before.
+/// - `--ui-demo-instrumental`: on Compose, a brief tagged instrumental with its lyric sheet open.
+/// - `--ui-demo-lyrics-open`: opens Compose's lyric sheet, for example to see an unavailable state.
+/// - `--ui-demo-cover-new-takes`: turns on "Make a cover for each new take" before any renders.
+/// - `--ui-demo-cover <n>[,<m>…]`: after any renders, opens the nth take in the player and makes a cover for it, then
+///   the next.
+///   `--ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:<words>` then steers the crate,
+///   `--ui-demo-cover-use <m>` chooses the mth candidate (default 1), `--ui-demo-cover-remix` remixes it first, and
+///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover.
+/// - `--ui-demo-cover-gallery`: presses four candidates for each of nine briefs (with the real art direction unless
+///   `--ui-demo-intelligence`) into a temporary folder and prints its path.
+/// - `--ui-demo-remove-cover <n>`: after everything above, removes the nth take's cover.
 enum DemoDriver {
     private static let arguments = ProcessInfo.processInfo.arguments
 
@@ -60,7 +79,7 @@ enum DemoDriver {
     @MainActor
     static func drive(draft: GenerationViewModel, sidebar: SidebarViewModel, history: HistoryViewModel,
                       recordings: RecordingLibraryViewModel, editor: MusicEditorViewModel, settings: SettingsViewModel,
-                      context: ModelContext, openSettings: OpenSettingsAction) async {
+                      intelligence: StudioIntelligence, context: ModelContext, openSettings: OpenSettingsAction) async {
         guard CantisApp.isLayoutAudit || CantisApp.usesTemporaryStorage else { return }
         if has("--ui-demo-drag-check") { checkLibraryDrag() }
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
@@ -73,6 +92,7 @@ enum DemoDriver {
             try? await Task.sleep(for: .milliseconds(500))
             openSettings()
         }
+        if has("--ui-demo-cover-new-takes") { settings.coverEachTake = true }
         // The render check presses with the real model; everything else uses the stand-in renderer.
         if DemoRender.isEnabled || CantisApp.isRenderCheck, has("--ui-demo-autorender") {
             if has("--ui-demo-library") { sidebar.selectedSection = .history }
@@ -91,6 +111,9 @@ enum DemoDriver {
                     return
                 }
                 while draft.state.isBusy { try? await Task.sleep(for: .milliseconds(100)) }
+                if has("--ui-demo-cover-new-takes") {
+                    reportIntelligence("take pressed", "render \(index + 1) of \(count), cover \(intelligence.autoCover?.imageReady == true ? "ready" : "not ready yet")")
+                }
             }
             try? await Task.sleep(for: .seconds(2.5))
         }
@@ -102,6 +125,7 @@ enum DemoDriver {
         if has("--ui-demo-drag-drop") {
             await checkDrops(history: history, recordings: recordings, editor: editor, draft: draft, sidebar: sidebar)
         }
+        await driveIntelligence(intelligence, draft: draft, sidebar: sidebar, history: history, context: context)
         for step in value(after: "--ui-demo-page-sequence")?.split(separator: ",") ?? [] {
             try? await Task.sleep(for: .seconds(1.5))
             switch step {
@@ -109,6 +133,212 @@ enum DemoDriver {
             case "advanced": settings.advancedStudio = true
             default: open(String(step), sidebar: sidebar, history: history)
             }
+        }
+    }
+
+    // MARK: Apple Intelligence
+
+    private static let lyricBrief = ("A late-night drive through a rainy city, neon on wet streets, missing someone",
+                                     ["electronic", "synth", "driving"])
+
+    private static func reportIntelligence(_ name: String, _ detail: String) {
+        FileHandle.standardOutput.write(Data("INTELLIGENCE CHECK \(name): \(detail)\n".utf8))
+    }
+
+    @MainActor private static func driveIntelligence(_ intelligence: StudioIntelligence, draft: GenerationViewModel,
+                                                     sidebar: SidebarViewModel, history: HistoryViewModel,
+                                                     context: ModelContext) async {
+        let lyricFlags = ["--ui-demo-write-lyrics", "--ui-demo-instrumental", "--ui-demo-lyrics-open"]
+        let coverFlags = ["--ui-demo-cover", "--ui-demo-remove-cover", "--ui-demo-cover-new-takes", "--ui-demo-cover-gallery"]
+        guard (lyricFlags + coverFlags).contains(where: has) else { return }
+        _ = await waitFor(8) { intelligence.coverCapability != .unknown }
+        reportIntelligence("lyrics availability", describe(intelligence.lyricAvailability))
+        reportIntelligence("covers capability", describe(intelligence.coverCapability) + " stand-ins=\(IntelligenceDemo.isEnabled)")
+        if has("--ui-demo-cover-new-takes") {
+            reportIntelligence("new take covers", history.tracks.enumerated()
+                .map { "take \($0.offset): \($0.element.coverURL == nil ? "print" : "cover")" }.joined(separator: ", "))
+        }
+        if has("--ui-demo-instrumental") {
+            sidebar.selectedSection = .generate
+            draft.prompt = "Glassy arpeggios over a slow tape-warped pad, no vocals"
+            draft.tags = ["ambient", "instrumental"]
+            draft.lyrics = ""
+            intelligence.lyricDesk.requestOpen()
+        } else if has("--ui-demo-lyrics-open") {
+            sidebar.selectedSection = .generate
+            if draft.prompt.isEmpty {
+                draft.prompt = lyricBrief.0
+                draft.tags = lyricBrief.1
+            }
+            intelligence.lyricDesk.requestOpen()
+        }
+        if has("--ui-demo-cover-gallery") { await pressGallery() }
+        if has("--ui-demo-write-lyrics") { await writeLyrics(intelligence.lyricDesk, draft: draft, sidebar: sidebar) }
+        // One take, or several in turn ("0,2").
+        for index in (value(after: "--ui-demo-cover") ?? "").split(separator: ",").compactMap({ Int($0) }) {
+            await makeCover(intelligence, take: index, sidebar: sidebar, history: history, context: context)
+        }
+        if let index = value(after: "--ui-demo-remove-cover").flatMap(Int.init), history.tracks.indices.contains(index) {
+            let take = history.tracks[index]
+            history.selectedTrack = take
+            sidebar.showPlayer = true
+            try? await Task.sleep(for: .seconds(2))
+            reportIntelligence("remove cover", "take \(index) had \(take.coverURL == nil ? "no cover" : "a cover")")
+            intelligence.removeCover(from: take, in: context)
+        }
+    }
+
+    @MainActor private static func writeLyrics(_ desk: LyricDesk, draft: GenerationViewModel, sidebar: SidebarViewModel) async {
+        sidebar.selectedSection = .generate
+        if draft.prompt.isEmpty {
+            draft.prompt = lyricBrief.0
+            draft.tags = lyricBrief.1
+        }
+        draft.duration = value(after: "--ui-demo-lyrics-length").flatMap(Double.init) ?? 30
+        try? await Task.sleep(for: .seconds(1.2))
+        let started = Date.now
+        reportIntelligence("lyrics started", "\(Int(draft.duration)) s brief \"\(draft.prompt)\"")
+        desk.write(for: draft)
+        if has("--ui-demo-lyrics-stop") {
+            try? await Task.sleep(for: .seconds(3.2))
+            desk.stop()
+            reportIntelligence("lyrics stopped", "kept \(desk.writer.sheet.lineCount) lines")
+            return
+        }
+        _ = await waitFor(120) { !desk.isWriting }
+        let sheet = desk.writer.sheet
+        reportIntelligence("lyrics \(desk.writer.state == .finished ? "finished" : "ended")",
+                           "after \(String(format: "%.1f", Date.now.timeIntervalSince(started))) s, sections=\(sheet.sections.map(\.kind.rawValue)) lines=\(sheet.lineCount) first=\"\(sheet.sections.first?.lines.first ?? "")\" issue=\(desk.issue?.kind.rawValue ?? "none")")
+        _ = await waitFor(6) { desk.inkPhase == nil }
+        if let raw = value(after: "--ui-demo-refine"), let refinement = LyricRefinement(rawValue: raw) {
+            try? await Task.sleep(for: .seconds(1.5))
+            desk.refine(refinement, for: draft)
+            _ = await waitFor(120) { !desk.isWriting }
+            reportIntelligence("lyrics refined", "\(raw): lines=\(desk.writer.sheet.lineCount) first=\"\(desk.writer.sheet.sections.first?.lines.first ?? "")\"")
+            _ = await waitFor(6) { desk.inkPhase == nil }
+        }
+        if has("--ui-demo-lyrics-undo") {
+            try? await Task.sleep(for: .seconds(1.5))
+            desk.revert()
+            reportIntelligence("lyrics undone", "draft lyrics now \(draft.lyrics.isEmpty ? "empty" : "\(draft.lyrics.count) characters")")
+        }
+    }
+
+    @MainActor private static func makeCover(_ intelligence: StudioIntelligence, take index: Int, sidebar: SidebarViewModel,
+                                             history: HistoryViewModel, context: ModelContext) async {
+        guard history.tracks.indices.contains(index) else {
+            return reportIntelligence("cover", "no take \(index); add --ui-demo-render --ui-demo-autorender")
+        }
+        let take = history.tracks[index]
+        history.selectedTrack = take
+        sidebar.showPlayer = true
+        try? await Task.sleep(for: .seconds(1.2))
+        reportIntelligence("cover started", "take \(index) \"\(take.title)\" \(take.coverURL == nil ? "printed" : "with a cover")")
+        intelligence.makeCover(for: take, in: context)
+        guard let session = intelligence.session else { return reportIntelligence("cover", "no session") }
+        _ = await waitFor(90) { !intelligence.artist.isWorking }
+        let artist = intelligence.artist
+        reportIntelligence("cover direction", describeSpec(artist.spec) + " state=\(artist.state) candidates=\(artist.candidates.count)")
+        guard artist.candidates.count > 0 else { return }
+        // --ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:a postcard from the seaside
+        if let steering = value(after: "--ui-demo-cover-steer") {
+            try? await Task.sleep(for: .seconds(1.6))
+            var guidance = artist.guidance
+            for item in steering.split(separator: ",") {
+                let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                switch parts[0] {
+                case "mood": guidance.mood = CoverSpec.Mood(rawValue: parts[1])
+                case "palette": guidance.palette = CoverPalette(rawValue: parts[1])
+                case "motif": guidance.motif = CoverSpec.Motif(rawValue: parts[1])
+                case "texture": guidance.texture = CoverSpec.Texture(rawValue: parts[1])
+                case "nudge": guidance.nudge = parts[1]
+                default: break
+                }
+            }
+            reportIntelligence("cover steer", steering)
+            artist.steer(guidance)
+            _ = await waitFor(90) { !artist.isWorking }
+            reportIntelligence("cover steered", describeSpec(artist.spec) + " candidates=\(artist.candidates.count)")
+        }
+        let pick = min(artist.candidates.count - 1, value(after: "--ui-demo-cover-use").flatMap(Int.init) ?? 1)
+        try? await Task.sleep(for: .seconds(1.4))
+        session.selection = artist.candidates[pick].id
+        if has("--ui-demo-cover-remix") {
+            try? await Task.sleep(for: .seconds(1.6))
+            reportIntelligence("cover remix", "candidate \(pick)")
+            artist.remix(candidate: artist.candidates[pick])
+            _ = await waitFor(30) { !artist.isWorking }
+            try? await Task.sleep(for: .seconds(1.2))
+            session.selection = artist.candidates[min(1, artist.candidates.count - 1)].id
+        }
+        if has("--ui-demo-cover-hold") { return }
+        try? await Task.sleep(for: .seconds(2.2))
+        guard let chosen = artist.candidates.first(where: { $0.id == session.selection }) else { return }
+        intelligence.use(chosen)
+        reportIntelligence("cover used", "on take \(index): \(take.coverURL?.lastPathComponent ?? "not saved")")
+        _ = await waitFor(8) { intelligence.session == nil }
+        try? await Task.sleep(for: .seconds(1))
+    }
+
+    /// Briefs across styles for `--ui-demo-cover-gallery`.
+    private static let galleryBriefs: [(String, String, [String])] = [
+        ("synthwave", "synthwave track with pulsing bass arpeggios and gated snare", ["synth", "electronic", "driving"]),
+        ("lofi-jazz", "warm piano, brushed snare, a rainy Sunday afternoon", ["lofi", "jazz"]),
+        ("cinematic", "slow strings rising over a low choir, a hero's homecoming", ["cinematic", "orchestral"]),
+        ("ambient", "glassy pads drifting over a slow tape-warped drone", ["ambient"]),
+        ("rock", "distorted guitars and pounding drums, a storm on the highway", ["rock"]),
+        ("folk", "fingerpicked acoustic guitar and harmonica on a summer porch", ["folk", "acoustic"]),
+        ("hip-hop", "dusty boom bap beat with a muted trumpet sample at midnight", ["hip-hop"]),
+        ("pop", "bright synth pop about falling in love at a summer festival", ["pop"]),
+        ("space", "cosmic techno pulse, drifting between planets", ["techno", "space"]),
+    ]
+
+    /// Presses four candidates for each gallery brief into a temporary folder, with the real art direction.
+    @MainActor private static func pressGallery() async {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Cantis-Audit-Cover-Gallery-\(UUID())", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let engine = CoverEngine.automatic
+        for (index, item) in galleryBriefs.enumerated() {
+            let brief = CoverBrief(description: item.1, tags: item.2, title: item.1)
+            let started = Date.now
+            let spec: CoverSpec
+            do { spec = try await engine.direct(brief, .none) } catch {
+                reportIntelligence("gallery \(item.0)", "direction failed: \(error.localizedDescription)")
+                continue
+            }
+            let seconds = Date.now.timeIntervalSince(started)
+            let base = CoverArtist.seed(for: brief, round: 0)
+            for variant in 0..<CoverArtist.candidateCount {
+                let seed = base &+ UInt64(variant) &* 0x9E37_79B9_7F4A_7C15
+                guard let image = await Task.detached(priority: .userInitiated) { CoverPress.render(spec, seed: seed, variant: variant) }.value
+                else { continue }
+                let url = folder.appending(path: String(format: "%02d-%@-%d.jpg", index, item.0, variant))
+                if let written = try? TakeCoverFile.write(image, in: folder) { try? FileManager.default.moveItem(at: written, to: url) }
+            }
+            reportIntelligence("gallery \(item.0)", describeSpec(spec) + String(format: " directed in %.1f s", seconds))
+        }
+        reportIntelligence("gallery folder", folder.path)
+    }
+
+    private static func describeSpec(_ spec: CoverSpec?) -> String {
+        guard let spec else { return "none" }
+        return "\(spec.motif.rawValue)/\(spec.composition.rawValue)/\(spec.palette.rawValue)/\(spec.texture.rawValue)/\(spec.mood.rawValue) \"\(spec.caption)\""
+    }
+
+    private static func describe(_ availability: IntelligenceAvailability) -> String {
+        switch availability {
+        case .available: "available"
+        case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
+        }
+    }
+
+    private static func describe(_ capability: CoverArtist.Capability) -> String {
+        switch capability {
+        case .unknown: "unknown"
+        case .pressed: "pressed"
+        case .pressedAndPainted: "pressedAndPainted"
+        case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
         }
     }
 
