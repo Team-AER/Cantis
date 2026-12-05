@@ -19,6 +19,8 @@ struct MobileRenderStage: View {
     /// usual share.
     let foldedHeroWidth: CGFloat?
     let sleeveHidden: Bool
+    /// The take's cover once Apple Intelligence's has gone on, which the jacket cross-develops into.
+    var cover: URL? = nil
     let cancel: () -> Void
     let settled: () -> Void
     let onSleeveFrame: (CGRect) -> Void
@@ -99,7 +101,7 @@ struct MobileRenderStage: View {
     }
 
     private var hero: some View {
-        MobileRenderHero(name: run.libraryTitle, tags: run.libraryTags, progress: shown, stage: stage,
+        MobileRenderHero(name: run.libraryTitle, tags: run.libraryTags, cover: cover, progress: shown, stage: stage,
                          sleeveHidden: sleeveHidden, settled: settled, onSleeveFrame: onSleeveFrame,
                          wide: wide && foldedHeroWidth == nil, resting: { resting = true })
     }

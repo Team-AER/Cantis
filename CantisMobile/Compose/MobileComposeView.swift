@@ -18,6 +18,8 @@ struct MobileComposeView: View {
     /// Library's take player, provided by the workspace.
     @Environment(MobilePlayer.self) private var player: MobilePlayer?
     @Environment(MobileSleeveSession.self) private var sleeveSession: MobileSleeveSession?
+    @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
+    @Environment(\.undoManager) private var undoManager
     @FocusState private var editing: Field?
     @State private var styleExpanded = false
     @State private var advanced = false
@@ -68,6 +70,10 @@ struct MobileComposeView: View {
     @State private var pressingSleeve = MobileSleeveFrame()
     @State private var pressedTakes = 0
     @State private var onScreen = false
+    /// The page follows lyric ink's pen down the page until the musician scrolls it themselves.
+    @State private var penFollows = true
+    /// The lyrics section's frame in the page, so a Debug run can bring it into view.
+    @State private var lyricsFrame: CGRect?
 
     private typealias Field = MobileComposeField
     private static let viewport = "compose-viewport"
@@ -162,7 +168,10 @@ struct MobileComposeView: View {
                     renderChanged(from: old, to: id)
                 }
                 .onScrollPhaseChange { _, phase in
-                    if phase == .interacting { scrolledByHand = true }
+                    if phase == .interacting {
+                        scrolledByHand = true
+                        if intelligence?.inkPhase == .writing { penFollows = false }
+                    }
                 }
                 .scrollPosition($scrollPosition)
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
@@ -208,8 +217,13 @@ struct MobileComposeView: View {
         }
         .task(id: restedEnding) {
             guard let id = restedEnding else { return }
-            // A beat with the finished pressing at rest before it is handed over.
-            try? await Task.sleep(for: .milliseconds(ending?.status == .complete ? 520 : 760))
+            let complete = ending?.status == .complete
+            // A cover Apple Intelligence drew while the take rendered goes on now, so the jacket cross-develops from
+            // its print into the cover before the sleeve is handed over.
+            let developing = complete && intelligence?.applyPressedCover(id) == true
+            // A beat with the finished pressing at rest before it is handed over; with a new cover, the develop and
+            // a beat to see it.
+            try? await Task.sleep(for: .milliseconds(developing ? (reduceMotion ? 1_000 : 2_450) : complete ? 520 : 760))
             guard !Task.isCancelled, ending?.id == id else { return }
             closeEnding()
         }
@@ -239,6 +253,18 @@ struct MobileComposeView: View {
         .ignoresSafeArea(.keyboard, edges: editing == nil ? .bottom : [])
         .onChange(of: isPresenting, initial: true) { _, value in presenting = value }
         .onDisappear { presenting = false }
+        .onChange(of: intelligence?.writer.isWriting) { _, writing in
+            if writing == true { penFollows = true }
+        }
+        .task(id: intelligence?.inkPhase == nil) {
+            // Once the sheet has become the field's text, the refinements and Undo under it come into view too.
+            guard intelligence?.inkPhase == nil, penFollows, intelligence?.lyricsBefore != nil else { return }
+            try? await Task.sleep(for: .milliseconds(520))
+            if !Task.isCancelled, let frame = lyricsFrame { followPen(frame) }
+        }
+        #if DEBUG
+        .task { await automateLyrics() }
+        #endif
         .sensoryFeedback(.selection, trigger: briefLoads)
         .sensoryFeedback(.error, trigger: studio.message) { _, message in message != nil }
         .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio]) { result in
@@ -887,11 +913,13 @@ struct MobileComposeView: View {
                     Text("Style tags").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     MobileStyleTagEditor(tags: $studio.draft.tags, pending: $studio.pendingTag,
                                          focus: $editing, commit: studio.commitPendingTag)
-                    Text("Lyrics").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
-                    TextField("Lyrics (optional)", text: $studio.draft.lyrics, axis: .vertical)
-                        .lineLimit(2...8)
-                        .focused($editing, equals: .lyrics)
-                        .composeField()
+                    MobileLyricDesk(studio: studio, intelligence: intelligence, focus: $editing,
+                                    viewport: Self.viewport, onPen: followPen)
+                        .padding(.top, 4)
+                        .onGeometryChange(for: CGRect.self) { [viewport = Self.viewport] in
+                            $0.frame(in: .named(viewport))
+                        } action: { lyricsFrame = $0 }
+                        .onDisappear { lyricsFrame = nil }
                 }
             }
             rule
@@ -1027,6 +1055,7 @@ struct MobileComposeView: View {
                                  activity: ended ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling),
                                  outcome: ended ? run.status : nil, cancelling: studio.cancelling, room: room,
                                  wide: wide, foldedHeroWidth: folded, sleeveHidden: handedOff,
+                                 cover: studio.history.first { $0.id == run.id }?.coverURL,
                                  cancel: { studio.cancel() }, settled: { pressingRested(run.id) },
                                  onSleeveFrame: { [pressingSleeve] in pressingSleeve.rect = $0 })
     }
@@ -1062,7 +1091,8 @@ struct MobileComposeView: View {
         let sleeve = pressingSleeve.rect
         if run.status == .complete, !reduceMotion, onScreen, !sleeve.isEmpty, !sleeve.isInfinite, !sleeve.isNull {
             sleeveSession?.handoff = MobileSleeveHandoff(id: run.id, title: run.libraryTitle, tags: run.libraryTags,
-                                                         origin: sleeve)
+                                                         origin: sleeve,
+                                                         cover: studio.history.first { $0.id == run.id }?.coverURL)
             handedOff = true
         }
         withAnimation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout) {
@@ -1071,6 +1101,75 @@ struct MobileComposeView: View {
         }
         restedEnding = nil
     }
+
+    /// Keeps lyric ink's newest line in view as the sheet grows down the page, unless the musician has scrolled
+    /// away themselves. The page only ever moves down to the pen, never back.
+    private func followPen(_ pen: CGRect) {
+        guard penFollows, stageRun == nil, viewportSize.height > 0 else { return }
+        // Clear of the dock and the tab bar, whichever lie over the page's foot.
+        let floor = viewportSize.height - bottomControlsHeight - 28
+        let deficit = pen.maxY - floor
+        // A sheet taller than the page keeps its newest line in view, its first lines scrolling away above.
+        guard deficit > 1 else { return }
+        withAnimation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout) {
+            scrollPosition.scrollTo(y: scrollOffset + deficit)
+        }
+    }
+
+    #if DEBUG
+    /// `--ui-auto-lyrics "<brief>"` and its companions (see `MobileIntelligence.Debug`): writes lyrics on Compose
+    /// as a tap would, and optionally stops, refines and undoes.
+    private func automateLyrics() async {
+        typealias Debug = MobileIntelligence.Debug
+        guard let brief = Debug.autoLyrics, let intelligence, Debug.once("lyrics") else { return }
+        studio.draft.mode = .text2music
+        studio.draft.prompt = brief
+        styleExpanded = true
+        try? await Task.sleep(for: .seconds(0.4))
+        if let tags = Debug.autoTags { studio.draft.tagsText = tags }
+        try? await Task.sleep(for: .seconds(0.8))
+        if let frame = lyricsFrame {
+            withAnimation(reduceMotion ? MobileStudioMotion.fade : StudioMotion.layout) {
+                scrollPosition.scrollTo(y: max(0, scrollOffset + frame.minY - 96))
+            }
+        }
+        while intelligence.lyricAvailability == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .seconds(0.9))
+        let request = intelligence.lyricBrief(for: studio.draft)
+        guard intelligence.lyricAvailability == .available, !request.isInstrumental else {
+            Debug.report("lyrics", "not offered: availability=\(MobileIntelligence.describe(intelligence.lyricAvailability)) instrumental=\(request.isInstrumental)")
+            return
+        }
+        intelligence.writeLyrics(for: request, undoManager: undoManager)
+        Debug.report("lyrics", "writing \(request.plan.kinds.map(\.rawValue))")
+        if let stop = Debug.autoLyricsStop {
+            try? await Task.sleep(for: .seconds(stop))
+            intelligence.stopLyrics()
+            Debug.report("lyrics", "stopped with \(intelligence.writer.sheet.lineCount) lines")
+        }
+        await settle(intelligence)
+        Debug.report("lyrics finished", "state=\(intelligence.writer.state) lines=\(LyricSheet(parsing: studio.draft.lyrics).lineCount)")
+        if let refinement = Debug.autoLyricsRefine {
+            try? await Task.sleep(for: .seconds(1.6))
+            intelligence.refineLyrics(refinement, for: intelligence.lyricBrief(for: studio.draft), undoManager: undoManager)
+            Debug.report("lyrics", "refining \(refinement.rawValue)")
+            await settle(intelligence)
+            Debug.report("lyrics refined", "lines=\(LyricSheet(parsing: studio.draft.lyrics).lineCount)")
+        }
+        if Debug.autoLyricsUndo {
+            try? await Task.sleep(for: .seconds(2))
+            undoManager?.undo()
+            Debug.report("lyrics undone", "lines=\(LyricSheet(parsing: studio.draft.lyrics).lineCount)")
+        }
+    }
+
+    private func settle(_ intelligence: MobileIntelligence) async {
+        try? await Task.sleep(for: .milliseconds(200))
+        while intelligence.writer.isWriting || intelligence.inkPhase != nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+    #endif
 
     private func presetShelf(sidebar: Bool, jackets: Bool) -> some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -1373,14 +1472,5 @@ private struct InlineActionTracker: ViewModifier {
                                   topInset: inset, owner: owner)
             } action: { frame = $0 }
             .onDisappear { if frame?.owner == owner { frame = nil } }
-    }
-}
-
-private extension View {
-    func composeField() -> some View {
-        padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(minHeight: 44)
-            .background(StudioPalette.panel, in: .rect(cornerRadius: 9))
-            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
     }
 }
