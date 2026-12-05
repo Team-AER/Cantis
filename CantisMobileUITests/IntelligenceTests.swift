@@ -65,8 +65,10 @@ final class IntelligenceTests: XCTestCase {
     func testATakesCoverDeskMakesUsesAndRemovesACover() throws {
         let title = "Cover desk \(UUID().uuidString.prefix(6))"
         let app = XCUIApplication()
+        // A cover for each new take, if a previous run left the setting on, would give the take a cover before
+        // the desk is opened; the argument domain turns it off for this launch only.
         app.launchArguments = ["--ui-demo-intelligence", "--ui-demo-render", "--ui-demo-render-seconds", "3",
-                               "--ui-auto-generate", title]
+                               "--ui-auto-generate", title, "-intelligence.coverEachTake", "NO"]
         app.launch()
         let pill = app.buttons["render-result"]
         XCTAssertTrue(pill.waitForExistence(timeout: 40), "The demo take should finish.")

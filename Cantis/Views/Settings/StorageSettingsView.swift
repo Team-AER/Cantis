@@ -11,26 +11,27 @@ struct StorageSettingsPane: View {
 
     var body: some View {
         @Bindable var storage = storage
+        ScrollViewReader { reader in
         ScrollView {
             SettingsForm {
                 SettingsSection("Saved formats", systemImage: "square.and.arrow.down.on.square") {
                     SettingsRow("Takes") {
-                        choice(TakeAudioFormat.allCases, $storage.preferences.takes, title: \.title,
+                        choice("Takes", TakeAudioFormat.allCases, $storage.preferences.takes, title: \.title,
                                caption: { "\($0.codec) · about \(StorageMeter.format($0.bytesPerMinute)) a minute" })
                     }
                     SettingsRow("Mix and stems") {
-                        choice(WorkingAudioFormat.allCases, $storage.preferences.working, title: \.title,
+                        choice("Mix and stems", WorkingAudioFormat.allCases, $storage.preferences.working, title: \.title,
                                caption: { "\($0.codec) · about \(StorageMeter.format($0.bytesPerMinute)) a minute" })
                     }
                     SettingsRow("Covers") {
-                        choice(CoverQuality.allCases, $storage.preferences.covers, title: \.title,
+                        choice("Covers", CoverQuality.allCases, $storage.preferences.covers, title: \.title,
                                caption: { quality in
                                    let codec = TakeCoverFile.canEncodeHEIC ? quality.codec : "JPEG, up to \(quality.maximumSide) px"
                                    return "\(codec) · about \(StorageMeter.format(quality.typicalBytes)) each"
                                })
                     }
                     SettingsRow("Recordings") {
-                        choice(RecordingStoragePolicy.allCases, $storage.preferences.recordings, title: \.title,
+                        choice("Recordings", RecordingStoragePolicy.allCases, $storage.preferences.recordings, title: \.title,
                                caption: {
                                    $0 == .storeLossless
                                        ? "WAV and AIFF become Apple Lossless: the same samples, about half the space."
@@ -54,6 +55,7 @@ struct StorageSettingsPane: View {
                     StorageUsageView(storage: storage)
                 }
                 SettingsSection("Clean up", systemImage: "sparkles") {
+                    Color.clear.frame(height: 0).id("clean-up")
                     SettingsRow("Cache limit") {
                         VStack(alignment: .leading, spacing: 4) {
                             StudioChips(label: "Cache limit", options: StoragePreferences.cacheLimits,
@@ -91,6 +93,23 @@ struct StorageSettingsPane: View {
             }
             .animation(reduceMotion ? nil : StudioMotion.layout, value: storage.report)
         }
+        #if DEBUG
+        .task {
+            // `--ui-demo-storage-details` and `--ui-demo-storage-leftovers` (Debug, layout audit only): open the
+            // codec table, or seed a few leftovers in the audit's temporary folders and show their confirmation.
+            let arguments = ProcessInfo.processInfo.arguments
+            guard CantisApp.isLayoutAudit else { return }
+            if arguments.contains("--ui-demo-storage-details") { showsDetails = true }
+            if arguments.contains("--ui-demo-storage-leftovers") {
+                StorageDemo.seedLeftovers(in: storage.locations)
+                try? await Task.sleep(for: .seconds(1.2))
+                reader.scrollTo("clean-up", anchor: .top)
+                try? await Task.sleep(for: .seconds(0.8))
+                leftovers = await storage.findLeftovers()
+            }
+        }
+        #endif
+        }
         .frame(width: settingsWidth, height: 680)
         .task { await storage.measure() }
         .confirmationDialog("Clear caches?", isPresented: $confirmingClear, titleVisibility: .visible) {
@@ -111,10 +130,10 @@ struct StorageSettingsPane: View {
     }
 
     /// A row of chips and a line saying what the chosen one means.
-    private func choice<Value: Hashable>(_ options: [Value], _ selection: Binding<Value>, title: KeyPath<Value, String>,
-                                         caption: @escaping (Value) -> String) -> some View {
+    private func choice<Value: Hashable>(_ label: String, _ options: [Value], _ selection: Binding<Value>,
+                                         title: KeyPath<Value, String>, caption: @escaping (Value) -> String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            StudioChips(label: "", options: options, selection: selection) { $0[keyPath: title] }
+            StudioChips(label: label, options: options, selection: selection) { $0[keyPath: title] }
             Text(caption(selection.wrappedValue))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -140,13 +159,13 @@ private struct StorageFormatDetails: View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
             header("Takes")
             ForEach(TakeAudioFormat.allCases) { format in
-                row(format.title, format.codec, container: format.fileExtension.uppercased(), bytes: format.bytesPerMinute,
-                    scale: scale, chosen: format == preferences.takes)
+                row(format.title, ["AAC 128k · M4A", "AAC 256k · M4A", "ALAC 16 · M4A", "PCM 16 · WAV"][TakeAudioFormat.allCases.firstIndex(of: format)!],
+                    bytes: format.bytesPerMinute, scale: scale, chosen: format == preferences.takes)
             }
             header("Mix lanes and stems")
             ForEach(WorkingAudioFormat.allCases) { format in
-                row(format.title, format.codec, container: "CAF", bytes: format.bytesPerMinute, scale: scale,
-                    chosen: format == preferences.working)
+                row(format.title, format == .lossless ? "ALAC 16/24 · CAF" : "Float 32 · CAF", bytes: format.bytesPerMinute,
+                    scale: scale, chosen: format == preferences.working)
             }
         }
         .font(.caption)
@@ -163,16 +182,16 @@ private struct StorageFormatDetails: View {
         }
     }
 
-    private func row(_ title: String, _ codec: String, container: String, bytes: Int64, scale: Double, chosen: Bool) -> some View {
+    private func row(_ title: String, _ codec: String, bytes: Int64, scale: Double, chosen: Bool) -> some View {
         GridRow(alignment: .center) {
             Label(title, systemImage: chosen ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(chosen ? StudioPalette.ink : .secondary)
-                .frame(width: 118, alignment: .leading)
-            Text("\(codec) · \(container)").foregroundStyle(.secondary).lineLimit(1)
+                .fixedSize()
+            Text(codec).font(.caption.monospaced()).foregroundStyle(.secondary).fixedSize()
             Capsule()
                 .fill(chosen ? StudioPalette.cobalt : Color.white.opacity(0.18))
-                .frame(width: max(3, 90 * Double(bytes) / scale), height: 5)
-                .frame(width: 90, alignment: .leading)
+                .frame(width: max(3, 72 * Double(bytes) / scale), height: 5)
+                .frame(width: 72, alignment: .leading)
                 .accessibilityHidden(true)
             Text(StorageMeter.format(bytes)).monospacedDigit().foregroundStyle(chosen ? .primary : .secondary)
         }
@@ -284,3 +303,25 @@ private struct LeftoverConfirmation: View {
         .background(StudioPalette.backdrop)
     }
 }
+
+#if DEBUG
+/// Leftovers for a layout audit's Storage capture, written only into the audit's own temporary folders.
+enum StorageDemo {
+    static func seedLeftovers(in locations: any StorageInventory) {
+        guard CantisApp.isLayoutAudit, let places = locations as? StorageLocations else { return }
+        let work = places.temporary.appending(path: "\(TemporaryWork.prefix)99999999-separation-\(UUID().uuidString)",
+                                              directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try? Data(repeating: 0, count: 3_400_000).write(to: work.appending(path: "Source.caf"))
+        let stale = Date.now.addingTimeInterval(-3600)
+        for (name, bytes) in [("generated-4F2A1C.m4a", 1_900_000), ("generated-4F2A1C.cover-3b9e10aa.heic", 160_000)] {
+            let url = places.generated.appending(path: name)
+            try? Data(repeating: 0, count: bytes).write(to: url)
+            try? FileManager.default.setAttributes([.modificationDate: stale], ofItemAtPath: url.path)
+        }
+        let deleting = places.recordings.appending(path: ".deleting-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: deleting, withIntermediateDirectories: true)
+        try? Data(repeating: 0, count: 820_000).write(to: deleting.appending(path: "Kitchen piano.m4a"))
+    }
+}
+#endif
