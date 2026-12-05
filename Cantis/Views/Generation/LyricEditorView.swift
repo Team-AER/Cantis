@@ -32,10 +32,7 @@ struct LyricEditorView: View {
                                text: $lyrics, height: height)
                 .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: height)
                 .lyricInk(desk.writer.sheet, phase: desk.serves(draft) ? desk.inkPhase : nil) { desk.handedOff() }
-                .onAppear {
-                    desk.fieldShown(true, for: draft)
-                    desk.prewarm()
-                }
+                .onAppear { desk.fieldShown(true, for: draft) }
                 .onDisappear { desk.fieldShown(false, for: draft) }
             LyricPenBar()
             if settings.ditVariant.usesCFGDistillation && !lyrics.isEmpty {
@@ -52,6 +49,7 @@ struct LyricEditorView: View {
 /// whatever it shows, so the page below never moves. Hidden entirely on a Mac that can't run Apple Intelligence.
 struct LyricPenBar: View {
     @Environment(GenerationViewModel.self) private var draft
+    @Environment(SettingsViewModel.self) private var settings
     @Environment(StudioIntelligence.self) private var intelligence
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -59,6 +57,8 @@ struct LyricPenBar: View {
     private var desk: LyricDesk { intelligence.lyricDesk }
     private var serving: Bool { desk.serves(draft) }
     private var writing: Bool { serving && desk.isWriting }
+    /// Another draft's lyrics are being written; this pen waits for them.
+    private var waiting: Bool { !desk.canStart(for: draft) }
 
     private var tools: LyricToolState {
         LyricToolState.make(availability: intelligence.lyricAvailability, brief: LyricDesk.brief(for: draft))
@@ -87,7 +87,26 @@ struct LyricPenBar: View {
             .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: desk.canUndo(in: draft))
             .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: draft.lyrics.isEmpty)
             .accessibilityElement(children: .contain)
+            .onChange(of: desk.writer.state) { _, state in
+                if serving { announce(state) }
+            }
         }
+    }
+
+    /// Tells VoiceOver how the writing ended.
+    private func announce(_ state: LyricWriter.State) {
+        let words: String? = switch state {
+        case .finished: "Lyrics written: \(desk.writer.sheet.lineCount) lines."
+        case .cancelled: desk.writer.sheet.lineCount > 0 ? "Stopped. Kept \(desk.writer.sheet.lineCount) lines." : "Stopped."
+        case .failed(let issue): "\(issue.title). \(issue.recovery ?? issue.message)"
+        default: nil
+        }
+        if let words { AccessibilityNotification.Announcement(words).post() }
+    }
+
+    /// Readies Apple Intelligence when the musician reaches for the pen.
+    private func reach(_ hovering: Bool) {
+        if hovering { desk.prewarm(for: draft, lowMemory: settings.lowMemoryMode) }
     }
 
     // MARK: Actions
@@ -110,8 +129,11 @@ struct LyricPenBar: View {
                     Label { Text(draft.lyrics.isEmpty ? "Write lyrics" : "Rewrite") } icon: { LyricPenNib() }
                 }
                 .buttonStyle(LyricPenButtonStyle())
-                .help("Write lyrics from your description, style and length with Apple Intelligence")
+                .disabled(waiting)
+                .help(waiting ? "Lyrics are being written for another draft" :
+                    "Write lyrics from your description, style and length with Apple Intelligence")
                 .accessibilityIdentifier("write-lyrics")
+                .onHover(perform: reach)
                 .transition(.opacity)
                 if !draft.lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Menu {
@@ -130,6 +152,8 @@ struct LyricPenBar: View {
                     .buttonStyle(LyricPenButtonStyle())
                     .menuIndicator(.hidden)
                     .fixedSize()
+                    .disabled(waiting)
+                    .onHover(perform: reach)
                     .help("Rework these lyrics with Apple Intelligence")
                     .accessibilityLabel("Refine lyrics")
                     .transition(.opacity)

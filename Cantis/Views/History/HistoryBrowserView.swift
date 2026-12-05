@@ -388,6 +388,8 @@ struct HistoryBrowserView: View {
 
     private func compose(_ preset: StudioStarterPreset) {
         if draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio { draft.mode = .text2music }
+        // Lyrics being written for the old brief would land on the new one.
+        intelligence.lyricDesk.briefReplaced(in: draft)
         preset.apply(to: draft)
         sidebar.open(.generate, in: draft)
     }

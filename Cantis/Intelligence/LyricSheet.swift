@@ -252,8 +252,11 @@ enum LyricPrompt {
         return parts.joined(separator: "\n\n")
     }
 
+    /// The longest lyrics a refinement reads. Longer lyrics are declined as too long rather than cut short.
+    static let refineCharacterLimit = 4_000
+
     /// The prompt for reworking the draft's lyrics.
-    static func refine(_ brief: LyricBrief, _ refinement: LyricRefinement, characterLimit: Int = 4_000) -> String {
+    static func refine(_ brief: LyricBrief, _ refinement: LyricRefinement, characterLimit: Int = refineCharacterLimit) -> String {
         var parts = ["Rework the existing lyrics below. \(refinement.instruction)"]
         parts.append(context(brief))
         let existing = brief.existingLyrics.trimmingCharacters(in: .whitespacesAndNewlines)

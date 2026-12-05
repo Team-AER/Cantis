@@ -1,8 +1,5 @@
 import Foundation
 import Observation
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
 /// Writes a draft's lyrics with Apple Intelligence on the Mac: fresh lyrics from the brief, tags and length, or a
 /// refinement of the lyrics already there.
@@ -26,12 +23,14 @@ final class LyricDesk {
     @ObservationIgnored private(set) weak var target: GenerationViewModel?
     /// Asks Compose to open its lyric sheet, for example when writing starts from a collapsed sheet.
     private(set) var openRequests = 0
-    /// Lyric fields on screen for the target draft. When none shows, finished lyrics land without the hand-off.
-    @ObservationIgnored private var fieldsShown = 0
+    /// Lyric fields on screen, per draft, counted whether or not the draft is the target yet. When none shows for
+    /// the target, finished lyrics land without the hand-off.
+    @ObservationIgnored private var fieldCounts: [ObjectIdentifier: Int] = [:]
+    /// Each request's own number. A chain following an older request stops, so one request lands once.
+    @ObservationIgnored private var run = 0
     /// The window's undo manager for the latest request.
     @ObservationIgnored private weak var undoManager: UndoManager?
     @ObservationIgnored private var actionName = "Write Lyrics"
-    @ObservationIgnored private static var prewarmed = false
 
     init(writer: LyricWriter) {
         self.writer = writer
@@ -50,31 +49,42 @@ final class LyricDesk {
                    seconds: draft.trackLength ?? draft.duration, language: nil, existingLyrics: draft.lyrics)
     }
 
+    /// Whether the pen for `draft` can start: one draft writes at a time, so another draft's pen waits until the
+    /// writing in progress lands or stops.
+    func canStart(for draft: GenerationViewModel) -> Bool {
+        !isWriting || serves(draft)
+    }
+
     func write(for draft: GenerationViewModel, undoManager: UndoManager? = nil) {
+        guard canStart(for: draft) else { return }
         begin(for: draft, undoManager: undoManager, action: draft.lyrics.isEmpty ? "Write Lyrics" : "Rewrite Lyrics")
         writer.write(Self.brief(for: draft))
-        follow()
+        follow(run)
     }
 
     func refine(_ refinement: LyricRefinement, for draft: GenerationViewModel, undoManager: UndoManager? = nil) {
+        guard canStart(for: draft) else { return }
         begin(for: draft, undoManager: undoManager, action: "Refine Lyrics")
         writer.refine(Self.brief(for: draft), refinement)
-        follow()
+        follow(run)
     }
 
-    /// Loads Apple's language model ahead of the first request, once, when a lyric field first appears where lyrics
-    /// can be written. Skipped under the Debug stand-ins.
-    func prewarm() {
-        guard !Self.prewarmed, writer.availability.isAvailable else { return }
-        Self.prewarmed = true
-        #if DEBUG
-        if IntelligenceDemo.isEnabled { return }
-        #endif
-        #if canImport(FoundationModels)
-        if #available(macOS 26.0, *) {
-            LanguageModelSession(instructions: LyricPrompt.instructions).prewarm()
-        }
-        #endif
+    /// Readies Apple's language model when the musician reaches for the pen (hovering or focusing it), so the request
+    /// that follows starts sooner and uses the readied session. Skipped while writing, while `draft` is rendering
+    /// (the music model needs the memory) and in low-memory mode.
+    func prewarm(for draft: GenerationViewModel, lowMemory: Bool) {
+        guard !isWriting, !draft.state.isBusy, !lowMemory, writer.availability.isAvailable else { return }
+        writer.prewarm()
+    }
+
+    /// The draft's brief was replaced (a preset or starter was applied) while its lyrics were being written: the
+    /// writing stops and nothing lands, since the lyrics were for the old brief.
+    func briefReplaced(in draft: GenerationViewModel) {
+        guard serves(draft), isWriting else { return }
+        run &+= 1
+        writer.cancel()
+        undo = nil
+        inkPhase = nil
     }
 
     /// Stops writing and keeps the lines written so far.
@@ -110,11 +120,18 @@ final class LyricDesk {
         if inkPhase == .finished { inkPhase = nil }
     }
 
-    /// A lyric field for `draft` appeared or disappeared.
+    /// A lyric field for `draft` appeared or disappeared. Counted for every draft, so a field already on screen
+    /// when writing starts still gets the hand-off.
     func fieldShown(_ shown: Bool, for draft: GenerationViewModel) {
-        guard serves(draft) else { return }
-        fieldsShown = max(0, fieldsShown + (shown ? 1 : -1))
-        if !shown, fieldsShown == 0, inkPhase == .finished { inkPhase = nil }
+        let key = ObjectIdentifier(draft)
+        let count = max(0, (fieldCounts[key] ?? 0) + (shown ? 1 : -1))
+        fieldCounts[key] = count == 0 ? nil : count
+        if serves(draft), !shown, count == 0, inkPhase == .finished { inkPhase = nil }
+    }
+
+    /// Lyric fields on screen for the target draft.
+    private var fieldsShown: Int {
+        target.map { fieldCounts[ObjectIdentifier($0)] ?? 0 } ?? 0
     }
 
     /// Asks Compose to open its lyric sheet.
@@ -123,7 +140,7 @@ final class LyricDesk {
     }
 
     private func begin(for draft: GenerationViewModel, undoManager: UndoManager?, action: String) {
-        if target !== draft { fieldsShown = 0 }
+        run &+= 1
         target = draft
         self.undoManager = undoManager
         actionName = action
@@ -131,13 +148,14 @@ final class LyricDesk {
         openRequests &+= 1
     }
 
-    private func follow() {
+    private func follow(_ run: Int) {
+        guard run == self.run else { return }
         apply(writer.state)
         guard writer.state == .writing else { return }
         withObservationTracking {
             _ = writer.state
         } onChange: { [weak self] in
-            Task { @MainActor [weak self] in self?.follow() }
+            Task { @MainActor [weak self] in self?.follow(run) }
         }
     }
 
@@ -164,6 +182,11 @@ final class LyricDesk {
     private func land(_ lyrics: String) {
         guard let target else { return }
         let before = undo?.before ?? target.lyrics
+        // Something else changed the lyrics while they were being written: theirs stand.
+        guard target.lyrics == before else {
+            undo = nil
+            return
+        }
         target.lyrics = lyrics
         undo = before == lyrics ? nil : LyricUndo(before: before, result: lyrics)
         if before != lyrics { registerUndo(in: target, back: before, forward: lyrics) }
