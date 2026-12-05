@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The panes of the Settings window. Other windows choose one before opening it.
 enum SettingsPane: String {
-    case general, models, advanced
+    case general, models, storage, advanced
 
     static let storageKey = "settings.pane"
 }
@@ -21,6 +21,9 @@ struct SettingsView: View {
             ModelsSettingsPane()
                 .tabItem { Label("Models", systemImage: "internaldrive") }
                 .tag(SettingsPane.models)
+            StorageSettingsPane()
+                .tabItem { Label("Storage", systemImage: "externaldrive") }
+                .tag(SettingsPane.storage)
             AdvancedSettingsPane()
                 .tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
                 .tag(SettingsPane.advanced)
@@ -247,10 +250,10 @@ private struct AdvancedSettingsPane: View {
 
 // MARK: - Form builders
 
-private let settingsWidth: CGFloat = 620
+let settingsWidth: CGFloat = 620
 
 /// A pane's column of sections at the Settings window's width.
-private struct SettingsForm<Content: View>: View {
+struct SettingsForm<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -261,7 +264,7 @@ private struct SettingsForm<Content: View>: View {
     }
 }
 
-private struct SettingsSection<Content: View>: View {
+struct SettingsSection<Content: View>: View {
     let title: String
     let systemImage: String
     let content: Content
@@ -287,7 +290,7 @@ private struct SettingsSection<Content: View>: View {
 }
 
 /// A label in the shared trailing-aligned column, then its control.
-private struct SettingsRow<Control: View>: View {
+struct SettingsRow<Control: View>: View {
     let label: String?
     let control: Control
 

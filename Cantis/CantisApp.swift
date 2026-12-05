@@ -99,11 +99,12 @@ struct CantisApp: App {
         _recordings = State(initialValue: RecordingLibraryViewModel(store: recordingsRoot
             .map { RecordingLibraryStore(root: $0) } ?? RecordingLibraryStore()))
         // Storage reads and cleans only the folders this session's stores use.
-        _storage = State(initialValue: StorageCenter(
-            locations: Self.usesTemporaryStorage
-                ? Self.temporaryLocations(mixes: mixRoot, recordings: recordingsRoot, sounds: sounds.root)
-                : .standard,
-            defaults: Self.usesTemporaryStorage ? Self.demoDefaults : .standard))
+        let locations = Self.usesTemporaryStorage
+            ? Self.temporaryLocations(mixes: mixRoot, recordings: recordingsRoot, sounds: sounds.root)
+            : StorageLocations.standard
+        let storageCenter = StorageCenter(locations: locations,
+                                          defaults: Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
+        _storage = State(initialValue: storageCenter)
         _engine = State(initialValue: engine)
         let draft = GenerationViewModel(engine: engine)
         _settingsViewModel = State(initialValue: settings)
@@ -117,6 +118,10 @@ struct CantisApp: App {
                 configurations: ModelConfiguration(isStoredInMemoryOnly: Self.usesTemporaryStorage)
             )
             editor.trackTitle = { HistoryService(context: container.mainContext).track(forAudioAt: $0)?.title }
+            let generated = locations.generated
+            storageCenter.takeOrphans = {
+                (try? await HistoryService(context: container.mainContext).orphans(in: generated)) ?? []
+            }
             modelContainer = container
             modelContainerError = nil
         } catch {

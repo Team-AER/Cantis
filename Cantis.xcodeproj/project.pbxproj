@@ -76,6 +76,8 @@
 		D5CB0000000000000000B012 /* CoverSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B012 /* CoverSpec.swift */; };
 		5A0F000000000000005A3656 /* StorageFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E000000000000005A3656 /* StorageFormats.swift */; };
 		5A0F000000000000005AE069 /* StorageHousekeeping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E000000000000005AE069 /* StorageHousekeeping.swift */; };
+		5A0F000000000000005A7FD9 /* StorageCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E000000000000005A7FD9 /* StorageCenter.swift */; };
+		5A0F000000000000005AD3A5 /* StorageBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E000000000000005AD3A5 /* StorageBar.swift */; };
 		D5CB0000000000000000B013 /* CoverPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B013 /* CoverPress.swift */; };
 /* End PBXBuildFile section */
 
@@ -157,6 +159,8 @@
 		D5CA0000000000000000B012 /* CoverSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverSpec.swift"; sourceTree = SOURCE_ROOT; };
 		5A0E000000000000005A3656 /* StorageFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/StorageFormats.swift"; sourceTree = SOURCE_ROOT; };
 		5A0E000000000000005AE069 /* StorageHousekeeping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/StorageHousekeeping.swift"; sourceTree = SOURCE_ROOT; };
+		5A0E000000000000005A7FD9 /* StorageCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/StorageCenter.swift"; sourceTree = SOURCE_ROOT; };
+		5A0E000000000000005AD3A5 /* StorageBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StorageBar.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B013 /* CoverPress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverPress.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -270,6 +274,8 @@
 				D5CA0000000000000000B011 /* CoverDevelop.metal */,
 				D5CA0000000000000000B012 /* CoverSpec.swift */,
 				D5CA0000000000000000B013 /* CoverPress.swift */,
+				5A0E000000000000005AD3A5 /* StorageBar.swift */,
+				5A0E000000000000005A7FD9 /* StorageCenter.swift */,
 				5A0E000000000000005AE069 /* StorageHousekeeping.swift */,
 				5A0E000000000000005A3656 /* StorageFormats.swift */,
 				3F1252EBD89AE43E6596E0E7 /* MobileSFTRenderer.swift */,
@@ -487,6 +493,8 @@
 				D5CB0000000000000000B011 /* CoverDevelop.metal in Sources */,
 				D5CB0000000000000000B012 /* CoverSpec.swift in Sources */,
 				D5CB0000000000000000B013 /* CoverPress.swift in Sources */,
+				5A0F000000000000005AD3A5 /* StorageBar.swift in Sources */,
+				5A0F000000000000005A7FD9 /* StorageCenter.swift in Sources */,
 				5A0F000000000000005AE069 /* StorageHousekeeping.swift in Sources */,
 				5A0F000000000000005A3656 /* StorageFormats.swift in Sources */,
 				AEEFED5AA01CEDF9445E6262 /* MobileSFTRenderer.swift in Sources */,

@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-library`: opens Library before the renders, so takes land on its shelf.
 /// - `--ui-demo-page <compose|sounds|library|recordings|mix>`: opens a page after any renders.
 /// - `--ui-demo-recordings`: imports three demo recordings into Library.
-/// - `--ui-demo-settings <general|models|advanced>`: opens the Settings window on that pane.
+/// - `--ui-demo-settings <general|models|storage|advanced>`: opens the Settings window on that pane.
 /// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts.
 /// - `--ui-demo-sounds`: a seeded Sounds page (see `DemoSounds`).
 /// - `--ui-demo-drag-check`: builds a Library drag for a demo take, checks it can only copy outside the app and never
