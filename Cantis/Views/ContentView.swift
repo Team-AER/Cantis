@@ -252,25 +252,29 @@ struct ContentView: View {
             let docked = proxy.size.width < playerStripBreakpoint
             let layout = docked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             layout {
-                Group {
-                    switch sidebarViewModel.selectedSection ?? .generate {
-                    case .generate, .audioToAudio:
-                        GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
-                    case .history:
-                        HistoryBrowserView()
-                    case .musicEditor:
-                        MusicEditorView(model: editor) { source, redraw in
-                            mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
-                                                          engine: engine, settings: settings)
+                // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab. The ZStack
+                // holds both pages during the fade: an animation set on the identified view itself never runs
+                // its transition.
+                ZStack {
+                    Group {
+                        switch sidebarViewModel.selectedSection ?? .generate {
+                        case .generate, .audioToAudio:
+                            GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
+                        case .history:
+                            HistoryBrowserView()
+                        case .musicEditor:
+                            MusicEditorView(model: editor) { source, redraw in
+                                mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
+                                                              engine: engine, settings: settings)
+                            }
+                        case .soundLibrary:
+                            SoundLibraryView(store: soundLibrary)
                         }
-                    case .soundLibrary:
-                        SoundLibraryView(store: soundLibrary)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(page)
+                    .transition(.opacity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab.
-                .id(page)
-                .transition(.opacity)
                 .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
 
                 if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {

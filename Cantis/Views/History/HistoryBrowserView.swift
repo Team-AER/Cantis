@@ -238,6 +238,10 @@ struct HistoryBrowserView: View {
                         .transition(StudioShelf.transition(reduceMotion: reduceMotion))
                 }
             }
+            // With Reduce Motion nothing travels: the shelf cross-fades to its new arrangement as a whole, so
+            // neighbours never slide into a removed cell's place.
+            .id(reduceMotion ? cells.map(\.id).joined(separator: "|") : "")
+            .transition(.opacity)
             .onGeometryChange(for: Int.self) { StudioShelf.columnCount(for: $0.size.width) } action: { columnCount = $0 }
         }
         .animation(shelfAnimation, value: cells.map(\.id))
