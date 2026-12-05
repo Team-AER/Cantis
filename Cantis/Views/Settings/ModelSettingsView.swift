@@ -34,27 +34,13 @@ struct ModelSettingsView: View {
 
     private var contentWithSheets: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Models")
-                    .font(.headline)
-                Spacer()
-                Button {
-                    showAddCustomSheet = true
-                } label: {
-                    Label("Add Model", systemImage: "plus")
-                        .font(.callout)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!engine.canBeginModelOperation)
-            }
-
-            MusicModelPicker()
             loadedModelStatus
             if MusicRenderer.isAvailable && engine.weightsExist {
                 HStack {
-                    Text(engine.hasCoreAIPack ? "Generation uses Core AI" : "Add the Core AI pack for this model.")
+                    Text(engine.hasCoreAIPack ? "Generation uses Core AI"
+                         : "Needed to make new music. Playback, your library and Mix work without it.")
                         .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     CoreAIPackInstallButton(replacing: engine.hasCoreAIPack)
                 }
@@ -103,7 +89,7 @@ struct ModelSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 case .downloaded:
-                    Text(engine.hasCoreAIPack ? "Cantis loads the selected model when you generate." : "Install the matching Core AI pack to generate.")
+                    Text(engine.hasCoreAIPack ? "Cantis loads the selected model when you generate." : "Add its Core AI pack to make new music.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 case .downloading(let progress):
@@ -447,11 +433,22 @@ struct ModelSettingsView: View {
             }
         }
 
-        Text("~/Library/Application Support/Cantis/Models/")
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack {
+            Text("~/Library/Application Support/Cantis/Models/")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .textSelection(.enabled)
+            Spacer()
+            Button {
+                showAddCustomSheet = true
+            } label: {
+                Label("Add Model", systemImage: "plus")
+                    .font(.callout)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!engine.canBeginModelOperation)
+        }
     }
 
     // MARK: - Helpers

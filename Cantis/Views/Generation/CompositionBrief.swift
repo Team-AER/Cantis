@@ -6,7 +6,6 @@ struct CompositionBrief: View {
     let showSetup: () -> Void
 
     @Environment(GenerationViewModel.self) private var draft
-    @Environment(SettingsViewModel.self) private var settings
 
     var body: some View {
         @Bindable var draft = draft
@@ -51,7 +50,7 @@ struct CompositionBrief: View {
 
     private var renderAction: some View {
         StudioToolbarAction(action: action, generateTitle: redraw ? "Redraw" : "Generate", showSetup: showSetup)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(MacStudioButtonStyle(action == .cancel ? .secondary : .primary))
             .fixedSize()
     }
 
@@ -79,7 +78,7 @@ struct CompositionBrief: View {
     private var modePicker: some View {
         Picker("Starting point", selection: Bindable(draft).mode) {
             ForEach(GenerationMode.studioModes) { mode in
-                Text(settings.advancedStudio ? mode.displayName : mode.taskName).tag(mode)
+                Text(mode.taskName).tag(mode)
             }
         }
         .labelsHidden()

@@ -2,7 +2,7 @@ import Foundation
 
 enum AppConstants {
     static let appName = "Cantis"
-    static let minimumWindowWidth: Double = 1024
+    static let minimumWindowWidth: Double = 820
     static let minimumWindowHeight: Double = 768
 
     /// Marketing version from Info.plist (`CFBundleShortVersionString`),

@@ -41,7 +41,7 @@ struct WorkspaceActivityHost<Content: View>: View {
             return WorkspacePlaybackActivity(
                 source: .mix, title: editor.session.title, isPlaying: editor.isPlaybackRequested,
                 elapsed: editor.playback.position, duration: editor.session.duration,
-                returnLabel: "Return to music editor", toggle: editor.togglePlayback, seek: editor.seek,
+                returnLabel: "Return to Mix", toggle: editor.togglePlayback, seek: editor.seek,
                 open: { sidebar.selectedSection = .musicEditor }
             )
         }
@@ -63,13 +63,13 @@ struct WorkspaceActivityHost<Content: View>: View {
         if draft.state.isBusy {
             tasks.append(.init(id: "generation", title: draft.progressMessage,
                                progress: draft.state == .generating ? draft.progress : nil,
-                               returnLabel: "Return to studio", open: {
+                               returnLabel: "Return to Compose", open: {
                 sidebar.selectedSection = draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio ? .audioToAudio : .generate
             }, cancel: draft.cancel))
         }
         if let operation = editor.operation {
             tasks.append(.init(id: "mix", title: operation, progress: editor.progress,
-                               returnLabel: "Return to music editor", open: { sidebar.selectedSection = .musicEditor },
+                               returnLabel: "Return to Mix", open: { sidebar.selectedSection = .musicEditor },
                                cancel: editor.cancel))
         }
         if let export = player.exportingTrack {
@@ -90,7 +90,7 @@ struct WorkspaceActivityHost<Content: View>: View {
         }
         if training.isBusy {
             tasks.append(.init(id: "training", title: training.message, progress: training.fraction,
-                               returnLabel: "Return to Sound library", open: { sidebar.selectedSection = .soundLibrary },
+                               returnLabel: "Return to Sounds", open: { sidebar.selectedSection = .soundLibrary },
                                cancelTitle: "Pause", cancel: training.pause))
         }
         return tasks

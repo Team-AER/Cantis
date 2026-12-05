@@ -100,20 +100,19 @@ struct SoundLibraryView: View {
 
     private var library: some View {
         Group {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 12) {
-                    StudioTitle(lead: "Sound", accent: "library.", size: 46)
-                    Text("Build a personal sound from your recordings and use it in a music draft.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button("Create a sound", systemImage: "plus") { sheet = .new }
-                        .buttonStyle(.borderedProminent)
-                }
-                Spacer(minLength: 0)
-                StudioInstrument(page: .library).frame(minWidth: 100, maxWidth: 300).frame(height: 150)
+            StudioMasthead(lead: "Sound", accent: "library.") {
+                Text("Build a personal sound from your recordings and use it in a music draft.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if !projects.isEmpty { createSound }
+            } artwork: {
+                StudioInstrument(page: .library)
             }
             Divider()
             if projects.isEmpty {
-                Text("Your saved sounds will appear here.").foregroundStyle(.secondary)
+                StudioEmptyShelf(title: "Make your first sound",
+                                 message: "Teach Cantis your playing from a few recordings. Until then, start a track from a jacket.") {
+                    createSound
+                }
             } else {
                 Text("Your sounds").font(.headline)
                 ForEach(projects) { project in
@@ -137,6 +136,12 @@ struct SoundLibraryView: View {
                 }
             }
         }
+    }
+
+    private var createSound: some View {
+        Button("Create a sound", systemImage: "plus") { sheet = .new }
+            .buttonStyle(.studioPrimary)
+            .fixedSize()
     }
 
     @ViewBuilder
@@ -325,8 +330,9 @@ struct SoundLibraryView: View {
                         if hasTurbo {
                             HStack {
                                 Button("Resume training", systemImage: "play.fill") { startTraining(project, resume: true) }
-                                    .buttonStyle(.borderedProminent).disabled(blocked)
-                                Button("Start fresh…") { replacement = project }.disabled(blocked || !(1...1000).contains(recipeSteps))
+                                    .buttonStyle(.studioPrimary).disabled(blocked)
+                                Button("Start fresh…") { replacement = project }.buttonStyle(.studioSecondary)
+                                    .disabled(blocked || !(1...1000).contains(recipeSteps))
                             }
                         } else { turboSetup }
                     }
@@ -341,11 +347,12 @@ struct SoundLibraryView: View {
                                 .font(.callout).foregroundStyle(.secondary)
                             HStack {
                                 Button("Compare takes…", systemImage: "headphones") { sheet = .compare(project) }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(.studioPrimary)
                                 Button(usesTurbo ? "Use in draft" : "Use Turbo in draft", systemImage: "waveform") {
                                     _ = useInDraft(project, adapter: adapter,
                                                    suggestedPrompt: SoundComparisonSheet.suggestedPrompt(for: project, draft: draft.prompt))
                                 }
+                                .buttonStyle(.studioSecondary)
                             }.disabled(!engine.canBeginModelOperation)
                         } else if MusicRenderer.isAvailable {
                             Text("Add the Turbo model’s Core AI pack to listen and generate.").font(.callout).foregroundStyle(.secondary)
@@ -372,7 +379,7 @@ struct SoundLibraryView: View {
                         recipeControls(project)
                         if hasTurbo {
                             Button("Train sound", systemImage: "waveform.badge.plus") { startTraining(project) }
-                                .buttonStyle(.borderedProminent).disabled(blocked || !(1...1000).contains(recipeSteps))
+                                .buttonStyle(.studioPrimary).disabled(blocked || !(1...1000).contains(recipeSteps))
                         } else { turboSetup }
                     }
                     if project.trainingClips.isEmpty && (!saved || checkpoint != nil) {
@@ -427,7 +434,7 @@ struct SoundLibraryView: View {
         }
         draft.useSoundDescription(suggestedPrompt)
         sheet = nil
-        sidebar.selectedSection = .generate
+        sidebar.open(.generate, in: draft)
         return true
     }
 

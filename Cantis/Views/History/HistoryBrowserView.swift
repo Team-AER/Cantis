@@ -6,6 +6,7 @@ struct HistoryBrowserView: View {
     @Environment(HistoryViewModel.self) private var viewModel
     @Environment(\.modelContext) private var modelContext
     @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(GenerationViewModel.self) private var draft
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingDelete: GeneratedTrack?
     @State private var showDeleteAllConfirm = false
@@ -112,7 +113,7 @@ struct HistoryBrowserView: View {
     }
 
     private var introduction: some View {
-        StudioPageIntroduction(lead: "Track", accent: "library.") {
+        StudioMasthead(lead: "Track", accent: "library.") {
             Text("Listen to your generated tracks, export them, or add them to a mix.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -167,10 +168,11 @@ struct HistoryBrowserView: View {
     }
 
     private var emptyLibrary: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Tracks you generate will appear here.").foregroundStyle(.secondary)
-            Button("Create first track") { sidebar.selectedSection = .generate }
-                .buttonStyle(.borderedProminent)
+        StudioEmptyShelf(title: "Press your first take",
+                         message: "Tracks you generate land here. Start from a jacket, or write your own brief.") {
+            Button("Create first track", systemImage: "plus") { sidebar.open(.generate, in: draft) }
+                .buttonStyle(.studioPrimary)
+                .fixedSize()
         }
     }
 }

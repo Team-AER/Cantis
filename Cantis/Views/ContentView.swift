@@ -114,7 +114,7 @@ struct ContentView: View {
             }
         } message: {
             Text(
-                "Cantis works best on Macs with 32 GB or more RAM. On this machine generation may swap heavily or fail under load. Low-memory mode is enabled by default — you can adjust it in Settings."
+                "Cantis works best on Macs with 32 GB or more RAM. On this machine generation may swap heavily or fail under load. “Use less memory” is on by default — you can change it in Settings."
             )
         }
     }
