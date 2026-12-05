@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SwiftData
 
@@ -58,8 +59,37 @@ final class HistoryService {
            let url = FileUtilities.resolveAudioPath(path) {
             try? FileManager.default.removeItem(at: url)
         }
+        TakeCoverFile.remove(track.coverURL)
         context.delete(track)
         try context.save()
+    }
+
+    /// Saves `image` as the take's cover, beside its audio, replacing any earlier cover.
+    func setCover(_ image: CGImage, for track: GeneratedTrack) throws {
+        guard let audioPath = track.audioFilePath, let audio = FileUtilities.resolveAudioPath(audioPath) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let previous = track.coverURL
+        let cover = try TakeCoverFile.write(image, in: audio.deletingLastPathComponent(),
+                                            besideAudioNamed: audio.lastPathComponent)
+        track.coverFilePath = TakeCoverFile.storedPath(forCoverNamed: cover.lastPathComponent, besideStoredAudioPath: audioPath)
+        do {
+            try context.save()
+        } catch {
+            track.coverFilePath = previous.map { TakeCoverFile.storedPath(forCoverNamed: $0.lastPathComponent, besideStoredAudioPath: audioPath) }
+            TakeCoverFile.remove(cover)
+            throw error
+        }
+        // The old file goes only once the take points at the new one.
+        TakeCoverFile.remove(previous)
+    }
+
+    /// Returns the take to its procedural print.
+    func removeCover(from track: GeneratedTrack) throws {
+        let previous = track.coverURL
+        track.coverFilePath = nil
+        try context.save()
+        TakeCoverFile.remove(previous)
     }
 
     func deleteAll() throws {
@@ -69,28 +99,32 @@ final class HistoryService {
                let url = FileUtilities.resolveAudioPath(path) {
                 try? FileManager.default.removeItem(at: url)
             }
+            TakeCoverFile.remove(track.coverURL)
             context.delete(track)
         }
         try context.save()
     }
 
-    /// Removes audio files in the Generated directory that are not referenced
+    /// Removes audio and cover files in the Generated directory that are not referenced
     /// by any GeneratedTrack row. Safe to call on every launch.
     /// The SwiftData fetch runs on the caller's actor; filesystem I/O is
     /// offloaded to a background task so the main thread is not blocked.
     func reconcileOrphans() async throws {
+        try await reconcileOrphans(in: FileUtilities.generatedAudioDirectory)
+    }
+
+    /// `reconcileOrphans()` for a given folder, so tests never sweep the musician's Generated folder.
+    func reconcileOrphans(in dir: URL) async throws {
         let allTracks = try context.fetch(FetchDescriptor<GeneratedTrack>())
         // Use resolvingSymlinksInPath() so that /var/folders and
         // /private/var/folders resolve to the same canonical path.
-        let referencedPaths = Set(allTracks.compactMap { $0.audioFilePath }.map {
-            FileUtilities.generatedAudioDirectory
-                .appendingPathComponent($0)
+        let referencedPaths = Set(allTracks.flatMap { [$0.audioFilePath, $0.coverFilePath].compactMap(\.self) }.map {
+            ($0.hasPrefix("/") ? URL(fileURLWithPath: $0) : dir.appendingPathComponent($0))
                 .resolvingSymlinksInPath().path
         })
 
         await Task.detached(priority: .background) {
             let fm = FileManager.default
-            let dir = FileUtilities.generatedAudioDirectory
             guard let enumerator = fm.enumerator(
                 at: dir, includingPropertiesForKeys: [.isRegularFileKey]
             ) else { return }

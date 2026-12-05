@@ -278,6 +278,34 @@ final class MobileStudio {
 
     func recordingsDidChange() { recordingsRevision &+= 1 }
 
+    /// Saves `image` as the take's cover, in its folder, replacing any earlier cover.
+    func setCover(_ image: CGImage, forTake id: UUID) throws {
+        guard let index = history.firstIndex(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        var take = history[index]
+        let previous = take.coverURL
+        let cover = try TakeCoverFile.write(image, in: take.folder)
+        take.coverFileName = cover.lastPathComponent
+        do {
+            try take.saveCoverFileName()
+        } catch {
+            TakeCoverFile.remove(cover)
+            throw error
+        }
+        TakeCoverFile.remove(previous)
+        history[index] = take
+    }
+
+    /// Returns the take to its procedural print.
+    func removeCover(fromTake id: UUID) throws {
+        guard let index = history.firstIndex(where: { $0.id == id }) else { return }
+        var take = history[index]
+        let previous = take.coverURL
+        take.coverFileName = nil
+        try take.saveCoverFileName()
+        TakeCoverFile.remove(previous)
+        history[index] = take
+    }
+
     func acknowledgeResult(_ id: UUID) {
         if latestResultID == id { latestResultID = nil }
     }

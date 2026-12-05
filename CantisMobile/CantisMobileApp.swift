@@ -32,6 +32,7 @@ struct CantisMobileApp: App {
                         }
                         return (take.libraryTitle, take.libraryTags)
                     }
+                    player.cover = { url in studio.history.first(where: { $0.audio == url })?.coverURL }
                     // A take's audio is a file named `track`; its lane takes the take's title instead.
                     mix.describe = { url in studio.history.first { $0.audio == url }?.libraryTitle }
                 }
@@ -60,6 +61,8 @@ struct CantisMobileApp: App {
                 .onChange(of: player.isPlaying) { _, playing in
                     if playing { mix.stop() }
                 }
+                // A cover made for the playing take replaces its Lock Screen artwork.
+                .onChange(of: studio.history.map(\.coverFileName)) { player.refreshNowPlaying() }
         }
         .commands { MobileWorkspaceCommands() }
     }

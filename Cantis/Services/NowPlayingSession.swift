@@ -117,6 +117,16 @@ final class NowPlayingSession {
         return artwork(image)
     }
 
+    /// A take's generated cover file as artwork, or nil if it can't be read.
+    static func artwork(contentsOf url: URL) -> MPMediaItemArtwork? {
+        #if canImport(UIKit)
+        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
+        #else
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        #endif
+        return artwork(image)
+    }
+
     static func appIconArtwork() -> MPMediaItemArtwork? {
         #if canImport(UIKit)
         let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]

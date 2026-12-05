@@ -192,15 +192,24 @@ final class ServiceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
         let orphan = tmpDir.appendingPathComponent("orphan.wav")
-        try Data("RIFF".utf8).write(to: orphan)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: orphan.path))
+        let kept = tmpDir.appendingPathComponent("generated-kept.wav")
+        let keptCover = tmpDir.appendingPathComponent("generated-kept.cover-0a1b2c3d.jpg")
+        let orphanCover = tmpDir.appendingPathComponent("generated-gone.cover-ffffffff.jpg")
+        for file in [orphan, kept, keptCover, orphanCover] { try Data("RIFF".utf8).write(to: file) }
 
-        // HistoryService.reconcileOrphans scans generatedAudioDirectory, not tmpDir.
-        // We verify the logic by ensuring the method runs without error when the
-        // Generated directory has no rows referencing it.
+        // Sweeps a temporary folder, never the musician's Generated folder.
         let container = try makeInMemoryContainer()
         let service = HistoryService(context: container.mainContext)
-        try await service.reconcileOrphans()
+        let track = GeneratedTrack(title: "Kept", prompt: "", lyrics: "", tags: [], duration: 30, variance: 0.5,
+                                   seed: nil, generationID: UUID().uuidString, audioFilePath: kept.lastPathComponent)
+        track.coverFilePath = keptCover.lastPathComponent
+        try service.insert(track)
+        try await service.reconcileOrphans(in: tmpDir)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanCover.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptCover.path), "A take's cover is not an orphan")
     }
 
     // MARK: - PresetService

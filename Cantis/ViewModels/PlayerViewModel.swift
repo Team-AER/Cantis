@@ -102,6 +102,8 @@ final class PlayerViewModel {
             _ = playerService.hasActivePlayback
             _ = playerService.duration
             _ = loadedPath
+            // A cover made while the take plays replaces the artwork.
+            _ = loadedTrack?.coverFilePath
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.publishNowPlaying()
@@ -118,9 +120,11 @@ final class PlayerViewModel {
         }
         let title = loadedTrack?.title ?? URL(fileURLWithPath: loadedPath).deletingPathExtension().lastPathComponent
         let tags = loadedTrack?.tags ?? []
+        let cover = loadedTrack?.coverURL
         nowPlaying.update(.init(title: title, artist: "Cantis", duration: duration, elapsed: currentTime, isPlaying: isPlaying),
-                          artworkKey: loadedPath + "|" + title) {
-            NowPlayingSession.artwork {
+                          artworkKey: loadedPath + "|" + title + "|" + (cover?.lastPathComponent ?? "print")) {
+            if let cover, let artwork = NowPlayingSession.artwork(contentsOf: cover) { return artwork }
+            return NowPlayingSession.artwork {
                 ZStack {
                     StudioPalette.backdrop
                     RecordSleeve(name: title, tags: tags).padding(36)
