@@ -480,8 +480,9 @@ struct MobileLibraryView: View {
                                          open: { open(take, source: $0, wide: wide) })
                         // The drag sits inside the menu, so a take whose menu is already open can still be dragged
                         // away from it, the sleeve leaving the menu behind.
-                        .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil) {
-                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags).frame(width: 96, height: 96)
+                        .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil,
+                                                sleeve: 96) {
+                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags)
                         }
                         .contextMenu { takeMenu(take) }
                         .matchedTransitionSource(id: take.id, in: compactTransition)
@@ -619,8 +620,8 @@ struct MobileLibraryView: View {
         .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? StudioPalette.ink : .clear).allowsHitTesting(false) }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 11))
         // Inside the menu, so a row whose menu is already open can still be dragged away from it.
-        .mobileLibraryDraggable(available ? url : nil) {
-            RecordSleeve(name: recording.title, tags: []).frame(width: 80, height: 80)
+        .mobileLibraryDraggable(available ? url : nil, sleeve: 80) {
+            RecordSleeve(name: recording.title, tags: [])
         }
         .contextMenu { recordingMenu(recording, url: url, available: available) }
         .padding(.vertical, 3)
@@ -917,23 +918,59 @@ struct MobileLibraryView: View {
 }
 
 extension View {
-    /// Offers the audio file to drag targets in the app, such as a Mix lane or a Compose slot. Views without
-    /// playable audio stay put. The file is offered to this app only: it lives in the app's own container, and
-    /// offered to the system, a sleeve carried to the screen's edge on iPad (where the sidebar rail is) would be
-    /// taken as a request to open it in a new window, dimming the app mid-drag.
-    @ViewBuilder func mobileLibraryDraggable<Preview: View>(_ url: URL?, @ViewBuilder preview: () -> Preview) -> some View {
+    /// Offers the audio file to drag targets in the app, such as a Mix lane or a Compose slot, as a sleeve `sleeve`
+    /// points square. Views without playable audio stay put.
+    @ViewBuilder func mobileLibraryDraggable<Preview: View>(_ url: URL?, sleeve: CGFloat,
+                                                            @ViewBuilder preview: @escaping () -> Preview) -> some View {
         if let url {
-            onDrag {
+            modifier(MobileLibraryDrag(url: url, sleeve: sleeve, preview: preview))
+        } else {
+            self
+        }
+    }
+}
+
+/// A Library sleeve lifted for dragging.
+private struct MobileLibraryDrag<Preview: View>: ViewModifier {
+    let url: URL
+    let sleeve: CGFloat
+    let preview: () -> Preview
+    /// Counts drags let go on nothing, so the source settles back once for each.
+    @State private var settles = 0
+    @State private var settled: DragSession.ID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .keyframeAnimator(initialValue: 1.0, trigger: settles) { source, scale in
+                source.scaleEffect(reduceMotion ? 1 : scale)
+            } keyframes: { _ in
+                // Set back down: pressed in on the quick curve, then home on the selection spring.
+                CubicKeyframe(0.96, duration: 0.11)
+                SpringKeyframe(1.0, duration: 0.32, spring: Spring(duration: 0.32, bounce: 0.08))
+            }
+            .onDrag {
+                // Offered to this app only: the file lives in the app's own container, and offered to the system,
+                // a sleeve carried to the screen's edge on iPad (where the sidebar rail is) would be taken as a
+                // request to open it in a new window, dimming the app mid-drag.
                 let provider = NSItemProvider()
                 provider.registerObject(url as NSURL, visibility: .ownProcess)
                 provider.suggestedName = url.deletingPathExtension().lastPathComponent
                 return provider
             } preview: {
-                preview()
+                preview().frame(width: sleeve, height: sleeve)
             }
-        } else {
-            self
-        }
+            .onDragSessionUpdated { session in
+                // A drag let go on nothing: once the lifted sleeve has faded, the source settles back into place,
+                // once per drag. UIKit runs the fade and reports the end only after it, so the settle follows it.
+                let operation: DropOperation? = switch session.phase {
+                case .ending(let operation), .ended(let operation): operation
+                default: nil
+                }
+                guard let operation, operation == .cancel || operation == .forbidden, settled != session.id else { return }
+                settled = session.id
+                settles &+= 1
+            }
     }
 }
 
