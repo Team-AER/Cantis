@@ -153,7 +153,7 @@ struct MobileLibraryView: View {
                         regularPlayer
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
-                    .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.panel, value: darkroom)
+                    .animation(reduceMotion ? nil : MobileStudioMotion.panel, value: darkroom)
                 } else if wide {
                     collection(wide: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

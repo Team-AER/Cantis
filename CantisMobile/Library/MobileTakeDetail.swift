@@ -90,7 +90,7 @@ struct MobileTakeDetail: View {
                             .transition(.opacity)
                     }
                 }
-                .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: deskOpen)
+                .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: deskOpen)
             } else {
                 details(jacket: true, wide: wide)
             }
@@ -138,6 +138,10 @@ struct MobileTakeDetail: View {
         }
         .task(id: intelligence?.deskRequest) {
             guard let intelligence, intelligence.deskRequest == run.id else { return }
+            guard offersCover else {
+                intelligence.deskRequest = nil
+                return
+            }
             // Library's context menu opens the page first; the desk follows once the page has arrived.
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
@@ -223,8 +227,8 @@ struct MobileTakeDetail: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 30)))
             }
         }
-        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: open)
-        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: three)
+        .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: open)
+        .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: three)
     }
 
     private var coverActions: some View {
@@ -288,13 +292,14 @@ struct MobileTakeDetail: View {
     private func openDesk() {
         guard let intelligence else { return }
         coverSelection = nil
-        withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout) {
+        // Under Reduce Motion the page takes its new layout at once rather than travelling into it.
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.layout) {
             intelligence.openDesk(for: run)
         }
     }
 
     private func closeDesk() {
-        withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout) {
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.layout) {
             intelligence?.closeDesk()
         }
     }
