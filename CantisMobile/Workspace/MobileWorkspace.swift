@@ -97,6 +97,10 @@ struct MobileWorkspace: View {
     @State private var springTabFrame: CGRect?
     /// Counts destinations opened by a resting drag, for the mark's pulse and the haptic.
     @State private var springOpened = 0
+    /// The destination whose dwell is running, or has just opened it, while the drag stays on it.
+    @State private var springDwelling: MobileSection?
+    /// The icon rail's destinations in global coordinates, for the dwell ring drawn around them.
+    @State private var springRailFrames: [MobileSection: CGRect] = [:]
     @State private var tabBarDrop = MobileTabBarDropTarget()
     /// The sidebar's selection mark, which moves from one destination to the next.
     @Namespace private var navigationMark
@@ -193,7 +197,11 @@ struct MobileWorkspace: View {
         }
         .task(id: springTarget) {
             // Spring-loading: a drag of audio that rests on a destination opens it, so it can travel on to a target.
-            guard let target = springTarget, selection != target else { return }
+            guard let target = springTarget, selection != target else {
+                springDwelling = nil
+                return
+            }
+            springDwelling = target
             try? await Task.sleep(for: MobileSpringLoading.dwell)
             guard !Task.isCancelled, springTarget == target else { return }
             springOpened += 1
@@ -339,6 +347,9 @@ struct MobileWorkspace: View {
                         .frame(width: 48, height: 48)
                         .background { selectionMark(selected, shape: Circle()) }
                         .background { springMark(section, shape: Circle()) }
+                        // Where the dwell ring goes: the rail is narrower than a lifted sleeve, which hides the mark.
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { springRailFrames[section] = $0 }
+                        .onDisappear { springRailFrames[section] = nil }
                         .help(section.rawValue)
                         .transition(.opacity)
                 } else {
@@ -388,6 +399,15 @@ struct MobileWorkspace: View {
             MobileSpringMark(shape: Capsule(), opened: springOpened)
                 .frame(width: tab.width - 4, height: tab.height - 4)
                 .position(x: tab.midX - frame.minX, y: tab.midY - frame.minY)
+                .transition(.opacity)
+        }
+        // A tab and a rail icon are smaller than the sleeve resting on them, so the dwell also draws a ring that
+        // reaches past the sleeve and fills as the page gets ready to open.
+        if let dwelling = springDwelling, springTarget == dwelling,
+           let item = springTabFrame ?? springRailFrames[dwelling] {
+            MobileSpringRing(opened: springOpened)
+                .id(dwelling)
+                .position(x: item.midX - frame.minX, y: item.midY - frame.minY)
                 .transition(.opacity)
         }
     }

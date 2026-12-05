@@ -37,11 +37,46 @@ struct MobileSpringMark<S: InsettableShape>: View {
     }
 }
 
+/// The dwell made visible where a lifted sleeve covers the destination: a ring a little wider than the sleeve,
+/// centred on the destination, that fills over the dwell and pulses once as the page opens. Reduce Motion shows it
+/// filled, without the sweep or the pulse.
+struct MobileSpringRing: View {
+    /// Counts completed dwells, so each opening pulses once.
+    let opened: Int
+    /// Wider than the 96 pt sleeve, so the ring shows around it.
+    static let diameter: CGFloat = 124
+    @State private var fill = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(StudioPalette.cobalt.opacity(0.28), lineWidth: 3)
+            Circle().trim(from: 0, to: fill)
+                .stroke(StudioPalette.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: Self.diameter, height: Self.diameter)
+        .keyframeAnimator(initialValue: 1.0, trigger: opened) { ring, scale in
+            ring.scaleEffect(reduceMotion ? 1 : scale)
+        } keyframes: { _ in
+            CubicKeyframe(1.06, duration: 0.11)
+            SpringKeyframe(1.0, duration: 0.32, spring: Spring(duration: 0.32, bounce: 0.08))
+        }
+        .onAppear {
+            let dwell = Double(MobileSpringLoading.dwell.components.attoseconds) / 1e18
+                + Double(MobileSpringLoading.dwell.components.seconds)
+            withAnimation(reduceMotion ? nil : .linear(duration: dwell)) { fill = 1 }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Lets a phone's tab bar take part in spring-loading. The bar is the system's, so instead of changing it this
-/// listens for drags over it and reports which destination a drag of audio rests on, with that tab's frame in
+/// listens for drags over its tabs and reports which destination a drag of audio rests on, with that tab's frame in
 /// the window for the workspace to mark. A drop on Mix adds the audio to the mix, as on the Mac.
 @MainActor final class MobileTabBarDropTarget: NSObject, UIDropInteractionDelegate {
-    /// The destinations along the bar, leading to trailing.
+    /// The destinations along the bar, leading to trailing or top to bottom.
     var sections: [MobileSection] = []
     /// The destination a drag of audio rests on and its tab's frame in the window, or nil once it leaves.
     var hovered: (MobileSection?, CGRect?) -> Void = { _, _ in }
@@ -49,14 +84,30 @@ struct MobileSpringMark<S: InsettableShape>: View {
     var dropped: (MobileSection, [URL]) -> Bool = { _, _ in false }
 
     private weak var bar: UITabBar?
+    /// The view holding the bar's tab buttons, which is where drags over the tabs arrive.
+    private weak var host: UIView?
     private lazy var interaction = UIDropInteraction(delegate: self)
     private var current: MobileSection?
 
-    /// Listens on `bar`, once. A bar that has been replaced stops being listened to.
+    /// Listens on the tabs of `bar`, once. Tabs that have been replaced stop being listened to.
+    ///
+    /// A bar along the bottom holds its tab buttons. A bar along the side of the window, as on a closed iPhone Duo,
+    /// is an empty strip, and its buttons sit on a floating platter elsewhere in the window; drags over them never
+    /// reach the bar, so the listening goes to the view that holds them.
     func attach(to bar: UITabBar) {
-        guard self.bar !== bar else { return }
-        self.bar?.removeInteraction(interaction)
-        bar.addInteraction(interaction)
+        guard let window = bar.window else { return }
+        let area = bar.convert(bar.bounds, to: window)
+        let host: UIView? = if Self.tabButtons(in: bar, area: area, window: window).count == sections.count {
+            bar
+        } else {
+            Self.tabButtons(in: window, area: area, window: window).count == sections.count
+                ? Self.commonAncestor(of: Self.tabControls(in: window, area: area, window: window).map(\.view))
+                : nil
+        }
+        guard let host, host !== self.host else { return }
+        self.host?.removeInteraction(interaction)
+        host.addInteraction(interaction)
+        self.host = host
         self.bar = bar
     }
 
@@ -65,9 +116,9 @@ struct MobileSpringMark<S: InsettableShape>: View {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
-        guard let bar, let window = bar.window else { return UIDropProposal(operation: .cancel) }
+        guard let window = host?.window else { return UIDropProposal(operation: .cancel) }
         let point = session.location(in: window)
-        let tab = tabs(in: bar, window: window).first { $0.frame.insetBy(dx: -4, dy: -8).contains(point) }
+        let tab = tabs(in: window).first { $0.frame.insetBy(dx: -4, dy: -8).contains(point) }
         let section = tab.flatMap { MobileSpringLoading.destinations.contains($0.section) ? $0.section : nil }
         if section != current {
             current = section
@@ -95,24 +146,48 @@ struct MobileSpringMark<S: InsettableShape>: View {
         hovered(nil, nil)
     }
 
-    /// The bar's tab buttons in the window, matched to destinations by their order along the bar.
-    private func tabs(in bar: UITabBar, window: UIWindow) -> [(section: MobileSection, frame: CGRect)] {
-        let barFrame = bar.convert(bar.bounds, to: window)
-        let buttons = Self.views(in: bar).compactMap { view -> CGRect? in
+    /// The tab buttons in the window, matched to destinations by their order along the bar.
+    private func tabs(in window: UIWindow) -> [(section: MobileSection, frame: CGRect)] {
+        guard let bar, let host else { return [] }
+        let area = bar.convert(bar.bounds, to: window)
+        let frames = Self.tabButtons(in: host, area: area, window: window).map(\.frame)
+            .sorted { area.width >= area.height ? $0.minX < $1.minX : $0.minY < $1.minY }
+        guard frames.count == sections.count else { return [] }
+        return Array(zip(sections, frames))
+    }
+
+    /// The tab-sized controls under `root` that sit within the bar's `area`. A tab can have more than one: nested
+    /// controls, or the platter's copy of its buttons for the selection.
+    private static func tabControls(in root: UIView, area: CGRect,
+                                    window: UIWindow) -> [(view: UIView, frame: CGRect)] {
+        views(in: root).compactMap { view -> (view: UIView, frame: CGRect)? in
             guard view is UIControl, !view.isHidden, view.alpha > 0.01 else { return nil }
             let rect = view.convert(view.bounds, to: window)
-            guard rect.width <= 160, rect.height <= 120, barFrame.contains(CGPoint(x: rect.midX, y: rect.midY))
+            guard rect.width <= 160, rect.height <= 120, area.contains(CGPoint(x: rect.midX, y: rect.midY))
             else { return nil }
-            return rect
+            return (view, rect)
         }
-        // Nested controls can report the same tab twice; keep the outermost frame per tab.
-        let distinct = buttons.sorted { $0.width * $0.height > $1.width * $1.height }
-            .reduce(into: [CGRect]()) { kept, rect in
-                if !kept.contains(where: { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }) { kept.append(rect) }
+    }
+
+    /// The tab buttons under `root` within the bar's `area`, one per tab: the outermost of each tab's controls.
+    private static func tabButtons(in root: UIView, area: CGRect,
+                                   window: UIWindow) -> [(view: UIView, frame: CGRect)] {
+        tabControls(in: root, area: area, window: window)
+            .sorted { $0.frame.width * $0.frame.height > $1.frame.width * $1.frame.height }
+            .reduce(into: []) { kept, button in
+                let middle = CGPoint(x: button.frame.midX, y: button.frame.midY)
+                if !kept.contains(where: { $0.frame.contains(middle) }) { kept.append(button) }
             }
-            .sorted { $0.minX < $1.minX }
-        guard distinct.count == sections.count else { return [] }
-        return Array(zip(sections, distinct))
+    }
+
+    /// The nearest view holding all of `views`.
+    private static func commonAncestor(of views: [UIView]) -> UIView? {
+        guard var ancestor = views.first?.superview else { return nil }
+        while !views.allSatisfy({ $0.isDescendant(of: ancestor) }) {
+            guard let parent = ancestor.superview else { return nil }
+            ancestor = parent
+        }
+        return ancestor
     }
 
     private static func views(in root: UIView) -> [UIView] {
