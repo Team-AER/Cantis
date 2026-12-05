@@ -244,6 +244,17 @@ struct CantisApp: App {
             }
         }
 
+        #if DEBUG
+        // `--ui-layout-audit --ui-intelligence-preview`: a temporary window for the Apple Intelligence pieces.
+        Window("Apple Intelligence Preview", id: IntelligencePreview.windowID) {
+            IntelligencePreview()
+                .studioDemoEnvironment()
+                .studioDemoWindowGuard()
+        }
+        .defaultSize(width: 1000, height: 860)
+        .defaultLaunchBehavior(IntelligencePreview.isEnabled ? .presented : .suppressed)
+        #endif
+
         Settings {
             SettingsView()
                 .environment(settingsViewModel)
