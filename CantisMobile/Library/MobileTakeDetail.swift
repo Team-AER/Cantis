@@ -52,9 +52,6 @@ struct MobileTakeDetail: View {
     @State private var photo: PhotosPickerItem?
     @State private var coverError: String?
     @State private var coversMade = 0
-    /// The desk sheet's content height, which its first detent fits so Use cover is always in reach.
-    @State private var deskSheetHeight: CGFloat = 460
-    @State private var deskSheetWidth: CGFloat = 350
 
     /// Where an unfolded iPhone Duo's hinge splits the page, as the leading half's width, or nil when no hinge
     /// crosses it with room for a half on either side. Split, the page reads as a spread: the jacket and its
@@ -134,7 +131,6 @@ struct MobileTakeDetail: View {
         .sheet(isPresented: $showingDetails) {
             NavigationStack { detailSheet }
         }
-        .sheet(isPresented: deskSheetBinding) { deskSheet }
         .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image]) { result in
             if case .success(let url) = result { adoptFile(url) }
@@ -200,14 +196,6 @@ struct MobileTakeDetail: View {
         return intelligence.offersCovers && run.status == .complete
     }
 
-    /// A phone, or a closed iPhone Duo: the crate rises in a sheet over the page's foot with the guidance under it,
-    /// the jacket in view above. Wider pages keep the desk on the page.
-    /// Image Playground is never shown in a sheet: on its route the desk stays on the page, under the jacket.
-    private var deskAsSheet: Bool { sizeClass != .regular && hingeSplit == nil && !drawsInPlayground }
-
-    private var deskSheetBinding: Binding<Bool> {
-        Binding(get: { deskOpen && deskAsSheet }, set: { if !$0 && deskOpen { closeDesk() } })
-    }
 
     /// Apple Intelligence is drawing this take's cover, on its desk or because it was just made.
     private var coverWorking: Bool {
@@ -222,9 +210,11 @@ struct MobileTakeDetail: View {
     ///   guidance side by side.
     /// - 560 pt and more: the crate under the jacket, the inspector beside them.
     /// - An open iPhone Duo: the crate under the jacket in this half; the inspector takes the other.
-    /// - Narrower: the crate under the jacket and the guidance under the crate.
+    /// - Narrower (iPhone, a closed iPhone Duo): the crate under the jacket and the guidance under the crate, in a
+    ///   crate just tall enough for the fanned sleeves, and the page scrolls to them.
+    /// The desk is never a sheet: it opens on the page, in the same window, on every form factor and route.
     private func jacketBlock(wide: Bool, room: CGFloat) -> some View {
-        let open = deskOpen && !deskAsSheet
+        let open = deskOpen
         let columns = open && hingeSplit == nil && room >= 560 && !typeSize.isAccessibilitySize
         let three = columns && room >= 880
         let arrive: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 14))
@@ -242,9 +232,11 @@ struct MobileTakeDetail: View {
                     if !columns && hingeSplit == nil, let artist = intelligence?.artist {
                         MobileCoverHeader(artist: artist, close: closeDesk).transition(arrive)
                     }
-                    coverCrate.frame(height: crateHeight(columns || hingeSplit != nil ? 250 : 270)).transition(arrive)
+                    coverCrate.frame(height: crateHeight(columns || hingeSplit != nil ? 250 : compactCrateHeight(room)))
+                        .transition(arrive)
                     if !columns && hingeSplit == nil, let artist = intelligence?.artist {
                         MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: use)
+                            .id(Self.deskAnchor)
                             .transition(arrive)
                     }
                 } else if !open && run.status == .complete {
@@ -328,44 +320,10 @@ struct MobileTakeDetail: View {
         }
     }
 
-    /// iPhone and a closed Duo: the crate on top and the guidance below, in a sheet at half height so the jacket
-    /// stays in view above it; it can be pulled up for more room.
-    private var deskSheet: some View {
-        ScrollView {
-            if let intelligence {
-                VStack(alignment: .leading, spacing: 12) {
-                    MobileCoverHeader(artist: intelligence.artist, close: closeDesk)
-                    coverCrate.frame(height: sheetCrateHeight + noteRoom)
-                    MobileCoverGuidance(artist: intelligence.artist, selection: coverSelection, arrangement: .row,
-                                        use: use)
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 14)
-                .padding(.bottom, 20)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: {
-                    deskSheetHeight = $0.height
-                    deskSheetWidth = $0.width - 40
-                }
-            }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        // The first detent fits the crate and its guidance, so the jacket stays in view above and Use cover is in
-        // reach on a short screen such as a closed iPhone Duo's.
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(deskSheetHeight + 8), .large])
-        .presentationDragIndicator(.visible)
-        // The studio's panel, a step up from the page, so the sheet's edge reads against the page beneath.
-        .presentationBackground(StudioPalette.panel)
-        .presentationBackgroundInteraction(.enabled(upThrough: .height(deskSheetHeight + 8)))
-        .presentationContentInteraction(.scrolls)
-        .tint(StudioPalette.ink)
-        .preferredColorScheme(.dark)
-        .sensoryFeedback(.selection, trigger: coverSelection) { old, new in old != nil && new != nil }
-    }
-
-    /// Just tall enough for four sleeves fanned across the sheet's width, with room for the chosen one's lift, so the
-    /// sheet's first detent stays low and the jacket stays in view.
-    private var sheetCrateHeight: CGFloat {
-        let side = deskSheetWidth / (1 + 0.6 * CGFloat(CoverArtist.candidateCount - 1)) * 0.94
+    /// Just tall enough for four sleeves fanned across a phone's width, with room for the chosen one's lift, so the
+    /// desk stays compact under the jacket.
+    private func compactCrateHeight(_ room: CGFloat) -> CGFloat {
+        let side = room / (1 + 0.6 * CGFloat(CoverArtist.candidateCount - 1)) * 0.94
         return min(max(side * 1.42, 150), 230)
     }
 
@@ -442,15 +400,14 @@ struct MobileTakeDetail: View {
         use(candidate.image, actionName: candidate.source == .chosen ? "Choose Cover" : "Use Cover")
     }
 
-    /// Closes the desk, and once the crate (or its sheet) has gone the jacket develops into the cover, as one change
-    /// on the scene's undo history.
+    /// Closes the desk, and once the crate has gone the jacket develops into the cover, as one change on the scene's
+    /// undo history.
     private func use(_ image: CGImage, actionName: String = "Use Cover") {
         guard let intelligence else { return }
-        let fromSheet = deskSheetBinding.wrappedValue
         closeDesk()
         Task {
-            // The crate drops away, or the sheet slides down, before the develop plays on the jacket in full view.
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? (fromSheet ? 350 : 0) : (fromSheet ? 480 : 140)))
+            // The crate drops away before the develop plays on the jacket in full view.
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 140))
             do {
                 try await intelligence.setCover(image, for: run.id, actionName: actionName, undoManager: undoManager)
                 coversMade += 1
@@ -525,6 +482,7 @@ struct MobileTakeDetail: View {
     }
 
     private func details(jacket showsJacket: Bool, wide: Bool) -> some View {
+        ScrollViewReader { reader in
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
                 title(jacket: showsJacket, wide: wide)
@@ -544,18 +502,34 @@ struct MobileTakeDetail: View {
             .padding(.top, wide || !showsJacket ? 28 : 10)
             .padding(.bottom, 24)
         }
+        .onChange(of: deskOpen) { _, open in
+            // The desk opens under the jacket; the page glides down so its crate and guidance are in view, with
+            // as much of the jacket above as the screen leaves room for.
+            guard open, showsJacket else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 50 : 380))
+                withAnimation(reduceMotion ? nil : MobileStudioMotion.layout) {
+                    // Short of the bottom edge, so Use cover clears the floating tab bar.
+                    reader.scrollTo(Self.deskAnchor, anchor: UnitPoint(x: 0.5, y: 0.8))
+                }
+            }
+        }
+        }
     }
+
+    private static let deskAnchor = "cover-desk"
 
     private func title(jacket showsJacket: Bool, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if showsJacket && !typeSize.isAccessibilitySize {
                 jacketBlock(wide: wide, room: pageFrame.width - (wide ? 56 : 40))
-            } else if showsJacket && deskOpen && !deskSheetBinding.wrappedValue, let artist = intelligence?.artist {
+            } else if showsJacket && deskOpen, let artist = intelligence?.artist {
                 // At accessibility sizes the page has no jacket; the desk's crate shows the covers.
                 VStack(alignment: .leading, spacing: 12) {
                     MobileCoverHeader(artist: artist, close: closeDesk)
                     coverCrate.frame(height: crateHeight(300))
                     MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: use)
+                        .id(Self.deskAnchor)
                 }
             }
             HStack {

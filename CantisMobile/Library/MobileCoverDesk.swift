@@ -6,11 +6,12 @@ import SwiftUI
 ///   prints them, with Apple Intelligence's caption for the sleeve beneath (`CoverCandidatePicker`).
 /// - `MobileCoverGuidance`: the musician's steering (mood, the studio's inks, motif, finish and "More like…"), then
 ///   Try again, Remix and Use cover. As a `.column` it is an inspector beside the crate (iPad, an open iPhone Duo's
-///   second half); as a `.row` it sits under the crate in a sheet (iPhone, a closed Duo).
+///   second half); as a `.row` it sits under the crate on the take page (iPhone, a closed Duo).
+///
+/// The desk is never a sheet or a pop-up: it opens on the take page, in the same window, on every form factor.
 ///
 /// Where Image Playground draws by hand, it stands inline in the crate's place (`ImagePlaygroundSurface` inside
-/// `CoverCandidatePicker`), seeded from the take; its Done develops the drawing onto the jacket. It is never shown
-/// as a sheet of its own. An image the musician chooses from Photos or Files comes to the same desk, plain and pressed
+/// `CoverCandidatePicker`), seeded from the take; its Done develops the drawing onto the jacket. An image the musician chooses from Photos or Files comes to the same desk, plain and pressed
 /// in a few inks.
 enum MobileCoverDesk {}
 
@@ -63,8 +64,8 @@ struct MobileCoverHeader: View {
 /// Apple Intelligence's art direction prefills the chips: mood, the studio's inks, motif and finish. A chip the
 /// musician sets wins over it and presses the set again at once; "More like…" asks Apple Intelligence to direct again.
 /// One facet shows at a time under a facet bar whose cobalt rule slides to it, and a dot marks the facets the musician
-/// has set. As a `.column` (an inspector) the chips wrap to its width and the actions sit at its foot; as a `.row` (a
-/// sheet) the chips scroll sideways so the sheet stays short enough to keep the jacket in view. With an image of the
+/// has set. As a `.column` (an inspector) the chips wrap to its width and the actions sit at its foot; as a `.row` (under
+/// the crate on a phone) the chips scroll sideways so the desk stays short enough to keep the jacket in view. With an image of the
 /// musician's own in the crate there's nothing to steer: a line says what the treatments are.
 struct MobileCoverGuidance: View {
     enum Arrangement { case column, row }
