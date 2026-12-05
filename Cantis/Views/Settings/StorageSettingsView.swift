@@ -283,7 +283,8 @@ private struct LeftoverConfirmation: View {
                         Text(StorageMeter.format(item.bytes)).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
-                .frame(minHeight: 160, maxHeight: 300)
+                // Tall enough for every row up to about six, then it scrolls.
+                .frame(height: min(260, CGFloat(leftovers.count) * 42 + 14))
                 .scrollContentBackground(.hidden)
                 .background(StudioPalette.panel, in: .rect(cornerRadius: 8))
             }

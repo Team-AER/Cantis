@@ -119,7 +119,7 @@ enum CoverQuality: String, CaseIterable, Identifiable, Codable, Sendable {
     var codec: String { "HEIC, up to \(maximumSide) px" }
 
     /// A typical cover, roughly.
-    var typicalBytes: Int64 { self == .efficient ? 140_000 : 520_000 }
+    var typicalBytes: Int64 { self == .efficient ? 50_000 : 200_000 }
 }
 
 /// What Cantis keeps when the musician brings in a recording.
