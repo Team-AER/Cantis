@@ -330,7 +330,9 @@ private struct LyricInkConcealment: ViewModifier {
     @Environment(\.lyricInkCovers) private var covered
 
     func body(content: Content) -> some View {
+        // The field's text comes back a beat after the ink starts to dissolve, so the two rarely show at once.
         content.opacity(covered ? 0 : 1).disabled(covered)
+            .animation(covered ? .easeOut(duration: 0.2) : .easeInOut(duration: 0.35).delay(0.18), value: covered)
     }
 }
 
@@ -344,6 +346,7 @@ private struct LyricInkOverlay: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The finished ink has dissolved into the field.
     @State private var handedOff = false
+    @State private var position = ScrollPosition(edge: .top)
 
     private var covering: Bool { phase != nil && !handedOff }
 
@@ -352,28 +355,29 @@ private struct LyricInkOverlay: ViewModifier {
             .environment(\.lyricInkCovers, covering)
             .overlay(alignment: .topLeading) {
                 if let phase, !handedOff {
-                    ScrollViewReader { scroller in
-                        ScrollView {
-                            LyricInk(sheet: sheet, phase: phase, font: font)
-                                .padding(insets)
-                                .id("ink")
-                            Color.clear.frame(height: 1).id("end")
-                        }
-                        .scrollIndicators(.hidden)
-                        .defaultScrollAnchor(.top, for: .alignment)
-                        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-                        .contentShape(Rectangle())
-                        .onTapGesture { if phase == .finished { handOff() } }
-                        .task(id: phase) {
-                            guard phase == .finished else { return }
-                            // Let the last line dry, return to the top where the editor's text begins, then hand back.
-                            try? await Task.sleep(for: .seconds(1.3))
-                            guard !Task.isCancelled else { return }
-                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) { scroller.scrollTo("ink", anchor: .top) }
-                            try? await Task.sleep(for: .seconds(reduceMotion ? 0.1 : 0.65))
-                            guard !Task.isCancelled else { return }
-                            handOff()
-                        }
+                    ScrollView {
+                        LyricInk(sheet: sheet, phase: phase, font: font)
+                            .padding(insets)
+                            // Follow the pen down as written lines outgrow the field.
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                                guard phase == .writing else { return }
+                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { position.scrollTo(edge: .bottom) }
+                            }
+                    }
+                    .scrollPosition($position)
+                    .scrollIndicators(.hidden)
+                    .defaultScrollAnchor(.top, for: .alignment)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if phase == .finished { handOff() } }
+                    .task(id: phase) {
+                        guard phase == .finished else { return }
+                        // Let the last line dry, return to the top where the editor's text begins, then hand back.
+                        try? await Task.sleep(for: .seconds(1.3))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) { position.scrollTo(edge: .top) }
+                        try? await Task.sleep(for: .seconds(reduceMotion ? 0.1 : 0.65))
+                        guard !Task.isCancelled else { return }
+                        handOff()
                     }
                     .transition(.opacity)
                 }
@@ -381,6 +385,7 @@ private struct LyricInkOverlay: ViewModifier {
             .animation(reduceMotion ? StudioMotion.reduced : .easeInOut(duration: 0.45), value: covering)
             .onChange(of: phase) { _, phase in
                 if phase == .writing || phase == nil { handedOff = false }
+                if phase == .writing { position = ScrollPosition(edge: .top) }
             }
     }
 
