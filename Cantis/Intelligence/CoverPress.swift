@@ -5,20 +5,25 @@ import Foundation
 /// Cantis's own press: renders a `CoverSpec` as a printed record sleeve, deterministically, on any device. Shared by
 /// the Mac and iPhone/iPad apps.
 ///
-/// The art is drawn with Core Graphics in a few inks (layered shapes, gradients, light and depth for each
-/// composition) and finished with a print texture through Core Image, which runs on the GPU: a halftone screen, grain,
-/// risograph misregistration or a clean press. The same spec, seed and variant always give the same sleeve. Variants
-/// move the composition (where the light sits, how high the horizon is, which way it faces) and the seed varies the
-/// details, so a set of candidates reads as one direction pressed several ways.
+/// Sleeves belong to the same family as the studio's preset prints (`RecordSleeve`): flat spot inks from the studio's
+/// palette, hard edges, big geometric shapes and plenty of paper. Each motif is abstracted the way a poster designer
+/// would draw it (rain as a rhythm of dashes, a city as blocks and windows on a grid, the sea as horizon bands, a planet
+/// as one disc and an offset ring) and the mood decides which ink is the ground, which draws the motif and how dense
+/// the marks are. The four variants are four different layouts of the same direction, not one layout jittered: a bold
+/// close-up that bleeds off the sleeve, a sparse one with a lot of negative space, a repeat, and an off-centre motif
+/// on a big colour field shaped by the composition. The seed moves details within a layout.
 ///
-/// `treat(_:with:seed:)` gives any image (a painted cover from Image Playground, or a photo the musician chose) the same
-/// finish: a tritone in the palette's inks, the print texture and a pressed edge, so it sits in the studio like a
-/// Cantis pressing. Neither ever draws lettering or people.
+/// The finish is printed into the ink layers rather than laid over a picture: risograph inks overprint and sit a hair
+/// off register, a halftone screens one ink only, and every sleeve gets a fine paper grain. There is no blur and no
+/// photographic gradient; a dreamy mood may print one stepped blend.
+///
+/// `treat(_:with:seed:)` gives any image (a painted cover from Image Playground, or a photo the musician chose) a
+/// finish in the spec's inks, so it sits in the studio like a Cantis pressing. Neither ever draws lettering or people.
 enum CoverPress {
     /// Sleeves are pressed at this many pixels on a side: enough for Now Playing and exported artwork.
     static let side = 1024
-    /// How many composition variants each spec has.
-    static let variants = 3
+    /// How many layouts each spec has: bold, sparse, repeat and colour field.
+    static let variants = 4
 
     /// Presses a sleeve. Safe to call off the main actor.
     static func render(_ spec: CoverSpec, seed: UInt64, variant: Int, side: Int = side) -> CGImage? {
@@ -31,16 +36,888 @@ enum CoverPress {
         // Draw top-down in a unit square.
         context.translateBy(x: 0, y: size)
         context.scaleBy(x: size, y: -size)
-        var plate = Plate(context: context, spec: spec, inks: Inks(spec), random: PressRandom(seed: seed ^ spec.hashSeed),
-                          variant: ((variant % variants) + variants) % variants, pixel: 1 / size)
-        plate.press()
+        let layout = Sheet.Layout(rawValue: ((variant % variants) + variants) % variants) ?? .bold
+        var sheet = Sheet(context: context, spec: spec, inks: SpotInks(spec), random: PressRandom(seed: seed ^ spec.hashSeed),
+                          layout: layout, pixel: 1 / size)
+        sheet.print()
         guard let art = context.makeImage() else { return nil }
-        return Finish.apply(spec.texture, to: art, inks: plate.inks, seed: seed, side: side) ?? art
+        return Finish.apply(spec.texture, to: art, seed: seed) ?? art
     }
 
     /// Gives an image the studio's print finish in the spec's inks.
     static func treat(_ image: CGImage, with spec: CoverSpec, seed: UInt64 = 1) -> CGImage? {
         Finish.treat(image, inks: Inks(spec), texture: spec.texture == .clean ? .grain : spec.texture, seed: seed, side: side)
+    }
+}
+
+// MARK: Spot inks under a mood
+
+/// The sleeve's flat inks: which of the palette's four is the ground, the colour field, the motif, its second ink and
+/// the fine detail, and how dense the marks are. The mood decides.
+struct SpotInks {
+    var ground: CoverInk
+    var field: CoverInk
+    var primary: CoverInk
+    var secondary: CoverInk
+    var key: CoverInk
+    /// How many marks a pattern makes, around 1.
+    var density: Double
+    /// Prints the ground as a stepped blend (a split fountain), for dreamy sleeves.
+    var blend: Bool
+
+    var lightGround: Bool { ground.luminance > 0.5 }
+
+    init(_ spec: CoverSpec) {
+        let s = spec.palette.spot
+        blend = false
+        switch spec.mood {
+        case .nocturnal:
+            ground = s.dark; field = s.hero; primary = s.light; secondary = s.accent; key = s.light; density = 0.9
+        case .golden:
+            ground = s.light.mixed(with: .gold, 0.3); field = s.accent; primary = s.hero; secondary = s.dark; key = s.dark
+            density = 1
+        case .bright:
+            ground = s.hero == s.dark ? s.light : s.hero; field = s.light; primary = s.hero == s.dark ? s.dark : s.light
+            secondary = s.accent; key = s.hero == s.dark ? s.dark : s.light; density = 1
+        case .hushed:
+            ground = s.light; field = s.light.mixed(with: s.hero, 0.2); primary = s.hero; secondary = s.accent; key = s.dark
+            density = 0.55
+        case .stormy:
+            ground = s.dark; field = s.dark.mixed(with: s.hero, 0.6); primary = s.light; secondary = s.hero; key = s.light
+            density = 1.35
+        case .dreamy:
+            ground = s.light; field = s.accent.mixed(with: s.light, 0.35); primary = s.hero; secondary = s.accent; key = s.dark
+            density = 0.75; blend = true
+        }
+        // A pale hero ink (blush, sand) can't draw on paper: it becomes the ground and the dark draws instead.
+        if primary.distance(to: ground) < 0.3, s.hero.luminance > 0.6 {
+            ground = s.hero; primary = s.dark; field = s.hero.mixed(with: s.dark, 0.18)
+        }
+        if secondary == primary { secondary = s.accent == primary ? s.hero : s.accent }
+    }
+}
+
+extension CoverInk {
+    /// How far apart two inks look, roughly: RGB distance weighted towards lightness.
+    func distance(to other: CoverInk) -> Double {
+        let dr = red - other.red, dg = green - other.green, db = blue - other.blue
+        return (0.3 * dr * dr + 0.45 * dg * dg + 0.25 * db * db).squareRoot() + abs(luminance - other.luminance) * 0.5
+    }
+}
+
+// MARK: The sheet
+
+/// One sleeve being printed, in unit coordinates with y down. Every mark is a flat path in one spot ink.
+private struct Sheet {
+    enum Layout: Int { case bold, sparse, pattern, field }
+    enum Role { case ground, field, primary, secondary, key }
+
+    let context: CGContext
+    let spec: CoverSpec
+    let inks: SpotInks
+    var random: PressRandom
+    let layout: Layout
+    let pixel: CGFloat
+    /// The inks the motif prints in, fitted to whatever it sits on.
+    var tone: [Role: CoverInk] = [:]
+
+    var c: CGContext { context }
+
+    init(context: CGContext, spec: CoverSpec, inks: SpotInks, random: PressRandom, layout: Layout, pixel: CGFloat) {
+        self.context = context
+        self.spec = spec
+        self.inks = inks
+        self.random = random
+        self.layout = layout
+        self.pixel = pixel
+        tone = [.ground: inks.ground, .field: inks.field, .primary: inks.primary, .secondary: inks.secondary, .key: inks.key]
+    }
+
+    mutating func print() {
+        ground()
+        switch layout {
+        case .bold: bold()
+        case .sparse: sparse()
+        case .pattern: pattern()
+        case .field: colourField()
+        }
+    }
+
+    // MARK: Inks and printing
+
+    func ink(_ role: Role) -> CoverInk { tone[role] ?? inks.primary }
+
+    /// Each drum sits a hair off register in a riso print.
+    func registration(_ role: Role) -> CGSize {
+        guard spec.texture == .riso else { return .zero }
+        switch role {
+        case .ground: return .zero
+        case .field: return CGSize(width: -0.0022, height: 0.0016)
+        case .primary: return .zero
+        case .secondary: return CGSize(width: 0.0034, height: -0.0024)
+        case .key: return CGSize(width: 0.0014, height: 0.0028)
+        }
+    }
+
+    /// The ink a halftone screens: one only.
+    var screened: Role { layout == .field ? .field : .secondary }
+
+    /// Prints a path in one ink. Riso inks overprint (multiply) on light grounds; the second ink always does.
+    func paint(_ path: CGPath, _ role: Role, overprint: Bool = false) {
+        let color = ink(role)
+        c.saveGState()
+        let offset = registration(role)
+        c.translateBy(x: offset.width, y: offset.height)
+        let multiplies = inks.lightGround && color.luminance < 0.82 && role != .ground
+            && (overprint || spec.texture == .riso)
+        if multiplies { c.setBlendMode(.multiply) }
+        if spec.texture == .halftone && role == screened {
+            c.addPath(path)
+            c.clip()
+            screen(path.boundingBoxOfPath, color)
+        } else {
+            c.addPath(path)
+            c.setFillColor(color.cgColor)
+            c.fillPath()
+        }
+        c.restoreGState()
+    }
+
+    /// A fine dot screen at 45° in one ink, like a single halftone plate.
+    func screen(_ rect: CGRect, _ color: CoverInk) {
+        let pitch: CGFloat = 0.0105
+        let radius = pitch * 0.4
+        c.setFillColor(color.cgColor)
+        let angle = CGFloat.pi / 4
+        let (cosA, sinA) = (cos(angle), sin(angle))
+        let reach = (rect.width + rect.height) * 0.75 + pitch
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        var u = -reach
+        while u <= reach {
+            var v = -reach
+            while v <= reach {
+                let x = center.x + u * cosA - v * sinA
+                let y = center.y + u * sinA + v * cosA
+                if x > rect.minX - radius, x < rect.maxX + radius, y > rect.minY - radius, y < rect.maxY + radius {
+                    c.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+                }
+                v += pitch
+            }
+            u += pitch
+        }
+        c.fillPath()
+    }
+
+    /// Picks motif inks that read on every surface they cross.
+    mutating func fit(on surfaces: [CoverInk]) {
+        let candidates = [inks.primary, inks.secondary, inks.key, inks.field, inks.ground, spec.palette.spot.hero,
+                          spec.palette.spot.accent, spec.palette.spot.light, spec.palette.spot.dark]
+        func reads(_ ink: CoverInk) -> Double { surfaces.map { ink.distance(to: $0) }.min() ?? 1 }
+        func best(_ preferred: CoverInk, avoiding: [CoverInk] = []) -> CoverInk {
+            if reads(preferred) >= 0.32 { return preferred }
+            return candidates.filter { !avoiding.contains($0) }.max { reads($0) < reads($1) } ?? preferred
+        }
+        let primary = best(inks.primary)
+        tone[.primary] = primary
+        tone[.secondary] = best(inks.secondary, avoiding: [primary])
+        tone[.key] = best(inks.key)
+    }
+
+    func stroked(_ path: CGPath, _ width: CGFloat, cap: CGLineCap = .butt) -> CGPath {
+        path.copy(strokingWithWidth: width, lineCap: cap, lineJoin: .miter, miterLimit: 4)
+    }
+
+    func disc(_ center: CGPoint, _ radius: CGFloat) -> CGPath {
+        CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), transform: nil)
+    }
+
+    func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGPath {
+        CGPath(rect: CGRect(x: x, y: y, width: w, height: h), transform: nil)
+    }
+
+    func polygon(_ points: [CGPoint]) -> CGPath {
+        let path = CGMutablePath()
+        path.addLines(between: points)
+        path.closeSubpath()
+        return path
+    }
+
+    func line(_ a: CGPoint, _ b: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: a)
+        path.addLine(to: b)
+        return path
+    }
+
+    /// Runs `body` with drawing clipped to `rect`.
+    func clipped(to rect: CGRect, _ body: () -> Void) {
+        c.saveGState()
+        c.clip(to: rect)
+        body()
+        c.restoreGState()
+    }
+
+    /// Runs `body` with drawing clipped outside `path`.
+    func cutting(_ path: CGPath, _ body: () -> Void) {
+        c.saveGState()
+        c.addRect(CGRect(x: -1, y: -1, width: 3, height: 3))
+        c.addPath(path)
+        c.clip(using: .evenOdd)
+        body()
+        c.restoreGState()
+    }
+
+    mutating func unit() -> CGFloat { CGFloat(random.unit()) }
+    mutating func between(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * unit() }
+    mutating func pick<T>(_ options: [T]) -> T { options[Int(random.next() % UInt64(options.count))] }
+    mutating func chance(_ p: Double) -> Bool { random.unit() < p }
+
+    // MARK: Ground
+
+    func ground() {
+        c.setFillColor(inks.ground.cgColor)
+        c.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard inks.blend else { return }
+        // A split fountain printed in steps: the ground falls towards the field ink in flat bands.
+        let steps = 7
+        for step in 1...steps {
+            let t = Double(step) / Double(steps)
+            let y = 0.3 + 0.7 * CGFloat(step - 1) / CGFloat(steps)
+            c.setFillColor(inks.ground.mixed(with: inks.field, t * 0.75).cgColor)
+            c.fill(CGRect(x: 0, y: y, width: 1, height: 1 - y))
+        }
+    }
+
+    // MARK: Layouts
+
+    /// Motifs that stand on a line rather than float.
+    var grounded: Bool { [.mountains, .city, .monolith, .sea].contains(spec.motif) }
+
+    /// One motif, very large and off-centre, cropped by the sleeve's edge, with a small counterpoint.
+    mutating func bold() {
+        fit(on: [inks.ground])
+        let left = chance(0.5)
+        let center: CGPoint
+        let size: CGFloat
+        switch spec.motif {
+        case .sun, .moon, .planet, .bloom:
+            center = CGPoint(x: left ? between(0.24, 0.36) : between(0.64, 0.76), y: between(0.56, 0.7))
+            size = between(1.05, 1.25)
+        case .mountains:
+            center = CGPoint(x: left ? 0.36 : 0.64, y: between(0.42, 0.5)); size = between(1.35, 1.55)
+        case .city:
+            center = CGPoint(x: left ? 0.34 : 0.66, y: between(0.5, 0.58)); size = between(1.2, 1.35)
+        case .sea:
+            center = CGPoint(x: 0.5, y: between(0.42, 0.52)); size = 1.2
+        case .monolith:
+            center = CGPoint(x: left ? between(0.3, 0.38) : between(0.62, 0.7), y: between(0.42, 0.5)); size = between(1.1, 1.25)
+        case .rain:
+            center = CGPoint(x: left ? 0.42 : 0.58, y: 0.5); size = 1.25
+        case .stars:
+            center = CGPoint(x: 0.5, y: 0.5); size = 1.1
+        }
+        motif(at: center, size: size, horizon: nil)
+        // A small, sharp counterpoint far from the motif, for scale.
+        if ![.stars, .rain, .sea].contains(spec.motif) { counterpoint(left: left) }
+    }
+
+    /// A small sharp dot far from the motif, for scale, on about half the sleeves.
+    mutating func counterpoint(left: Bool) {
+        let point = CGPoint(x: left ? between(0.8, 0.88) : between(0.12, 0.2), y: between(0.1, 0.18))
+        if chance(0.55) { paint(disc(point, between(0.016, 0.026)), .secondary) }
+    }
+
+    /// A small motif at a third, a hairline and a lot of paper.
+    mutating func sparse() {
+        fit(on: [inks.ground])
+        let left = chance(0.5)
+        if spec.motif == .rain {
+            // A narrow fall of dashes down one side, from the top edge.
+            let x = left ? between(0.18, 0.26) : between(0.74, 0.82)
+            rain(CGPoint(x: x, y: 0.36), between(0.16, 0.2), height: 0.76, columns: 4)
+            paint(box(left ? x + 0.18 : x - 0.18 - 0.12, 0.86, 0.12, max(pixel * 2.5, 0.0035)), .key)
+            return
+        }
+        let size = spec.motif == .stars ? between(0.36, 0.44) : between(0.22, 0.3)
+        let x = left ? between(0.26, 0.34) : between(0.66, 0.74)
+        let hairline = max(pixel * 2.5, 0.0035)
+        let ruled = spec.composition == .horizon || (spec.composition == .field && grounded)
+        switch ruled ? .horizon : spec.composition {
+        case .horizon:
+            let y = between(0.64, 0.74)
+            paint(box(0, y, 1, hairline), .key)
+            let center = grounded ? CGPoint(x: x, y: y - size * 0.45) : CGPoint(x: x, y: y - size * 0.62)
+            motif(at: center, size: size, horizon: nil)
+        case .fold:
+            let a = between(0.62, 0.78), b = a - between(0.22, 0.34)
+            paint(stroked(line(CGPoint(x: -0.1, y: left ? b : a), CGPoint(x: 1.1, y: left ? a : b)), hairline), .key)
+            motif(at: CGPoint(x: x, y: between(0.28, 0.36)), size: size, horizon: nil)
+        case .concentric:
+            let center = CGPoint(x: 0.5, y: 0.5)
+            paint(stroked(disc(center, between(0.36, 0.42)), hairline), .key)
+            motif(at: CGPoint(x: x, y: between(0.3, 0.38)), size: size, horizon: nil)
+        case .radial:
+            let corner = CGPoint(x: left ? 1.02 : -0.02, y: 1.02)
+            for index in 0..<3 {
+                let angle = (left ? CGFloat.pi : 0) + (left ? 1 : -1) * (0.32 + CGFloat(index) * 0.18)
+                let end = CGPoint(x: corner.x + cos(angle) * 1.6, y: corner.y - sin(angle) * 1.6)
+                paint(stroked(line(corner, end), hairline), .key)
+            }
+            motif(at: CGPoint(x: x, y: between(0.28, 0.34)), size: size, horizon: nil)
+        case .grid, .field:
+            // Crop marks at the module corners, Swiss style.
+            let module: CGFloat = 1 / 6
+            for (mx, my) in [(1, 1), (5, 1), (1, 5), (5, 5)] {
+                let p = CGPoint(x: CGFloat(mx) * module, y: CGFloat(my) * module)
+                paint(box(p.x - 0.018, p.y - hairline / 2, 0.036, hairline), .key)
+                paint(box(p.x - hairline / 2, p.y - 0.018, hairline, 0.036), .key)
+            }
+            motif(at: CGPoint(x: x, y: between(0.38, 0.62)), size: size, horizon: nil)
+        }
+        if ![.stars, .rain].contains(spec.motif) {
+            let point = CGPoint(x: left ? between(0.78, 0.86) : between(0.14, 0.22), y: between(0.16, 0.24))
+            paint(disc(point, 0.011), .secondary)
+        }
+    }
+
+    /// The motif's colour field, shaped by the composition, with the motif off-centre on its edge.
+    mutating func colourField() {
+        let flip = chance(0.5)
+        var anchor: CGPoint
+        var horizon: CGFloat?
+        let field: CGPath
+        switch spec.composition {
+        case .horizon:
+            let y = between(0.54, 0.66)
+            field = box(0, y, 1, 1.1 - y)
+            anchor = CGPoint(x: flip ? between(0.28, 0.36) : between(0.64, 0.72), y: y)
+            horizon = y
+        case .fold:
+            let a = between(0.4, 0.56), b = a + (flip ? 1 : -1) * between(0.22, 0.32)
+            field = polygon([CGPoint(x: -0.05, y: a), CGPoint(x: 1.05, y: b), CGPoint(x: 1.05, y: 1.05), CGPoint(x: -0.05, y: 1.05)])
+            // The motif stands where the fold runs low, so it has the sky above it.
+            let x: CGFloat = b > a ? 0.66 : 0.34
+            anchor = CGPoint(x: x, y: a + (b - a) * x)
+        case .field:
+            let w = between(0.54, 0.64)
+            field = flip ? box(1 - w, -0.05, w + 0.05, 1.1) : box(-0.05, -0.05, w + 0.05, 1.1)
+            anchor = CGPoint(x: flip ? 1 - w : w, y: between(0.36, 0.6))
+        case .grid:
+            let module: CGFloat = 1 / 6
+            let x0 = flip ? 2 * module : 0, y0 = chance(0.5) ? 2 * module : 0
+            field = box(x0 - (x0 == 0 ? 0.05 : 0), y0 - (y0 == 0 ? 0.05 : 0), 4 * module + 0.05, 4 * module + 0.05)
+            anchor = CGPoint(x: x0 == 0 ? 4 * module : x0, y: y0 == 0 ? 4 * module : y0)
+        case .concentric:
+            let center = CGPoint(x: flip ? between(0.66, 0.76) : between(0.24, 0.34), y: between(0.7, 0.8))
+            let radius = between(0.5, 0.58)
+            field = disc(center, radius)
+            let toward = atan2(0.36 - center.y, 0.5 - center.x)
+            anchor = CGPoint(x: center.x + cos(toward) * radius, y: center.y + sin(toward) * radius)
+        case .radial:
+            let corner = CGPoint(x: flip ? 1 : 0, y: 1)
+            let radius = between(0.74, 0.84)
+            field = disc(corner, radius)
+            let angle = flip ? -CGFloat.pi * 0.75 : -CGFloat.pi * 0.25
+            anchor = CGPoint(x: corner.x + cos(angle) * radius, y: corner.y + sin(angle) * radius)
+        }
+        paint(field, .field)
+        fit(on: [inks.ground, inks.field])
+        if spec.motif == .stars {
+            // The field is the night: stars reversed out of it in the paper, one large one on its edge.
+            c.saveGState()
+            c.addPath(field)
+            c.clip()
+            let count = Int(60 + 70 * inks.density)
+            for index in 0..<count {
+                let radius = index % 11 == 0 ? between(0.012, 0.02) : between(0.003, 0.008)
+                paint(disc(CGPoint(x: unit(), y: unit()), radius), .ground)
+            }
+            c.restoreGState()
+            paint(disc(anchor, between(0.06, 0.09)), .secondary)
+            return
+        }
+        if spec.motif == .rain {
+            // Rain falls the whole height of the sleeve, through the field's edge.
+            rain(CGPoint(x: anchor.x, y: 0.5), between(0.34, 0.44), height: 1.12, columns: pick([5, 6]))
+            return
+        }
+        var size = between(0.5, 0.62)
+        if grounded {
+            size = min(size, max(0.3, (anchor.y - 0.08) / 0.95))
+            // Grounded motifs stand on the field's edge.
+            anchor.y -= size * 0.45
+            if spec.motif == .sea { anchor = CGPoint(x: 0.5, y: (horizon ?? anchor.y + size * 0.45) + size * 0.1) }
+        }
+        motif(at: anchor, size: size, horizon: horizon)
+    }
+
+    // MARK: Motifs
+
+    mutating func motif(at center: CGPoint, size: CGFloat, horizon: CGFloat?) {
+        switch spec.motif {
+        case .sun: sun(center, size, horizon: horizon)
+        case .moon: moon(center, size)
+        case .mountains: mountains(center, size)
+        case .sea: sea(center, size)
+        case .city: city(center, size)
+        case .bloom: bloom(center, size)
+        case .planet: planet(center, size)
+        case .stars: stars(center, size)
+        case .rain: rain(center, size)
+        case .monolith: monolith(center, size)
+        }
+    }
+
+    /// Weight of a line for a motif of this size.
+    func weight(_ size: CGFloat, _ fraction: CGFloat) -> CGFloat { max(pixel * 2.5, size * fraction) }
+
+    /// A flat disc and a second disc overprinted off-centre; on a horizon, the half below the line prints in the
+    /// second ink.
+    mutating func sun(_ center: CGPoint, _ size: CGFloat, horizon: CGFloat?) {
+        let radius = size / 2
+        if let horizon {
+            clipped(to: CGRect(x: -1, y: -1, width: 3, height: horizon + 1)) { paint(disc(center, radius), .primary) }
+            clipped(to: CGRect(x: -1, y: horizon, width: 3, height: 3)) { paint(disc(center, radius), .secondary, overprint: true) }
+        } else {
+            paint(disc(center, radius), .primary)
+            let side: CGFloat = chance(0.5) ? 1 : -1
+            paint(disc(CGPoint(x: center.x + side * radius * 0.42, y: center.y + radius * 0.3), radius * 0.56), .secondary,
+                  overprint: true)
+        }
+    }
+
+    /// A crescent cut from a disc, and the whole moon in a hairline.
+    mutating func moon(_ center: CGPoint, _ size: CGFloat) {
+        let radius = size / 2
+        // The lit side faces into the sleeve.
+        let side: CGFloat = abs(center.x - 0.5) < 0.08 ? (chance(0.5) ? 1 : -1) : (center.x < 0.5 ? -1 : 1)
+        let cut = disc(CGPoint(x: center.x + side * radius * between(0.36, 0.5), y: center.y - radius * 0.16), radius * 0.92)
+        cutting(cut) { paint(disc(center, radius), .primary) }
+        paint(stroked(disc(center, radius), weight(size, 0.008)), .key)
+    }
+
+    /// Two or three overlapping flat triangles.
+    mutating func mountains(_ center: CGPoint, _ size: CGFloat) {
+        let base = center.y + size * 0.4
+        let w = size
+        let peak1 = CGPoint(x: center.x - w * between(0.02, 0.14), y: base - size * between(0.66, 0.78))
+        paint(polygon([CGPoint(x: center.x - w * 0.62, y: base), peak1, CGPoint(x: center.x + w * 0.44, y: base)]), .primary)
+        let peak2 = CGPoint(x: center.x + w * between(0.24, 0.34), y: base - size * between(0.42, 0.52))
+        paint(polygon([CGPoint(x: center.x - w * 0.12, y: base), peak2, CGPoint(x: center.x + w * 0.74, y: base)]), .secondary,
+              overprint: true)
+        if chance(0.5 * inks.density + 0.2) {
+            let peak3 = CGPoint(x: center.x - w * 0.5, y: base - size * 0.28)
+            paint(polygon([CGPoint(x: center.x - w * 0.78, y: base), peak3, CGPoint(x: center.x - w * 0.24, y: base)]), .key)
+        }
+    }
+
+    /// The sea as horizon bands in a designed rhythm, under a half-sunk disc when there's room for one.
+    mutating func sea(_ center: CGPoint, _ size: CGFloat) {
+        let sparse = layout == .sparse
+        let width = sparse ? size * 1.5 : 1.2
+        let x0 = sparse ? center.x - width / 2 : -0.1
+        let horizon = center.y - size * 0.1
+        if !sparse {
+            let x = center.x + (chance(0.5) ? 1 : -1) * size * between(0.18, 0.3)
+            clipped(to: CGRect(x: -1, y: -1, width: 3, height: horizon + 1)) {
+                paint(disc(CGPoint(x: x, y: horizon), size * between(0.16, 0.22)), .secondary)
+            }
+        }
+        // Thin, thin, broad: a beat that widens towards the viewer.
+        let rhythm: [CGFloat] = [0.012, 0.012, 0.034, 0.016, 0.06, 0.022, 0.1, 0.03, 0.16]
+        let gaps: [CGFloat] = [0.022, 0.03, 0.026, 0.034, 0.03, 0.04, 0.036, 0.05, 0.05]
+        var y = horizon
+        let accent = pick([2, 4])
+        for (index, thickness) in rhythm.enumerated() {
+            guard y < min(1.05, center.y + size * 0.7) else { break }
+            paint(box(x0, y, width, thickness * size * 1.6), index == accent ? .secondary : .primary)
+            y += (thickness + gaps[index]) * size * 1.6
+        }
+    }
+
+    /// Stacked blocks with windows on a grid.
+    mutating func city(_ center: CGPoint, _ size: CGFloat) {
+        let base = center.y + size * 0.45
+        var x = center.x - size / 2
+        let end = center.x + size / 2
+        let pitch = size * 0.052
+        let pane = pitch * 0.46
+        var index = 0
+        while x < end - size * 0.04 {
+            let w = min(end - x, size * between(0.1, 0.24))
+            let h = size * between(0.32, 0.95)
+            let role: Role = index % 3 == 1 ? .key : .primary
+            paint(box(x, base - h, w, h), role, overprint: role == .primary)
+            // Windows in rows and columns, some lit in the second ink, the rest cut out in paper.
+            if w > pitch * 2 {
+                var wy = base - h + pitch * 0.8
+                while wy < base - pitch {
+                    var wx = x + (w - CGFloat(Int(w / pitch)) * pitch) / 2 + (pitch - pane) / 2
+                    while wx + pane < x + w - pitch * 0.2 {
+                        if chance(0.38 * inks.density) {
+                            paint(box(wx, wy, pane, pane), chance(0.35) ? .secondary : .ground)
+                        }
+                        wx += pitch
+                    }
+                    wy += pitch
+                }
+            }
+            x += w + (chance(0.3) ? size * 0.02 : 0)
+            index += 1
+        }
+    }
+
+    /// Petals as half discs fanned around a centre, like a pinwheel cut from paper, in two inks.
+    mutating func bloom(_ center: CGPoint, _ size: CGFloat) {
+        let count = pick([6, 8])
+        let length = size / 2
+        let rotation = between(0, .pi)
+        for index in 0..<count {
+            let angle = rotation + CGFloat(index) * 2 * .pi / CGFloat(count)
+            paint(petal(center, length: length, angle: angle), index % 2 == 0 ? .primary : .secondary, overprint: true)
+        }
+        paint(disc(center, length * 0.12), .key)
+    }
+
+    /// A half disc whose straight edge runs out from the centre.
+    func petal(_ center: CGPoint, length: CGFloat, angle: CGFloat) -> CGPath {
+        let mid = CGPoint(x: center.x + cos(angle) * length / 2, y: center.y + sin(angle) * length / 2)
+        let path = CGMutablePath()
+        path.move(to: center)
+        path.addArc(center: mid, radius: length / 2, startAngle: angle + .pi, endAngle: angle, clockwise: false)
+        path.closeSubpath()
+        return path
+    }
+
+    /// One disc and an offset ring that passes behind it and in front.
+    mutating func planet(_ center: CGPoint, _ size: CGFloat) {
+        let radius = size * 0.34
+        let side: CGFloat = chance(0.5) ? 1 : -1
+        let ringCenter = CGPoint(x: center.x + side * radius * 0.34, y: center.y - radius * 0.26)
+        let ring = stroked(disc(ringCenter, radius * 1.5), weight(size, 0.03))
+        paint(ring, .secondary, overprint: true)
+        paint(disc(center, radius), .primary)
+        // The near side of the ring crosses in front of the disc.
+        c.saveGState()
+        let a = CGPoint(x: center.x - 2, y: center.y + side * 2 * 0.55)
+        let b = CGPoint(x: center.x + 2, y: center.y - side * 2 * 0.55)
+        c.addPath(polygon([a, b, CGPoint(x: b.x, y: b.y + 4), CGPoint(x: a.x, y: a.y + 4)]))
+        c.clip()
+        paint(ring, .secondary, overprint: true)
+        c.restoreGState()
+    }
+
+    /// A sparse field of dots, a few larger, one in the second ink, and a hairline constellation.
+    mutating func stars(_ center: CGPoint, _ size: CGFloat) {
+        if layout == .bold { return constellation(center, size) }
+        let count = Int((10 + 26 * inks.density) * Double(min(1.2, size / 0.6)))
+        var placed: [CGPoint] = []
+        var attempts = 0
+        while placed.count < count && attempts < count * 30 {
+            attempts += 1
+            let p = CGPoint(x: center.x + (unit() - 0.5) * size, y: center.y + (unit() - 0.5) * size)
+            guard placed.allSatisfy({ hypot($0.x - p.x, $0.y - p.y) > size * 0.06 }) else { continue }
+            placed.append(p)
+        }
+        // Join four neighbours with a hairline.
+        if placed.count > 6 {
+            let start = Int(random.next() % UInt64(placed.count))
+            var chain = [placed[start]]
+            var pool = placed
+            pool.remove(at: start)
+            for _ in 0..<3 {
+                guard let last = chain.last, let next = pool.min(by: { hypot($0.x - last.x, $0.y - last.y) < hypot($1.x - last.x, $1.y - last.y) })
+                else { break }
+                chain.append(next)
+                pool.removeAll { $0 == next }
+            }
+            let path = CGMutablePath()
+            path.addLines(between: chain)
+            paint(stroked(path, max(pixel * 1.5, 0.0016)), .key)
+        }
+        for (index, p) in placed.enumerated() {
+            let big = index % 9 == 0
+            let radius = big ? max(0.012, size * between(0.016, 0.024)) : max(0.0045, size * between(0.004, 0.009))
+            paint(disc(p, radius), .primary)
+        }
+        if let feature = placed.dropFirst(2).first {
+            paint(disc(feature, max(0.016, size * 0.03)), .secondary)
+        }
+    }
+
+    /// A constellation seen close: a handful of big stars joined by firm lines, one of them a large disc in the
+    /// second ink, with fine dust between.
+    mutating func constellation(_ center: CGPoint, _ size: CGFloat) {
+        var stars: [CGPoint] = []
+        var attempts = 0
+        while stars.count < 7 && attempts < 400 {
+            attempts += 1
+            let p = CGPoint(x: between(0.1, 0.9), y: between(0.1, 0.9))
+            if stars.allSatisfy({ hypot($0.x - p.x, $0.y - p.y) > 0.22 }) { stars.append(p) }
+        }
+        stars.sort { $0.x < $1.x }
+        let path = CGMutablePath()
+        path.addLines(between: stars)
+        paint(stroked(path, max(pixel * 2.5, 0.006)), .key)
+        for _ in 0..<Int(30 * inks.density) {
+            paint(disc(CGPoint(x: unit(), y: unit()), max(0.004, pixel * 2)), .primary)
+        }
+        let feature = Int(random.next() % UInt64(max(1, stars.count)))
+        for (index, star) in stars.enumerated() {
+            if index == feature {
+                paint(disc(star, between(0.11, 0.16)), .secondary)
+            } else {
+                paint(disc(star, between(0.022, 0.05)), .primary)
+            }
+        }
+    }
+
+    /// A rhythm of vertical dashes in columns, one column in the second ink.
+    mutating func rain(_ center: CGPoint, _ size: CGFloat, height: CGFloat? = nil, columns fixed: Int? = nil) {
+        let columns = fixed ?? max(5, Int(7 + 6 * inks.density))
+        let tall = height ?? size
+        let pitch = size / CGFloat(columns)
+        let width = max(pixel * 3, min(pitch * 0.2, 0.016))
+        let beat: [CGFloat] = [0.075, 0.03, 0.12, 0.03, 0.05]
+        let scale = max(size, 0.6)
+        let accent = Int(random.next() % UInt64(columns))
+        for column in 0..<columns {
+            let x = center.x - size / 2 + pitch * (CGFloat(column) + 0.5)
+            var y = center.y - tall / 2 - unit() * scale * 0.1
+            var step = Int(random.next() % 5)
+            while y < center.y + tall / 2 {
+                let length = min(beat[step % beat.count] * scale, center.y + tall / 2 - y)
+                paint(box(x - width / 2, y, width, length), column == accent ? .secondary : .primary)
+                y += length + scale * 0.035
+                step += 1
+            }
+        }
+    }
+
+    /// A tall slab with its echo overprinted, on a baseline.
+    mutating func monolith(_ center: CGPoint, _ size: CGFloat) {
+        let w = size * 0.26, h = size * 0.92
+        let base = center.y + size * 0.46
+        let side: CGFloat = chance(0.5) ? 1 : -1
+        paint(box(center.x - w / 2 + side * w * 0.42, base - h * 0.82, w, h * 0.82), .secondary, overprint: true)
+        paint(box(center.x - w / 2, base - h, w, h), .primary)
+        paint(box(center.x - size * 0.7, base, size * 1.4, weight(size, 0.006)), .key)
+    }
+
+    // MARK: Repeats
+
+    mutating func pattern() {
+        fit(on: [inks.ground])
+        switch spec.motif {
+        case .sun: sunrise()
+        case .moon: phases()
+        case .mountains: ranges()
+        case .sea: waves()
+        case .city: windows()
+        case .bloom: blooms()
+        case .planet: orbits()
+        case .stars: constellationGrid()
+        case .rain: downpour()
+        case .monolith: equalizer()
+        }
+    }
+
+    /// A grid of discs rising over a line, cell by cell, one already up in the second ink.
+    mutating func sunrise() {
+        let n = pick([3, 4])
+        let cell = 0.84 / CGFloat(n)
+        let radius = cell * 0.36
+        let accent = Int(random.next() % UInt64(n * n))
+        let hairline = max(pixel * 2, 0.003)
+        for row in 0..<n {
+            for col in 0..<n {
+                let index = row * n + col
+                let center = CGPoint(x: 0.08 + cell * (CGFloat(col) + 0.5), y: 0.08 + cell * (CGFloat(row) + 0.5))
+                let t = CGFloat(index + 1) / CGFloat(n * n)
+                let horizon = center.y - radius + 2 * radius * t
+                if index == accent {
+                    paint(disc(center, radius), .secondary)
+                } else {
+                    clipped(to: CGRect(x: 0, y: 0, width: 1, height: horizon)) { paint(disc(center, radius), .primary) }
+                }
+                paint(box(center.x - radius * 1.25, horizon, radius * 2.5, hairline), .key)
+            }
+        }
+    }
+
+    /// The moon's phases on a grid.
+    mutating func phases() {
+        let n = pick([3, 4])
+        let cell = 0.84 / CGFloat(n)
+        let radius = cell * 0.36
+        for row in 0..<n {
+            for col in 0..<n {
+                let index = row * n + col
+                let center = CGPoint(x: 0.08 + cell * (CGFloat(col) + 0.5), y: 0.08 + cell * (CGFloat(row) + 0.5))
+                let t = CGFloat(index) / CGFloat(n * n - 1)
+                let offset = (t * 2 - 1) * radius * 1.9
+                if abs(offset) < radius * 0.12 {
+                    paint(disc(center, radius), .secondary)
+                } else {
+                    cutting(disc(CGPoint(x: center.x + offset, y: center.y), radius)) { paint(disc(center, radius), .primary) }
+                }
+            }
+        }
+    }
+
+    /// Three rows of big flat peaks, overlapping and overprinting.
+    mutating func ranges() {
+        for row in 0..<3 {
+            let base = 0.36 + CGFloat(row) * 0.3
+            var x: CGFloat = between(-0.25, -0.05)
+            var index = 0
+            while x < 1 {
+                let w = between(0.34, 0.5)
+                let h = between(0.2, 0.3)
+                let role: Role = (row + index) % 3 == 0 ? .secondary : .primary
+                paint(polygon([CGPoint(x: x, y: base), CGPoint(x: x + w * between(0.4, 0.6), y: base - h), CGPoint(x: x + w, y: base)]),
+                      role, overprint: true)
+                x += w * between(0.6, 0.8)
+                index += 1
+            }
+        }
+    }
+
+    /// Rows of scalloped arcs.
+    mutating func waves() {
+        let radius = between(0.045, 0.06)
+        let width = max(pixel * 3, radius * 0.22)
+        let accent = Int(random.next() % 5) + 2
+        var row = 0
+        var y = 0.06 + radius
+        while y < 1.05 {
+            let path = CGMutablePath()
+            var x = -radius * (row % 2 == 0 ? 1 : 2)
+            while x < 1 + radius {
+                path.addArc(center: CGPoint(x: x + radius, y: y), radius: radius, startAngle: .pi, endAngle: 0, clockwise: false)
+                path.move(to: CGPoint(x: x + 2 * radius + radius * 0.0, y: y))
+                x += radius * 2
+            }
+            paint(stroked(path, width), row == accent ? .secondary : .primary)
+            y += radius * 1.15
+            row += 1
+        }
+    }
+
+    /// A street of façades: buildings of window grids at different heights, a few windows lit.
+    mutating func windows() {
+        let pitch = between(0.062, 0.072)
+        let pane = pitch * 0.6
+        let columns = Int(0.92 / pitch)
+        let x0 = (1 - CGFloat(columns) * pitch) / 2 + (pitch - pane) / 2
+        var col = 0
+        while col < columns {
+            let span = min(columns - col, Int(random.next() % 3) + 2)
+            let top = between(0.06, 0.5)
+            let role: Role = chance(0.25) ? .key : .primary
+            for c in col..<(col + span) {
+                var y = 0.96 - pane
+                while y > top {
+                    let lit = chance(0.1 * inks.density)
+                    if lit || chance(0.94) { paint(box(x0 + CGFloat(c) * pitch, y, pane, pane), lit ? .secondary : role) }
+                    y -= pitch
+                }
+            }
+            col += span + (chance(0.4) ? 1 : 0)
+        }
+    }
+
+    /// Pinwheel blooms on a grid, turning cell by cell.
+    mutating func blooms() {
+        let n = pick([3, 4])
+        let cell = 0.9 / CGFloat(n)
+        for row in 0..<n {
+            for col in 0..<n {
+                let center = CGPoint(x: 0.05 + cell * (CGFloat(col) + 0.5), y: 0.05 + cell * (CGFloat(row) + 0.5))
+                let turn = CGFloat(row * n + col) * .pi / 8
+                for index in 0..<4 {
+                    paint(petal(center, length: cell * 0.44, angle: turn + CGFloat(index) * .pi / 2),
+                          index % 2 == 0 ? .primary : .secondary, overprint: true)
+                }
+            }
+        }
+    }
+
+    /// Orbits around an unseen sun, each with its planet.
+    mutating func orbits() {
+        let origin = CGPoint(x: pick([0.12, 0.88]), y: between(0.78, 0.9))
+        let hairline = max(pixel * 2, 0.0028)
+        var radius: CGFloat = 0.16
+        var index = 0
+        while radius < 1.35 {
+            paint(stroked(disc(origin, radius), hairline), .key)
+            let angle = -CGFloat.pi / 2 + between(-0.9, 0.9)
+            let p = CGPoint(x: origin.x + cos(angle) * radius, y: origin.y + sin(angle) * radius)
+            let size = index == 2 ? 0.055 : between(0.012, 0.03)
+            paint(disc(p, size), index == 2 ? .secondary : .primary)
+            radius += between(0.12, 0.18)
+            index += 1
+        }
+        paint(disc(origin, 0.07), .primary)
+    }
+
+    /// A regular grid of dots with a few missing and one in the second ink.
+    mutating func constellationGrid() {
+        let n = pick([8, 9, 11])
+        let pitch = 0.88 / CGFloat(n - 1)
+        let accent = Int(random.next() % UInt64(n * n))
+        for row in 0..<n {
+            for col in 0..<n {
+                let index = row * n + col
+                guard index == accent || chance(0.86) else { continue }
+                let p = CGPoint(x: 0.06 + pitch * CGFloat(col), y: 0.06 + pitch * CGFloat(row))
+                let wave = (sin(CGFloat(col) * 0.9 + CGFloat(row) * 0.5) + 1) / 2
+                let radius = pitch * (index == accent ? 0.4 : 0.1 + 0.2 * wave)
+                paint(disc(p, radius), index == accent ? .secondary : .primary)
+            }
+        }
+    }
+
+    /// Dashes over the whole sleeve in a beat, a band of them in the second ink.
+    mutating func downpour() {
+        let pitch = between(0.04, 0.05) / CGFloat(0.8 + 0.2 * inks.density)
+        let width = max(pixel * 3, pitch * 0.22)
+        let beat: [CGFloat] = [0.06, 0.025, 0.1, 0.025, 0.04, 0.025]
+        let band = between(0.25, 0.6)
+        var x = pitch / 2
+        var column = 0
+        while x < 1 {
+            var y = -unit() * 0.1
+            var step = column % beat.count
+            while y < 1 {
+                let length = beat[step % beat.count]
+                let role: Role = abs(x - band) < pitch * 1.6 ? .secondary : .primary
+                paint(box(x - width / 2, y, width, length), role)
+                y += length + 0.028
+                step += 1
+            }
+            x += pitch
+            column += 1
+        }
+    }
+
+    /// Slabs of many heights standing on one line, like a level meter; the tallest in the second ink.
+    mutating func equalizer() {
+        let count = pick([11, 14, 17])
+        let gap: CGFloat = 0.012
+        let w = (0.88 - gap * CGFloat(count - 1)) / CGFloat(count)
+        let base: CGFloat = 0.86
+        var level = between(0.3, 0.5)
+        var heights: [CGFloat] = []
+        for _ in 0..<count {
+            level = min(0.74, max(0.08, level + between(-0.2, 0.2)))
+            heights.append(level)
+        }
+        let tallest = heights.indices.max { heights[$0] < heights[$1] } ?? 0
+        for (index, h) in heights.enumerated() {
+            paint(box(0.06 + CGFloat(index) * (w + gap), base - h, w, h), index == tallest ? .secondary : .primary)
+        }
+        paint(box(0.06, base + 0.02, 0.88, max(pixel * 2.5, 0.004)), .key)
     }
 }
 
@@ -88,854 +965,6 @@ struct Inks {
     }
 }
 
-// MARK: The plate
-
-/// One sleeve being drawn, in unit coordinates with y down.
-private struct Plate {
-    let context: CGContext
-    let spec: CoverSpec
-    var inks: Inks
-    var random: PressRandom
-    let variant: Int
-    /// One pixel in unit coordinates.
-    let pixel: CGFloat
-
-    var c: CGContext { context }
-
-    mutating func press() {
-        switch spec.composition {
-        case .horizon: horizon()
-        case .concentric: concentric()
-        case .radial: radial()
-        case .fold: fold()
-        case .field: field()
-        case .grid: grid()
-        }
-        // Weather and sky motifs carry over into compositions that don't draw them themselves.
-        if spec.motif == .rain && spec.composition != .field { rainOverlay() }
-        if spec.motif == .stars && ![.field, .radial].contains(spec.composition) { stars(count: 120, around: CGPoint(x: 0.5, y: 0.2), above: 0.45) }
-        vignette()
-    }
-
-    mutating func rainOverlay() {
-        let slant = [0.1, -0.08, 0.05][variant]
-        for _ in 0..<260 {
-            let x = random.unit() * 1.2 - 0.1
-            let y = random.unit()
-            let length = 0.04 + random.unit() * 0.1
-            c.move(to: CGPoint(x: x, y: y))
-            c.addLine(to: CGPoint(x: x + slant * length, y: y + length))
-            c.setStrokeColor(inks.light.cgColor(alpha: 0.05 + random.unit() * 0.16))
-            c.setLineWidth(pixel * (1 + random.unit() * 1.3))
-            c.strokePath()
-        }
-    }
-
-    // MARK: Horizon
-
-    mutating func horizon() {
-        let line = [0.6, 0.68, 0.53][variant] + (random.unit() - 0.5) * 0.04
-        let discX = [0.5, 0.33, 0.66][variant] + (random.unit() - 0.5) * 0.06
-        sky(to: line)
-        let celestial: CoverSpec.Motif = switch spec.motif {
-        case .sun, .moon, .planet: spec.motif
-        default: spec.mood == .nocturnal || spec.mood == .stormy ? .moon : .sun
-        }
-        let radius = spec.motif == .sun ? 0.19 : 0.13 + random.unit() * 0.03
-        let center = CGPoint(x: discX, y: line - radius * (spec.motif == .sun ? 0.35 : 1.4))
-        glowDisc(at: center, radius: radius * 3.2, ink: celestial == .moon ? inks.light : inks.accent, strength: inks.glow * 0.7)
-        switch celestial {
-        case .sun: slicedSun(at: center, radius: radius, horizon: line)
-        case .moon: moon(at: center, radius: radius)
-        default: planet(at: center, radius: radius)
-        }
-        c.saveGState()
-        c.clip(to: CGRect(x: 0, y: 0, width: 1, height: line + pixel))
-        haze(at: line)
-        c.restoreGState()
-        switch spec.motif {
-        case .mountains, .moon: ridges(from: line, count: 4)
-        case .sea: sea(from: line, light: center)
-        case .city: skyline(on: line, light: center)
-        case .monolith: plain(from: line); monolith(on: line, light: center)
-        case .sun where [.neonDusk, .cobaltNight, .tide].contains(spec.palette):
-            if variant == 1 { ridges(from: line - 0.02, count: 2, until: line) }
-            if variant != 0 { stars(count: 70, around: center, above: line - 0.08) }
-            gridFloor(from: line, vanishing: CGPoint(x: discX, y: line))
-        case .sun:
-            fields(from: line, light: center)
-        case .stars:
-            ridges(from: line, count: 3)
-        default: ridges(from: line, count: 3)
-        }
-    }
-
-    func sky(to line: Double) {
-        linear(rect: CGRect(x: 0, y: 0, width: 1, height: 1), stops: [
-            (0, inks.top), (line * 0.55, inks.top.mixed(with: inks.bottom, 0.45)), (line, inks.bottom), (1, inks.bottom.mixed(with: inks.deep, 0.6)),
-        ], vertical: true)
-    }
-
-    func haze(at line: Double) {
-        // A band of light along the horizon.
-        let band = CGRect(x: 0, y: line - 0.18, width: 1, height: 0.18)
-        linear(rect: band, stops: [(0, inks.bottom.mixed(with: inks.light, 0)), (1, inks.bottom.mixed(with: inks.light, 0.35))],
-               vertical: true, alphas: [0, inks.haze])
-    }
-
-    mutating func slicedSun(at center: CGPoint, radius: Double, horizon: Double) {
-        // A sun in a gradient from accent to light, cut by bands that thicken towards the horizon.
-        c.saveGState()
-        c.addEllipse(in: circle(center, radius))
-        c.clip()
-        linear(rect: circle(center, radius), stops: [(0, inks.light), (0.55, inks.accent.mixed(with: inks.light, 0.3)), (1, inks.accent)],
-               vertical: true)
-        c.setFillColor(inks.bottom.cgColor)
-        var y = center.y + radius * 0.05
-        var gap = 0.008
-        while y < center.y + radius {
-            c.fill(CGRect(x: center.x - radius, y: y, width: radius * 2, height: gap))
-            y += gap + 0.022 - gap * 0.6
-            gap += 0.0055
-        }
-        c.restoreGState()
-        _ = horizon
-    }
-
-    mutating func moon(at center: CGPoint, radius: Double) {
-        c.saveGState()
-        c.addEllipse(in: circle(center, radius))
-        c.clip()
-        radialFill(center: CGPoint(x: center.x - radius * 0.35, y: center.y - radius * 0.35), radius: radius * 2.1,
-                   stops: [(0, inks.light), (0.6, inks.light.mixed(with: inks.main, 0.35)), (1, inks.main)])
-        // Soft maria.
-        for _ in 0..<3 {
-            let p = CGPoint(x: center.x + (random.unit() - 0.5) * radius * 1.1, y: center.y + (random.unit() - 0.5) * radius * 1.1)
-            radialFill(center: p, radius: radius * (0.18 + random.unit() * 0.25), stops: [(0, inks.main), (1, inks.main)], alphas: [0.12, 0])
-        }
-        // The terminator: a soft shadow across one side, in the sky's own shade.
-        let shadowSide = variant == 2 ? -1.0 : 1.0
-        let shade = inks.top.mixed(with: inks.deep, 0.5)
-        c.saveGState()
-        let terminator = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        linear(rect: terminator, stops: shadowSide > 0 ? [(0, shade), (0.6, shade), (1, shade)] : [(0, shade), (0.4, shade), (1, shade)],
-               vertical: false, alphas: shadowSide > 0 ? [0, 0, 0.5] : [0.5, 0, 0])
-        c.restoreGState()
-        c.restoreGState()
-        // A fine bright rim on the lit side.
-        c.addEllipse(in: circle(center, radius))
-        c.setStrokeColor(inks.light.cgColor(alpha: 0.35))
-        c.setLineWidth(pixel * 1.5)
-        c.strokePath()
-    }
-
-    mutating func planet(at center: CGPoint, radius: Double) {
-        let tilt = (variant == 1 ? -0.32 : 0.26) + (random.unit() - 0.5) * 0.1
-        ring(center: center, radius: radius, tilt: tilt, back: true)
-        c.saveGState()
-        c.addEllipse(in: circle(center, radius))
-        c.clip()
-        radialFill(center: CGPoint(x: center.x - radius * 0.4, y: center.y - radius * 0.45), radius: radius * 2.2,
-                   stops: [(0, inks.light), (0.45, inks.accent), (1, inks.deep)])
-        for band in 0..<6 {
-            let y = center.y - radius + Double(band) * radius * 0.36 + random.unit() * 0.02
-            c.setFillColor(inks.main.cgColor(alpha: 0.18))
-            c.fill(CGRect(x: center.x - radius, y: y, width: radius * 2, height: radius * 0.08))
-        }
-        c.restoreGState()
-        ring(center: center, radius: radius, tilt: tilt, back: false)
-    }
-
-    func ring(center: CGPoint, radius: Double, tilt: Double, back: Bool) {
-        c.saveGState()
-        c.translateBy(x: center.x, y: center.y)
-        c.rotate(by: tilt)
-        c.scaleBy(x: 1, y: 0.28)
-        // Only the half behind (above) or in front (below) of the planet.
-        c.clip(to: CGRect(x: -radius * 3, y: back ? -radius * 3 : 0, width: radius * 6, height: radius * 3))
-        for (index, width) in [(0, 0.022), (1, 0.012), (2, 0.006)] {
-            let r = radius * (1.45 + Double(index) * 0.14)
-            c.setStrokeColor(inks.light.mixed(with: inks.accent, Double(index) * 0.3).cgColor(alpha: 0.85 - Double(index) * 0.2))
-            c.setLineWidth(width / 0.28 * 0.5)
-            c.strokeEllipse(in: circle(.zero, r))
-        }
-        c.restoreGState()
-    }
-
-    mutating func ridges(from line: Double, count: Int, until floor: Double? = nil) {
-        c.saveGState()
-        if let floor { c.clip(to: CGRect(x: 0, y: 0, width: 1, height: floor)) }
-        defer { c.restoreGState() }
-        for layer in 0..<count {
-            let depth = Double(layer) / Double(max(1, count - 1))
-            let base = line + depth * (1 - line) * 0.55 - 0.02
-            let ink = inks.bottom.mixed(with: inks.main, 0.35 + depth * 0.35).mixed(with: inks.deep, depth * 0.7)
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: -0.02, y: 1.02))
-            var x = -0.02
-            var y = base - 0.05 * random.unit()
-            path.addLine(to: CGPoint(x: x, y: y))
-            let roughness = 0.11 - depth * 0.05
-            while x < 1.02 {
-                let step = 0.05 + random.unit() * 0.09
-                x += step
-                y = base - roughness * (0.2 + random.unit()) * (layer == 0 ? 1.4 : 1)
-                path.addLine(to: CGPoint(x: x, y: y))
-            }
-            path.addLine(to: CGPoint(x: 1.02, y: 1.02))
-            path.closeSubpath()
-            fill(path, stops: [(0, ink.mixed(with: inks.light, 0.12 * (1 - depth))), (1, ink.mixed(with: inks.deep, 0.35))])
-            // Light catching the crests.
-            c.saveGState()
-            c.addPath(path)
-            c.setStrokeColor(inks.light.cgColor(alpha: 0.18 * (1 - depth) + 0.05))
-            c.setLineWidth(pixel * 2)
-            c.strokePath()
-            c.restoreGState()
-        }
-    }
-
-    mutating func sea(from line: Double, light: CGPoint) {
-        linear(rect: CGRect(x: 0, y: line, width: 1, height: 1 - line), stops: [
-            (0, inks.bottom.mixed(with: inks.main, 0.5)), (1, inks.deep),
-        ], vertical: true)
-        // The light's path on the water, broken into bars that spread towards the viewer.
-        var y = line + 0.008
-        var row = 0
-        while y < 1 {
-            let spread = 0.04 + (y - line) * 0.5
-            let width = spread * (0.4 + random.unit() * 0.6)
-            let x = light.x - width / 2 + (random.unit() - 0.5) * spread * 0.6
-            c.setFillColor(inks.light.mixed(with: inks.accent, 0.3).cgColor(alpha: 0.55 - (y - line) * 0.5))
-            c.fill(CGRect(x: x, y: y, width: width, height: 0.004 + (y - line) * 0.012))
-            y += 0.012 + (y - line) * 0.05
-            row += 1
-        }
-        // Long swells.
-        for index in 0..<7 {
-            let wy = line + 0.03 + Double(index * index) * 0.0085
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: 0, y: wy))
-            for step in 1...24 {
-                let x = Double(step) / 24
-                path.addLine(to: CGPoint(x: x, y: wy + sin(x * 9 + Double(index) + random.unit() * 0.2) * 0.003 * Double(index + 1)))
-            }
-            c.addPath(path)
-            c.setStrokeColor(inks.light.cgColor(alpha: 0.07))
-            c.setLineWidth(pixel * 1.5)
-            c.strokePath()
-        }
-    }
-
-    mutating func skyline(on line: Double, light: CGPoint) {
-        // Two rows of towers: a hazy far row and a dark near row with lit windows, reflected in wet streets below.
-        for row in 0..<2 {
-            let near = row == 1
-            var x = -0.02
-            let ink = near ? inks.deep : inks.bottom.mixed(with: inks.main, 0.55).mixed(with: inks.deep, 0.35)
-            while x < 1.02 {
-                let width = 0.04 + random.unit() * (near ? 0.09 : 0.06)
-                let height = (near ? 0.12 : 0.18) + random.unit() * (near ? 0.2 : 0.16)
-                let tower = CGRect(x: x, y: line - height, width: width, height: height + 0.002)
-                c.setFillColor(ink.cgColor)
-                c.fill(tower)
-                if near {
-                    // Windows.
-                    var wy = tower.minY + 0.012
-                    while wy < line - 0.01 {
-                        var wx = tower.minX + 0.008
-                        while wx < tower.maxX - 0.01 {
-                            if random.unit() < 0.28 {
-                                let warm = random.unit() < 0.7
-                                c.setFillColor((warm ? inks.accent : inks.light).cgColor(alpha: 0.75))
-                                c.fill(CGRect(x: wx, y: wy, width: 0.006, height: 0.008))
-                            }
-                            wx += 0.013
-                        }
-                        wy += 0.017
-                    }
-                } else if random.unit() < 0.3 {
-                    // A rooftop light.
-                    c.setFillColor(inks.accent.cgColor(alpha: 0.9))
-                    c.fillEllipse(in: circle(CGPoint(x: tower.midX, y: tower.minY - 0.006), 0.004))
-                }
-                x += width + (near ? 0.004 : 0.012)
-            }
-        }
-        // Wet street: the skyline's glow smeared below.
-        linear(rect: CGRect(x: 0, y: line, width: 1, height: 1 - line), stops: [(0, inks.deep.mixed(with: inks.main, 0.25)), (1, inks.deep)],
-               vertical: true)
-        for _ in 0..<70 {
-            let x = random.unit()
-            let warm = random.unit() < 0.6
-            c.setFillColor((warm ? inks.accent : inks.light).cgColor(alpha: 0.08 + random.unit() * 0.18))
-            c.fill(CGRect(x: x, y: line + 0.01 + random.unit() * 0.02, width: 0.004, height: 0.05 + random.unit() * 0.25))
-        }
-        _ = light
-    }
-
-    /// Rolling fields under a low sun: bands of hills, each furrowed with fine curved rows.
-    mutating func fields(from line: Double, light: CGPoint) {
-        let bands = 5
-        for band in 0..<bands {
-            let depth = Double(band) / Double(bands - 1)
-            let top = line + pow(depth, 1.6) * (1 - line) * 0.8 - 0.01
-            let ink = [inks.main, inks.accent, inks.bottom, inks.main, inks.deep][band % 5].mixed(with: inks.deep, depth * 0.45)
-                .mixed(with: inks.light, (1 - depth) * 0.25)
-            let path = CGMutablePath()
-            let phase = random.unit() * .pi * 2
-            path.move(to: CGPoint(x: -0.02, y: 1.02))
-            for step in 0...30 {
-                let x = Double(step) / 30 * 1.04 - 0.02
-                path.addLine(to: CGPoint(x: x, y: top + sin(x * 3.2 + phase) * 0.018 * (1 + depth)))
-            }
-            path.addLine(to: CGPoint(x: 1.02, y: 1.02))
-            path.closeSubpath()
-            fill(path, stops: [(0, ink), (1, ink.mixed(with: inks.deep, 0.25))])
-            // Furrows.
-            c.saveGState()
-            c.addPath(path)
-            c.clip()
-            let rows = 6 + band * 2
-            for row in 0..<rows {
-                let y = top + Double(row) * (0.012 + depth * 0.01)
-                c.move(to: CGPoint(x: -0.02, y: y))
-                c.addQuadCurve(to: CGPoint(x: 1.02, y: y + 0.01), control: CGPoint(x: light.x, y: y - 0.03 * (1 - depth)))
-            }
-            c.setStrokeColor(inks.deep.cgColor(alpha: 0.12))
-            c.setLineWidth(pixel * 1.6)
-            c.strokePath()
-            c.restoreGState()
-        }
-    }
-
-    func plain(from line: Double) {
-        linear(rect: CGRect(x: 0, y: line, width: 1, height: 1 - line), stops: [
-            (0, inks.bottom.mixed(with: inks.deep, 0.4)), (1, inks.deep),
-        ], vertical: true)
-    }
-
-    mutating func monolith(on line: Double, light: CGPoint) {
-        let width = 0.13 + random.unit() * 0.04
-        let x = [0.5, 0.62, 0.38][variant] - width / 2
-        let top = line - (0.36 + random.unit() * 0.08)
-        let slab = CGRect(x: x, y: top, width: width, height: line - top + 0.01)
-        // A long shadow away from the light.
-        let away: Double = light.x < slab.midX ? 1 : -1
-        let shadow = CGMutablePath()
-        shadow.move(to: CGPoint(x: slab.minX, y: line + 0.005))
-        shadow.addLine(to: CGPoint(x: slab.maxX, y: line + 0.005))
-        shadow.addLine(to: CGPoint(x: slab.midX + away * 0.9, y: 1.02))
-        shadow.addLine(to: CGPoint(x: slab.midX + away * 0.55, y: 1.02))
-        shadow.closeSubpath()
-        c.addPath(shadow)
-        c.setFillColor(inks.deep.cgColor(alpha: 0.65))
-        c.fillPath()
-        linear(rect: slab, stops: [(0, inks.deep.mixed(with: inks.main, 0.25)), (1, inks.deep)], vertical: false)
-        // The lit edge.
-        let edge = away > 0 ? CGRect(x: slab.minX, y: slab.minY, width: 0.006, height: slab.height)
-            : CGRect(x: slab.maxX - 0.006, y: slab.minY, width: 0.006, height: slab.height)
-        c.setFillColor(inks.light.mixed(with: inks.accent, 0.4).cgColor(alpha: 0.8))
-        c.fill(edge)
-    }
-
-    mutating func gridFloor(from line: Double, vanishing: CGPoint) {
-        linear(rect: CGRect(x: 0, y: line, width: 1, height: 1 - line), stops: [(0, inks.deep.mixed(with: inks.main, 0.3)), (1, inks.deep)],
-               vertical: true)
-        c.saveGState()
-        c.clip(to: CGRect(x: 0, y: line, width: 1, height: 1 - line))
-        let ink = inks.accent.mixed(with: inks.main, 0.35)
-        // Rails converging on the sun.
-        for index in -9...9 {
-            let x = vanishing.x + Double(index) * 0.16
-            c.move(to: CGPoint(x: vanishing.x + Double(index) * 0.01, y: line))
-            c.addLine(to: CGPoint(x: x + (x - vanishing.x) * 1.4, y: 1.05))
-        }
-        c.setStrokeColor(ink.cgColor(alpha: 0.85))
-        c.setLineWidth(pixel * 2.4)
-        c.strokePath()
-        // Sleepers closing up towards the horizon.
-        var t = 0.0
-        for step in 0..<14 {
-            let y = line + pow(Double(step) / 13, 2.1) * (1 - line + 0.05)
-            c.move(to: CGPoint(x: 0, y: y))
-            c.addLine(to: CGPoint(x: 1, y: y))
-            t += 1
-        }
-        c.setStrokeColor(ink.cgColor(alpha: 0.7))
-        c.setLineWidth(pixel * 2)
-        c.strokePath()
-        c.restoreGState()
-        // The horizon burns.
-        linear(rect: CGRect(x: 0, y: line - 0.004, width: 1, height: 0.01), stops: [(0, inks.accent), (1, inks.light)], vertical: false,
-               alphas: [0.9, 0.9])
-    }
-
-    // MARK: Concentric
-
-    mutating func concentric() {
-        let center = CGPoint(x: [0.5, 0.36, 0.64][variant] + (random.unit() - 0.5) * 0.05,
-                             y: [0.5, 0.42, 0.6][variant] + (random.unit() - 0.5) * 0.05)
-        radialFill(center: center, radius: 1.1, stops: [(0, inks.bottom), (0.55, inks.top.mixed(with: inks.bottom, 0.45)), (1, inks.top)])
-        // Grooves: rings of different weights in a few inks, sparse near the label and gathering outwards, with an
-        // occasional broad band of accent like a track gap catching the light.
-        var r = 0.2
-        while r < 1.3 {
-            let t = min(1, r / 1.1)
-            let pick = random.unit()
-            let broad = pick < 0.12
-            let ink: CoverInk = broad ? inks.accent : (pick < 0.55 ? inks.main : inks.light)
-            let weight = broad ? 0.018 + random.unit() * 0.03 : 0.002 + random.unit() * 0.006
-            c.setStrokeColor(ink.cgColor(alpha: broad ? 0.55 - t * 0.3 : 0.18 + random.unit() * 0.3))
-            c.setLineWidth(weight)
-            c.strokeEllipse(in: circle(center, r))
-            r += weight + 0.008 + random.unit() * 0.03 * (1.2 - t)
-        }
-        // Light across the grooves, as on a turning record.
-        c.saveGState()
-        c.setBlendMode(.screen)
-        for angle in [0.6, 0.6 + .pi] {
-            let path = CGMutablePath()
-            path.move(to: center)
-            path.addArc(center: center, radius: 1.6, startAngle: angle - 0.22, endAngle: angle + 0.22, clockwise: false)
-            path.closeSubpath()
-            c.addPath(path)
-            c.clip()
-            radialFill(center: center, radius: 1.2, stops: [(0, inks.light), (1, inks.light)], alphas: [0.0, 0.12])
-            c.resetClip()
-        }
-        c.restoreGState()
-        glowDisc(at: center, radius: 0.5, ink: inks.accent, strength: inks.glow * 0.6)
-        switch spec.motif {
-        case .planet:
-            planet(at: center, radius: 0.15)
-        case .moon:
-            moon(at: center, radius: 0.15)
-        case .sea:
-            // Ripples on dark water.
-            for k in 1...14 {
-                c.setStrokeColor(inks.light.cgColor(alpha: 0.32 - Double(k) * 0.018))
-                c.setLineWidth(pixel * 2)
-                c.strokeEllipse(in: circle(center, 0.03 * Double(k) + random.unit() * 0.01))
-            }
-        case .bloom:
-            petals(center: center, radius: 0.2, count: 11)
-        default:
-            c.saveGState()
-            c.addEllipse(in: circle(center, 0.14))
-            c.clip()
-            linear(rect: circle(center, 0.14), stops: [(0, inks.light), (1, inks.accent)], vertical: true)
-            c.restoreGState()
-            c.setFillColor(inks.deep.cgColor)
-            c.fillEllipse(in: circle(center, 0.012))
-        }
-    }
-
-    // MARK: Radial
-
-    mutating func radial() {
-        let origin = CGPoint(x: [0.5, 0.18, 0.82][variant], y: [0.86, 0.8, 0.28][variant] + (random.unit() - 0.5) * 0.04)
-        linear(rect: CGRect(x: 0, y: 0, width: 1, height: 1), stops: [(0, inks.top), (1, inks.bottom)], vertical: true)
-        if spec.motif == .bloom {
-            radialFill(center: origin, radius: 1.2, stops: [(0, inks.bottom.mixed(with: inks.light, 0.3)), (1, inks.top)])
-            let center = CGPoint(x: 0.5 + (random.unit() - 0.5) * 0.1, y: 0.5 + (random.unit() - 0.5) * 0.1)
-            glowDisc(at: center, radius: 0.6, ink: inks.accent, strength: inks.glow * 0.5)
-            petals(center: center, radius: 0.36, count: 9 + Int(random.unit() * 5))
-            return
-        }
-        // Rays from the source, alternating ink and light, fading with distance.
-        let count = 18 + Int(random.unit() * 10)
-        let start = random.unit() * .pi
-        for index in 0..<count where index % 2 == 0 {
-            let a0 = start + Double(index) / Double(count) * .pi * 2
-            let a1 = a0 + .pi * 2 / Double(count) * (0.6 + random.unit() * 0.6)
-            let ray = CGMutablePath()
-            ray.move(to: origin)
-            ray.addLine(to: CGPoint(x: origin.x + cos(a0) * 2, y: origin.y + sin(a0) * 2))
-            ray.addLine(to: CGPoint(x: origin.x + cos(a1) * 2, y: origin.y + sin(a1) * 2))
-            ray.closeSubpath()
-            c.saveGState()
-            c.addPath(ray)
-            c.clip()
-            radialFill(center: origin, radius: 1.3, stops: [(0, inks.light.mixed(with: inks.accent, 0.3)), (0.5, inks.accent.mixed(with: inks.bottom, 0.5)), (1, inks.bottom)],
-                       alphas: [0.75, 0.35, 0])
-            c.restoreGState()
-        }
-        glowDisc(at: origin, radius: 0.55, ink: inks.light, strength: inks.glow)
-        switch spec.motif {
-        case .mountains:
-            ridges(from: 0.72, count: 3)
-        case .city:
-            skyline(on: 0.82, light: origin)
-        case .stars:
-            stars(count: 160, around: origin)
-        default:
-            c.saveGState()
-            c.addEllipse(in: circle(origin, 0.16))
-            c.clip()
-            linear(rect: circle(origin, 0.16), stops: [(0, inks.light), (1, inks.accent)], vertical: true)
-            c.restoreGState()
-        }
-    }
-
-    mutating func petals(center: CGPoint, radius: Double, count: Int) {
-        // The bloom's shadow on the ground.
-        radialFill(center: CGPoint(x: center.x + radius * 0.08, y: center.y + radius * 0.12), radius: radius * 1.15,
-                   stops: [(0, inks.deep), (0.7, inks.deep), (1, inks.deep)], alphas: [0.35, 0.18, 0])
-        for ring in (0..<3).reversed() {
-            let length = radius * (0.55 + 0.25 * Double(ring))
-            let width = length * 0.38
-            let offset = Double(ring) * 0.37 + random.unit() * 0.2
-            for petal in 0..<count {
-                let angle = Double(petal) / Double(count) * .pi * 2 + offset
-                c.saveGState()
-                c.translateBy(x: center.x, y: center.y)
-                c.rotate(by: angle)
-                let path = CGMutablePath()
-                path.move(to: .zero)
-                path.addQuadCurve(to: CGPoint(x: length, y: 0), control: CGPoint(x: length * 0.55, y: -width))
-                path.addQuadCurve(to: .zero, control: CGPoint(x: length * 0.55, y: width))
-                let base = [inks.main, inks.accent, inks.light][ring]
-                fill(path, stops: [(0, base.mixed(with: inks.deep, 0.25)), (1, base.mixed(with: inks.light, 0.25))], vertical: false,
-                     alphas: [0.92, 0.92])
-                // A crease down the petal's middle.
-                c.move(to: CGPoint(x: length * 0.12, y: 0))
-                c.addLine(to: CGPoint(x: length * 0.82, y: 0))
-                c.setStrokeColor(inks.deep.cgColor(alpha: 0.16))
-                c.setLineWidth(pixel * 1.5)
-                c.strokePath()
-                c.restoreGState()
-            }
-        }
-        c.setFillColor(inks.deep.cgColor)
-        c.fillEllipse(in: circle(center, radius * 0.12))
-        for _ in 0..<26 {
-            let a = random.unit() * .pi * 2
-            let d = random.unit() * radius * 0.11
-            c.setFillColor(inks.accent.cgColor(alpha: 0.9))
-            c.fillEllipse(in: circle(CGPoint(x: center.x + cos(a) * d, y: center.y + sin(a) * d), 0.004))
-        }
-    }
-
-    // MARK: Fold
-
-    mutating func fold() {
-        linear(rect: CGRect(x: 0, y: 0, width: 1, height: 1), stops: [(0, inks.top), (1, inks.bottom)], vertical: true)
-        let lightAngle = [(-0.6, -0.8), (0.7, -0.7), (-0.9, 0.2)][variant]
-        clouds(above: 0.5, light: CGPoint(x: lightAngle.0 < 0 ? 0.25 : 0.75, y: 0.12))
-        if [.sun, .moon].contains(spec.motif) {
-            let center = CGPoint(x: lightAngle.0 < 0 ? 0.28 : 0.72, y: 0.28)
-            glowDisc(at: center, radius: 0.4, ink: inks.light, strength: inks.glow)
-            c.setFillColor(inks.light.mixed(with: inks.accent, 0.3).cgColor)
-            c.fillEllipse(in: circle(center, 0.13))
-        }
-        // Folded paper: a lattice of points jittered into facets, each shaded by how it faces the light.
-        let columns = 3, rows = 3
-        var points: [[CGPoint]] = []
-        for row in 0...rows {
-            var line: [CGPoint] = []
-            for column in 0...columns {
-                let edgeX = column == 0 || column == columns
-                let x = Double(column) / Double(columns) + (edgeX ? 0 : (random.unit() - 0.5) * 0.26)
-                let y = 0.46 + Double(row) / Double(rows) * 0.58 + (row == 0 ? (random.unit() - 0.5) * 0.3 : (random.unit() - 0.5) * 0.14)
-                line.append(CGPoint(x: x, y: y))
-            }
-            points.append(line)
-        }
-        for row in 0..<rows {
-            for column in 0..<columns {
-                let a = points[row][column], b = points[row][column + 1], d = points[row + 1][column], e = points[row + 1][column + 1]
-                let flip = (row + column + variant) % 2 == 0
-                for triangle in flip ? [[a, b, e], [a, e, d]] : [[a, b, d], [b, e, d]] {
-                    facet(triangle, light: lightAngle, depth: Double(row) / Double(rows))
-                }
-            }
-        }
-        if spec.motif == .monolith {
-            monolith(on: 0.78, light: CGPoint(x: lightAngle.0 < 0 ? 0 : 1, y: 0.2))
-        } else if spec.motif == .city {
-            skyline(on: points[0][2].y + 0.06, light: CGPoint(x: 0.5, y: 0.2))
-        }
-    }
-
-    /// Banks of cloud lit from one side, in long horizontal strokes.
-    mutating func clouds(above floor: Double, light: CGPoint) {
-        glowDisc(at: light, radius: 0.55, ink: inks.accent.mixed(with: inks.light, 0.4), strength: inks.glow * 0.8)
-        for bank in 0..<5 {
-            let y = 0.08 + Double(bank) * floor / 5 + random.unit() * 0.03
-            var x = -0.2
-            while x < 1.1 {
-                let w = 0.18 + random.unit() * 0.3
-                let h = 0.03 + random.unit() * 0.05
-                let lit = max(0, 1 - abs(x + w / 2 - light.x) * 1.4)
-                let ink = inks.top.mixed(with: inks.main, 0.25 + 0.2 * Double(bank) / 5).mixed(with: inks.light, lit * 0.3)
-                // Each puff is soft-edged, lit along its top.
-                c.saveGState()
-                c.translateBy(x: x + w / 2, y: y + h / 2)
-                c.scaleBy(x: w / h, y: 1)
-                radialFill(center: .zero, radius: h * 0.75, stops: [(0, ink.mixed(with: inks.light, 0.1)), (0.6, ink), (1, ink)],
-                           alphas: [0.6, 0.45, 0])
-                c.restoreGState()
-                x += w * (0.55 + random.unit() * 0.4)
-            }
-        }
-    }
-
-    mutating func facet(_ points: [CGPoint], light: (Double, Double), depth: Double) {
-        let path = CGMutablePath()
-        path.addLines(between: points)
-        path.closeSubpath()
-        // A fake normal from the triangle's winding and slope.
-        let ux = points[1].x - points[0].x, uy = points[1].y - points[0].y
-        let vx = points[2].x - points[0].x, vy = points[2].y - points[0].y
-        let facing = (ux * light.0 + uy * light.1) * 3 + (vx * light.1 - vy * light.0) * 3 + (random.unit() - 0.5) * 0.4
-        let shade = min(max(0.5 + facing * 1.6, 0), 1)
-        // Paper folds catch the light in three clear values: shadow, body and the lit face.
-        let ink = shade < 0.35 ? inks.deep.mixed(with: inks.main, 0.3)
-            : shade < 0.7 ? inks.main.mixed(with: inks.deep, 0.15) : inks.main.mixed(with: inks.light, 0.35 + (shade - 0.7))
-        fill(path, stops: [(0, ink.mixed(with: inks.light, 0.08)), (1, ink.mixed(with: inks.deep, 0.15 + depth * 0.2))])
-        c.addPath(path)
-        c.setStrokeColor(inks.light.cgColor(alpha: 0.12 + shade * 0.1))
-        c.setLineWidth(pixel * 1.4)
-        c.strokePath()
-    }
-
-    // MARK: Field
-
-    mutating func field() {
-        // Soft bands of colour, like a painting of air.
-        let split = [0.5, 0.62, 0.4][variant] + (random.unit() - 0.5) * 0.06
-        linear(rect: CGRect(x: 0, y: 0, width: 1, height: 1), stops: [
-            (0, inks.top), (split - 0.12, inks.top.mixed(with: inks.main, 0.4)), (split, inks.main.mixed(with: inks.bottom, 0.4)),
-            (split + 0.16, inks.bottom), (1, inks.deep.mixed(with: inks.bottom, 0.35)),
-        ], vertical: true)
-        for band in 0..<3 {
-            let y = split - 0.25 + Double(band) * 0.22 + random.unit() * 0.04
-            linear(rect: CGRect(x: -0.1, y: y, width: 1.2, height: 0.16), stops: [(0, inks.light), (0.5, inks.light), (1, inks.light)],
-                   vertical: true, alphas: [0, 0.06 + random.unit() * 0.05, 0])
-        }
-        switch spec.motif {
-        case .rain:
-            glowDisc(at: CGPoint(x: [0.7, 0.3, 0.55][variant], y: split + 0.08), radius: 0.32, ink: inks.accent, strength: inks.glow * 0.7)
-            rain()
-        case .moon, .sun:
-            let center = CGPoint(x: [0.5, 0.3, 0.7][variant], y: split - 0.12)
-            glowDisc(at: center, radius: 0.45, ink: inks.light, strength: inks.glow)
-            if spec.motif == .moon { moon(at: center, radius: 0.1) } else {
-                c.setFillColor(inks.light.mixed(with: inks.accent, 0.25).cgColor(alpha: 0.95))
-                c.fillEllipse(in: circle(center, 0.11))
-            }
-            // Its reflection on still water.
-            for k in 0..<10 {
-                let y = split + 0.1 + Double(k) * 0.026
-                let w = 0.16 - Double(k) * 0.009
-                c.setFillColor(inks.light.cgColor(alpha: 0.32 - Double(k) * 0.028))
-                c.fill(CGRect(x: center.x - w / 2, y: y, width: w, height: 0.006))
-            }
-            stars(count: 60, around: center)
-        case .sea:
-            for k in 0..<18 {
-                let y = split + Double(k * k) * 0.0017
-                c.setStrokeColor(inks.light.cgColor(alpha: 0.18 - Double(k) * 0.008))
-                c.setLineWidth(pixel * 2)
-                c.move(to: CGPoint(x: 0, y: y))
-                c.addLine(to: CGPoint(x: 1, y: y))
-                c.strokePath()
-            }
-        default:
-            stars(count: 240, around: CGPoint(x: 0.5, y: split))
-        }
-    }
-
-    mutating func rain() {
-        // Out of focus lights beyond the glass.
-        c.saveGState()
-        c.setBlendMode(.screen)
-        for _ in 0..<22 {
-            let p = CGPoint(x: random.unit(), y: 0.35 + random.unit() * 0.6)
-            let r = 0.03 + random.unit() * 0.08
-            let ink = random.unit() < 0.6 ? inks.accent : inks.light
-            radialFill(center: p, radius: r, stops: [(0, ink), (0.8, ink), (1, ink)], alphas: [0.22, 0.16, 0])
-        }
-        c.restoreGState()
-        let slant = [0.12, -0.1, 0.06][variant]
-        for _ in 0..<320 {
-            let x = random.unit() * 1.2 - 0.1
-            let y = random.unit()
-            let length = 0.03 + random.unit() * 0.08
-            c.move(to: CGPoint(x: x, y: y))
-            c.addLine(to: CGPoint(x: x + slant * length, y: y + length))
-            c.setStrokeColor(inks.light.cgColor(alpha: 0.05 + random.unit() * 0.14))
-            c.setLineWidth(pixel * (1 + random.unit() * 1.4))
-            c.strokePath()
-        }
-        // Drops beading on the glass, lit from the room.
-        for _ in 0..<70 {
-            let p = CGPoint(x: random.unit(), y: random.unit())
-            let r = 0.003 + pow(random.unit(), 2) * 0.012
-            c.setFillColor(inks.deep.cgColor(alpha: 0.35))
-            c.fillEllipse(in: circle(CGPoint(x: p.x + r * 0.25, y: p.y + r * 0.3), r))
-            c.setFillColor(inks.light.mixed(with: inks.accent, 0.3).cgColor(alpha: 0.4))
-            c.fillEllipse(in: circle(CGPoint(x: p.x - r * 0.3, y: p.y - r * 0.3), r * 0.35))
-        }
-        // The window's frame: a cross of muntins, in silhouette.
-        let frame = inks.deep.mixed(with: .black, 0.4)
-        let crossX = [0.5, 0.62, 0.38][variant], crossY = [0.46, 0.4, 0.52][variant]
-        c.setFillColor(frame.cgColor)
-        c.fill(CGRect(x: crossX - 0.012, y: 0, width: 0.024, height: 1))
-        c.fill(CGRect(x: 0, y: crossY - 0.012, width: 1, height: 0.024))
-        c.setFillColor(inks.light.cgColor(alpha: 0.12))
-        c.fill(CGRect(x: crossX - 0.012, y: 0, width: pixel * 2, height: 1))
-        c.fill(CGRect(x: 0, y: crossY - 0.012, width: 1, height: pixel * 2))
-    }
-
-    mutating func stars(count: Int, around center: CGPoint, above limit: Double = 0.85) {
-        for _ in 0..<count {
-            let p = CGPoint(x: random.unit(), y: random.unit() * limit)
-            let near = max(0, 1 - hypot(p.x - center.x, p.y - center.y) * 1.4)
-            let r = 0.0012 + pow(random.unit(), 6) * 0.006
-            c.setFillColor(inks.light.cgColor(alpha: 0.35 + random.unit() * 0.55 - near * 0.3))
-            c.fillEllipse(in: circle(p, r))
-            if r > 0.004 { glowDisc(at: p, radius: r * 5, ink: inks.light, strength: 0.35) }
-        }
-    }
-
-    // MARK: Grid
-
-    mutating func grid() {
-        let ground = inks.light.luminance > 0.7 && spec.palette == .paperInk ? inks.top : inks.top.mixed(with: inks.deep, 0.2)
-        c.setFillColor(ground.cgColor)
-        c.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
-        let cells = [3, 4, 3][variant]
-        let margin = 0.08
-        let gutter = 0.012
-        let cell = (1 - margin * 2 - gutter * Double(cells - 1)) / Double(cells)
-        let palette = [inks.main, inks.accent, inks.bottom, inks.light, inks.deep]
-        // One feature spans two cells, the rest are modules.
-        let featureRow = Int(random.unit() * Double(cells - 1)), featureColumn = Int(random.unit() * Double(cells - 1))
-        for row in 0..<cells {
-            for column in 0..<cells {
-                let inFeature = (featureRow...featureRow + 1).contains(row) && (featureColumn...featureColumn + 1).contains(column)
-                if inFeature { continue }
-                let rect = CGRect(x: margin + Double(column) * (cell + gutter), y: margin + Double(row) * (cell + gutter), width: cell, height: cell)
-                module(in: rect, colors: palette)
-            }
-        }
-        let feature = CGRect(x: margin + Double(featureColumn) * (cell + gutter), y: margin + Double(featureRow) * (cell + gutter),
-                             width: cell * 2 + gutter, height: cell * 2 + gutter)
-        featureModule(in: feature)
-    }
-
-    mutating func module(in rect: CGRect, colors: [CoverInk]) {
-        let back = colors[Int(random.unit() * 3)]
-        let front = colors[(Int(random.unit() * 4) + 1) % colors.count]
-        c.setFillColor(back.cgColor)
-        c.fill(rect)
-        let kind = spec.motif == .stars ? [0, 3, 4][Int(random.unit() * 3)] : Int(random.unit() * 6)
-        c.saveGState()
-        c.clip(to: rect)
-        c.setFillColor(front.cgColor)
-        switch kind {
-        case 0: // Full circle.
-            c.fillEllipse(in: rect.insetBy(dx: rect.width * 0.08, dy: rect.width * 0.08))
-        case 1: // Quarter circle from a corner.
-            let corner = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
-                          CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)][Int(random.unit() * 4)]
-            c.fillEllipse(in: circle(corner, rect.width))
-        case 2: // Half circle.
-            c.fillEllipse(in: circle(CGPoint(x: rect.midX, y: random.unit() < 0.5 ? rect.minY : rect.maxY), rect.width / 2))
-        case 3: // Stripes.
-            var x = rect.minX
-            while x < rect.maxX {
-                c.fill(CGRect(x: x, y: rect.minY, width: rect.width / 14, height: rect.height))
-                x += rect.width / 7
-            }
-        case 4: // Small dot.
-            c.fillEllipse(in: circle(CGPoint(x: rect.midX, y: rect.midY), rect.width * 0.14))
-        default: // Diagonal.
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.closeSubpath()
-            c.addPath(path)
-            c.fillPath()
-        }
-        c.restoreGState()
-    }
-
-    mutating func featureModule(in rect: CGRect) {
-        c.saveGState()
-        c.clip(to: rect)
-        linear(rect: rect, stops: [(0, inks.top.mixed(with: inks.bottom, 0.3)), (1, inks.bottom)], vertical: true)
-        let center = CGPoint(x: rect.midX, y: rect.midY + rect.height * 0.12)
-        glowDisc(at: center, radius: rect.width * 0.7, ink: inks.accent, strength: inks.glow * 0.6)
-        switch spec.motif {
-        case .moon: moon(at: center, radius: rect.width * 0.3)
-        case .planet: planet(at: center, radius: rect.width * 0.22)
-        case .bloom: petals(center: center, radius: rect.width * 0.42, count: 10)
-        default:
-            c.saveGState()
-            c.addEllipse(in: circle(center, rect.width * 0.32))
-            c.clip()
-            linear(rect: circle(center, rect.width * 0.32), stops: [(0, inks.light), (1, inks.accent)], vertical: true)
-            c.restoreGState()
-        }
-        c.restoreGState()
-    }
-
-    // MARK: Light and shading
-
-    func vignette() {
-        // Light grounds keep clean paper corners; dark ones fall away into shadow.
-        let strength = inks.top.luminance > 0.55 ? 0.08 : 0.42
-        radialFill(center: CGPoint(x: 0.5, y: 0.5), radius: 0.78, stops: [(0, inks.deep), (0.7, inks.deep), (1, inks.deep)],
-                   alphas: [0, 0, strength])
-    }
-
-    func glowDisc(at center: CGPoint, radius: Double, ink: CoverInk, strength: Double) {
-        c.saveGState()
-        c.setBlendMode(.screen)
-        radialFill(center: center, radius: radius, stops: [(0, ink), (0.35, ink), (1, ink)],
-                   alphas: [0.55 * strength, 0.18 * strength, 0])
-        c.restoreGState()
-    }
-
-    func circle(_ center: CGPoint, _ radius: Double) -> CGRect {
-        CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-    }
-
-    func gradient(_ stops: [(Double, CoverInk)], alphas: [Double]?) -> CGGradient? {
-        let colors = stops.enumerated().map { index, stop in stop.1.cgColor(alpha: alphas?[min(index, (alphas?.count ?? 1) - 1)] ?? 1) }
-        return CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray,
-                          locations: stops.map { CGFloat(min(max($0.0, 0), 1)) })
-    }
-
-    func linear(rect: CGRect, stops: [(Double, CoverInk)], vertical: Bool, alphas: [Double]? = nil) {
-        guard let gradient = gradient(stops, alphas: alphas) else { return }
-        c.saveGState()
-        c.clip(to: rect)
-        let start = CGPoint(x: vertical ? rect.midX : rect.minX, y: vertical ? rect.minY : rect.midY)
-        let end = CGPoint(x: vertical ? rect.midX : rect.maxX, y: vertical ? rect.maxY : rect.midY)
-        c.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-        c.restoreGState()
-    }
-
-    func radialFill(center: CGPoint, radius: Double, stops: [(Double, CoverInk)], alphas: [Double]? = nil) {
-        guard let gradient = gradient(stops, alphas: alphas) else { return }
-        c.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius,
-                             options: alphas == nil ? [.drawsAfterEndLocation] : [])
-    }
-
-    func fill(_ path: CGPath, stops: [(Double, CoverInk)], vertical: Bool = true, alphas: [Double]? = nil) {
-        c.saveGState()
-        c.addPath(path)
-        c.clip()
-        linear(rect: path.boundingBoxOfPath, stops: stops, vertical: vertical, alphas: alphas)
-        c.restoreGState()
-    }
-}
-
 // MARK: Print finish
 
 /// The print textures and the treatment pass, through Core Image on the GPU.
@@ -943,20 +972,16 @@ enum Finish {
     nonisolated(unsafe) static let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB) as Any,
                                                                  .cacheIntermediates: false])
 
-    static func apply(_ texture: CoverSpec.Texture, to art: CGImage, inks: Inks, seed: UInt64, side: Int) -> CGImage? {
+    /// The paper the sleeve is printed on: a fine grain over every sleeve, a little heavier where riso ink sits
+    /// unevenly. The halftone screen and riso registration are printed in the ink layers themselves.
+    static func apply(_ texture: CoverSpec.Texture, to art: CGImage, seed: UInt64) -> CGImage? {
         var image = CIImage(cgImage: art)
         let extent = image.extent
         switch texture {
-        case .clean:
-            image = grain(image, amount: 0.035, seed: seed)
-        case .grain:
-            image = grain(image, amount: 0.1, seed: seed)
-        case .halftone:
-            image = halftone(image, side: side, seed: seed, strength: 0.22)
-            image = grain(image, amount: 0.05, seed: seed)
-        case .riso:
-            image = misregister(image, side: side, seed: seed)
-            image = grain(image, amount: 0.13, seed: seed)
+        case .clean: image = grain(image, amount: 0.03, seed: seed)
+        case .grain: image = grain(image, amount: 0.075, seed: seed)
+        case .halftone: image = grain(image, amount: 0.045, seed: seed)
+        case .riso: image = grain(image, amount: 0.09, seed: seed)
         }
         return context.createCGImage(image.cropped(to: extent), from: extent)
     }

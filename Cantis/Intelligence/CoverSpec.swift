@@ -278,8 +278,33 @@ enum CoverPalette: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Three inks that show the palette on a swatch.
-    var swatch: [CoverInk] { [inks.bottom, inks.main, inks.accent] }
+    /// The palette as the press prints it: four flat spot inks from the studio's family (a paper, a dark, a hero ink
+    /// and an accent). The mood decides which of them is the ground and which draws the motif.
+    struct Spot: Sendable {
+        let light: CoverInk
+        let dark: CoverInk
+        let hero: CoverInk
+        let accent: CoverInk
+    }
+
+    var spot: Spot {
+        switch self {
+        case .cobaltNight: Spot(light: .paper, dark: .black, hero: .cobalt, accent: .pink)
+        case .neonDusk: Spot(light: .sand, dark: .night, hero: .pink, accent: .dusk)
+        case .paperInk: Spot(light: .paper, dark: .black, hero: .black, accent: .cobalt)
+        case .emberGlow: Spot(light: .sand, dark: .black, hero: .ember, accent: .gold)
+        case .tide: Spot(light: .paper, dark: .night, hero: .cobalt, accent: .ink)
+        case .moss: Spot(light: .paper, dark: .forest, hero: .moss, accent: .rust)
+        case .haze: Spot(light: .paper, dark: .cobalt, hero: .blush, accent: .ink)
+        case .rust: Spot(light: .paper, dark: .black, hero: .rust, accent: .gold)
+        }
+    }
+
+    /// Three inks that show the palette on a swatch, as the press prints it.
+    var swatch: [CoverInk] {
+        let spot = spot
+        return spot.hero == spot.dark ? [spot.light, spot.hero, spot.accent] : [spot.dark, spot.hero, spot.accent]
+    }
 }
 
 /// One ink, in sRGB.

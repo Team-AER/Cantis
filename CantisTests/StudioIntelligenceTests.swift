@@ -19,6 +19,36 @@ final class CoverPressTests: XCTestCase {
         XCTAssertNotEqual(bytes(first), bytes(CoverPress.render(spec, seed: 7, variant: 2, side: 96)), "So does a variant")
     }
 
+    @MainActor func testTheFourCandidatesAreDifferentLayoutsNotJitter() throws {
+        XCTAssertEqual(CoverPress.variants, CoverArtist.candidateCount, "One layout per candidate")
+        for motif in CoverSpec.Motif.allCases {
+            let spec = CoverSpec(motif: motif, composition: .horizon, palette: .cobaltNight, texture: .clean, mood: .hushed)
+            let pressed = try (0..<CoverPress.variants).map { try XCTUnwrap(bytes(CoverPress.render(spec, seed: 11, variant: $0, side: 48))) }
+            for a in pressed.indices {
+                for b in pressed.indices where b > a {
+                    let difference = zip(pressed[a], pressed[b]).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+                    let mean = Double(difference) / Double(pressed[a].count) / 255
+                    XCTAssertGreaterThan(mean, 0.03, "\(motif): layouts \(a) and \(b) look alike")
+                }
+            }
+        }
+    }
+
+    func testSleevesPrintInFlatSpotInks() throws {
+        // A clean sleeve is flat ink on paper: nearly every pixel is one of a handful of colours, never a photographic
+        // spread of tones.
+        let spec = CoverSpec(motif: .city, composition: .grid, palette: .cobaltNight, texture: .clean, mood: .bright)
+        let data = try XCTUnwrap(bytes(CoverPress.render(spec, seed: 5, variant: 0, side: 128)))
+        var counts: [UInt32: Int] = [:]
+        stride(from: 0, to: data.count - 3, by: 4).forEach { i in
+            // Quantise away the paper grain.
+            let key = UInt32(data[i] / 24) << 16 | UInt32(data[i + 1] / 24) << 8 | UInt32(data[i + 2] / 24)
+            counts[key, default: 0] += 1
+        }
+        let top = counts.values.sorted(by: >).prefix(8).reduce(0, +)
+        XCTAssertGreaterThan(Double(top) / Double(data.count / 4), 0.85)
+    }
+
     func testEveryCompositionMotifTextureAndPalettePresses() {
         for (c, composition) in CoverSpec.Composition.allCases.enumerated() {
             for (m, motif) in CoverSpec.Motif.allCases.enumerated() {
