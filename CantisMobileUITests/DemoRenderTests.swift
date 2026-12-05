@@ -106,13 +106,17 @@ final class DemoRenderTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         reveal(row, in: app)
 
+        // On iPad the take's page stands beside the grid with its own favourites star, so the menu is told apart by
+        // the one extra favourites button it brings.
+        let favorites = app.buttons.matching(NSPredicate(
+            format: "label == 'Add to favorites' OR label == 'Remove from favorites'"))
+        let beforeMenu = favorites.count
         row.press(forDuration: 1.2)
-        let favorite = app.buttons["Add to favorites"].firstMatch
-        XCTAssertTrue(favorite.waitForExistence(timeout: 5), "Long-pressing a take should open its menu.")
+        XCTAssertTrue(wait(timeout: 5) { favorites.count == beforeMenu + 1 }, "Long-pressing a take should open its menu.")
         XCTAssertTrue(app.buttons["Add to Mix"].firstMatch.exists)
         snapshot("Take menu", in: app)
-        dismissMenu(in: app)
-        XCTAssertTrue(favorite.waitForNonExistence(timeout: 5), "Tapping outside should close the menu.")
+        dismissMenu(in: app, clearOf: app.buttons["Delete take"].firstMatch)
+        XCTAssertTrue(wait(timeout: 5) { favorites.count == beforeMenu }, "Tapping outside should close the menu.")
         snapshot("Menu closed", in: app)
 
         // Once the menu is gone nothing may keep the app busy: the next taps are answered at once.
@@ -305,10 +309,18 @@ final class DemoRenderTests: XCTestCase {
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The deleted take should leave Library.")
     }
 
-    /// Closes a context menu by tapping beside it, as a person would: in the left margin of a phone's grid, or the
-    /// empty stretch of the iPad sidebar, where the menu never sits.
-    private func dismissMenu(in app: XCUIApplication) {
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
+    /// Closes a context menu by tapping beside it, as a person would. Taps a quiet spot outside an open context menu: the page's leading margin, or on iPad the empty stretch of the
+    /// sidebar rail, both of which lie outside the menu and the lifted take. If the menu, found by `item`, reaches
+    /// that spot, the tap goes to the same height on the trailing edge instead.
+    private func dismissMenu(in app: XCUIApplication, clearOf item: XCUIElement) {
+        let window = app.windows.firstMatch
+        var spot = CGVector(dx: 0.03, dy: 0.6)
+        if item.exists {
+            let frame = window.frame
+            let point = CGPoint(x: frame.minX + frame.width * spot.dx, y: frame.minY + frame.height * spot.dy)
+            if item.frame.insetBy(dx: -24, dy: -240).contains(point) { spot.dx = 0.97 }
+        }
+        window.coordinate(withNormalizedOffset: spot).tap()
     }
 
     /// Runs `action`, which waits for the app to go idle first, and fails when that takes more than a few seconds.
