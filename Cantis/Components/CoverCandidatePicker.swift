@@ -1,42 +1,34 @@
 import SwiftUI
 
-/// A `CoverArtist`'s candidates fanned out like sleeves pulled from a record crate, for the Mac and iPhone and iPad.
+/// A `CoverArtist`'s candidates fanned out like sleeves pulled from a record crate, with the controls that steer them,
+/// for the Mac and iPhone and iPad.
 ///
-/// While Image Playground draws, blank sleeves stand in the crate behind its front edge. Each candidate pulls its
-/// sleeve up into the fan and develops onto it (`DevelopingCover`). The chosen sleeve lifts forward and its
-/// neighbours lean aside. Trying again or changing the style drops the sleeves back into the crate and pulls a fresh
-/// set. Pointer hover lifts a sleeve slightly; arrow keys move the choice and Return uses it. Reduce Motion keeps the
-/// sleeves in place: candidates fade in, and the choice is marked with a cobalt rule instead of a lift.
+/// While Apple Intelligence art-directs and the press prints, blank sleeves stand in the crate behind its front edge.
+/// Each candidate pulls its sleeve up into the fan and develops onto it (`DevelopingCover`). The chosen sleeve lifts
+/// forward and its neighbours lean aside. Steering, trying again or remixing drops the sleeves back into the crate and
+/// pulls a fresh set. Pointer hover lifts a sleeve slightly; arrow keys move the choice and Return uses it. Reduce
+/// Motion keeps the sleeves in place: candidates fade in, and the choice is marked with a cobalt rule instead of a lift.
 ///
-/// `showsControls` adds the style chips, Try Again, Use Cover and, where Apple's sheet is available and `onRefine` is
-/// given, Refine in Image Playground. Integrators that place their own controls can hide them and call the artist.
+/// `showsControls` adds the guidance (mood, a palette of studio inks, motif and finish chips prefilled from the art
+/// direction, and a "more like…" nudge), then Try again, Remix and Use cover. Integrators that place their own controls
+/// can hide them and call the artist.
 struct CoverCandidatePicker: View {
     let artist: CoverArtist
     @Binding var selection: CoverArtist.Candidate.ID?
     var showsControls = true
     var onUse: (CoverArtist.Candidate) -> Void
-    /// Opens Image Playground with the candidate as its starting image. Shown only where the sheet is available.
-    var onRefine: ((CoverArtist.Candidate) -> Void)?
-    /// Opens Image Playground from the concept alone. Offered as the forward action where covers can't be made
-    /// automatically (`CoverArtist.Capability.playgroundOnly`) and the sheet is available.
-    var onOpenPlayground: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: Int?
+    @State private var nudge = ""
     @FocusState private var focused: Bool
 
     private var slotCount: Int {
         switch artist.state {
-        case .imagining, .drawing: max(CoverArtist.candidateLimit, artist.candidates.count)
+        case .directing, .pressing, .painting: max(CoverArtist.candidateCount, artist.candidates.count)
         // With nothing drawn the crate still holds a few blank sleeves, so it never reads as a hole in the page.
         default: artist.candidates.isEmpty ? 3 : artist.candidates.count
         }
-    }
-
-    private var offersPlayground: Bool {
-        guard onOpenPlayground != nil, CoverArtist.supportsPlaygroundSheet else { return false }
-        if case .playgroundOnly = artist.capability { return true }
-        return false
     }
 
     private var selectedIndex: Int? {
@@ -63,6 +55,7 @@ struct CoverCandidatePicker: View {
             caption
             if showsControls { controls }
         }
+        .onAppear { nudge = artist.guidance.nudge }
         .onChange(of: artist.candidates.first?.id) { _, first in
             // The first candidate to arrive is chosen until the musician picks another.
             if selection == nil || !artist.candidates.contains(where: { $0.id == selection }) { selection = first }
@@ -138,7 +131,9 @@ struct CoverCandidatePicker: View {
             }
             #endif
             .accessibilityElement()
-            .accessibilityLabel(arrived ? "Cover \(index + 1) of \(artist.candidates.count)" : "Cover \(index + 1), drawing")
+            .accessibilityLabel(arrived ? "Cover \(index + 1) of \(artist.candidates.count)" : "Cover \(index + 1), pressing")
+            .accessibilityValue(candidate.map { [$0.source == .painted ? "Painted" : $0.source == .chosen ? "Your image" : "Pressed",
+                                                 $0.spec.palette.title, $0.spec.texture.title].joined(separator: ", ") } ?? "")
             .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : arrived ? .isButton : [])
             .accessibilityAction { if let candidate { selection = candidate.id } }
     }
@@ -172,75 +167,126 @@ struct CoverCandidatePicker: View {
     @ViewBuilder private var caption: some View {
         Group {
             switch artist.state {
-            case .imagining:
-                Text("Imagining a cover for the song…")
-            case .drawing:
-                Text(artist.concept?.summary ?? "Drawing covers…")
+            case .directing:
+                Text("Imagining the sleeve…")
             case .failed(let issue):
                 Text("\(Text(issue.title).foregroundStyle(issue.isRefusal ? Color.primary : StudioPalette.pink)). \(issue.recovery ?? issue.message)")
-            case .finished, .cancelled, .idle:
-                if let summary = artist.concept?.summary { Text(summary) }
+            default:
+                if let caption = artist.spec?.caption, !caption.isEmpty { Text(caption) }
             }
         }
-        .font(.system(size: 14, design: .serif).italic())
+        .font(.system(size: 15, design: .serif).italic())
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
         .lineLimit(2)
         .contentTransition(.opacity)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.state)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec?.caption)
         .frame(maxWidth: .infinity)
     }
 
     private var controls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                styleChips
-                Spacer(minLength: 12)
-                actions
+        VStack(alignment: .leading, spacing: 10) {
+            if artist.spec != nil || artist.guidance != .none {
+                guidance
+                    .disabled(artist.state == .directing)
+                    .transition(.opacity)
             }
-            VStack(spacing: 12) {
-                styleChips
-                actions
+            actions
+        }
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec == nil)
+    }
+
+    // MARK: Guidance
+
+    /// What the chips show as chosen: the musician's own choice, or Apple Intelligence's.
+    private var shown: CoverGuidance { artist.spec?.guidance ?? artist.guidance }
+
+    private func steer(_ change: (inout CoverGuidance) -> Void) {
+        var guidance = artist.guidance
+        change(&guidance)
+        artist.steer(guidance)
+    }
+
+    private var guidance: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GuidanceRow(title: "Mood") {
+                ForEach(CoverSpec.Mood.allCases) { mood in
+                    chip(mood.title, selected: shown.mood == mood) { steer { $0.mood = mood } }
+                }
             }
+            GuidanceRow(title: "Inks") {
+                ForEach(CoverPalette.allCases) { palette in
+                    Button { steer { $0.palette = palette } } label: { PaletteSwatch(palette: palette) }
+                        .buttonStyle(SwatchStyle(selected: shown.palette == palette))
+                        .help(palette.title)
+                        .accessibilityLabel(palette.title)
+                        .accessibilityAddTraits(shown.palette == palette ? .isSelected : [])
+                }
+            }
+            GuidanceRow(title: "Motif") {
+                ForEach(CoverSpec.Motif.allCases) { motif in
+                    chip(motif.title, selected: shown.motif == motif) { steer { $0.motif = motif } }
+                }
+            }
+            GuidanceRow(title: "Finish") {
+                ForEach(CoverSpec.Texture.allCases) { texture in
+                    chip(texture.title, selected: shown.texture == texture) { steer { $0.texture = texture } }
+                }
+                if artist.capability == .pressedAndPainted {
+                    chip("Painted", selected: artist.guidance.includesPainted) { steer { $0.includesPainted.toggle() } }
+                        .help("Add covers painted by Image Playground, printed in these inks")
+                }
+            }
+            HStack(spacing: 8) {
+                Text("More like")
+                    .font(.system(size: 13, design: .serif).italic())
+                    .foregroundStyle(.secondary)
+                TextField("a postcard from the seaside…", text: $nudge)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .onSubmit { steer { $0.nudge = nudge } }
+                    .accessibilityLabel("More like")
+                    .accessibilityHint("Describe how the cover should change, then press Return")
+                if nudge.trimmingCharacters(in: .whitespaces) != artist.guidance.trimmedNudge {
+                    Button("Press", systemImage: "return") { steer { $0.nudge = nudge } }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(StudioPalette.ink)
+                        .help("Ask for a new direction")
+                }
+            }
+            .padding(.horizontal, 11)
+            #if os(macOS)
+            .frame(minHeight: 28)
+            #else
+            .frame(minHeight: 40)
+            #endif
+            .background(Capsule().fill(.white.opacity(0.05)))
+            .overlay { Capsule().strokeBorder(StudioPalette.rule, lineWidth: 0.7) }
         }
     }
 
-    @ViewBuilder private var styleChips: some View {
-        if artist.styles.count > 1 {
-            HStack(spacing: 6) {
-                ForEach(artist.styles) { style in
-                    Button {
-                        artist.change(style: style)
-                    } label: {
-                        Label(style.title, systemImage: style.systemImage)
-                    }
-                    .buttonStyle(CoverChipStyle(selected: style == artist.style))
-                    .accessibilityAddTraits(style == artist.style ? .isSelected : [])
-                }
-            }
-        }
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(CoverChipStyle(selected: selected))
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var actions: some View {
         HStack(spacing: 8) {
-            if let onRefine, CoverArtist.supportsPlaygroundSheet, !artist.candidates.isEmpty {
-                Button("Refine", systemImage: "wand.and.sparkles") { if let selected { onRefine(selected) } }
-                    .buttonStyle(CoverActionStyle(primary: false))
-                    .disabled(selected == nil)
-                    .help("Open Image Playground with this cover")
-            }
-            if offersPlayground && artist.candidates.isEmpty, let onOpenPlayground {
-                Button("Open Image Playground", systemImage: "wand.and.sparkles", action: onOpenPlayground)
-                    .buttonStyle(CoverActionStyle(primary: true))
-                    .disabled(artist.isWorking)
-            } else {
-                Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
-                    .buttonStyle(CoverActionStyle(primary: false))
-                    .disabled(artist.isWorking || artist.brief == nil)
-                Button("Use cover", systemImage: "checkmark") { if let selected { onUse(selected) } }
-                    .buttonStyle(CoverActionStyle(primary: true))
-                    .disabled(selected == nil)
-            }
+            Spacer(minLength: 0)
+            Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
+                .buttonStyle(CoverActionStyle(primary: false))
+                .disabled(artist.isWorking || artist.spec == nil)
+                .help("Press a fresh set in the same direction")
+            Button("Remix", systemImage: "circle.hexagongrid") { if let selected { artist.remix(candidate: selected) } }
+                .buttonStyle(CoverActionStyle(primary: false))
+                .disabled(artist.isWorking || selected?.source != .pressed)
+                .help("Keep this cover’s composition and vary its details")
+            Button("Use cover", systemImage: "checkmark") { if let selected { onUse(selected) } }
+                .buttonStyle(CoverActionStyle(primary: true))
+                .disabled(selected == nil)
         }
     }
 
@@ -250,6 +296,75 @@ struct CoverCandidatePicker: View {
         let next = min(max(current + step, 0), artist.candidates.count - 1)
         selection = artist.candidates[next].id
         return .handled
+    }
+}
+
+/// A labelled row of chips that scrolls sideways when it runs out of room.
+private struct GuidanceRow<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+                .tracking(0.6)
+                .frame(width: 52, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) { content }.padding(.vertical, 2)
+            }
+            .scrollIndicators(.never)
+            .scrollClipDisabled(false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+}
+
+/// A palette as three inks in a disc.
+private struct PaletteSwatch: View {
+    let palette: CoverPalette
+
+    var body: some View {
+        Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size)
+            let inks = palette.swatch
+            for (index, ink) in inks.enumerated() {
+                var wedge = Path()
+                let center = CGPoint(x: rect.midX, y: rect.midY)
+                wedge.move(to: center)
+                wedge.addArc(center: center, radius: rect.width / 2, startAngle: .degrees(-90 + Double(index) * 120),
+                             endAngle: .degrees(30 + Double(index) * 120), clockwise: false)
+                wedge.closeSubpath()
+                context.fill(wedge, with: .color(Color(cgColor: ink.cgColor)))
+            }
+        }
+        #if os(macOS)
+        .frame(width: 20, height: 20)
+        #else
+        .frame(width: 28, height: 28)
+        #endif
+        .clipShape(Circle())
+    }
+}
+
+private struct SwatchStyle: ButtonStyle {
+    let selected: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(3)
+            .overlay { Circle().strokeBorder(selected ? StudioPalette.cobalt : StudioPalette.rule, lineWidth: selected ? 2 : 0.7) }
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
+            .contentShape(Circle())
+            #if os(iOS)
+            .frame(minWidth: 44, minHeight: 44)
+            #endif
+            .animation(reduceMotion ? nil : StudioMotion.select, value: selected)
     }
 }
 
