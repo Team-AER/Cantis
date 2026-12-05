@@ -88,8 +88,12 @@ final class AudioExportServiceTests: XCTestCase {
                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         pixel.setFillColor(CGColor(srgbRed: 0.12, green: 0.36, blue: 1, alpha: 1))
         pixel.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
-        let written = try TakeCoverFile.write(try XCTUnwrap(pixel.makeImage()), in: outputDir)
-        try FileManager.default.moveItem(at: written, to: cover)
+        // A JPEG cover's bytes go into the file unchanged.
+        let encoded = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(pixel.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        try (encoded as Data).write(to: cover)
         let jpeg = try Data(contentsOf: cover)
 
         for format in [AudioExportFormat.aac, .alac] {

@@ -295,8 +295,9 @@ final class AudioExportService: Sendable {
             items.append(item)
         }
         // M4A artwork is JPEG or PNG; a HEIC cover is re-encoded as JPEG for it.
-        if let artwork, let data = (TakeCoverFile.isCover(named: artwork.lastPathComponent)
-                                        ? TakeCoverFile.jpegData(of: artwork) : try? Data(contentsOf: artwork)),
+        if let artwork, let data = (try? Data(contentsOf: artwork)).flatMap({
+               TakeCoverFile.fileExtension(of: $0) == "heic" ? TakeCoverFile.jpegData(of: artwork) : $0
+           }),
            let dataType = artworkDataType(data) {
             let item = AVMutableMetadataItem()
             item.identifier = .commonIdentifierArtwork

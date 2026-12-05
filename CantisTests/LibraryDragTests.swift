@@ -48,7 +48,7 @@ final class LibraryDragTests: XCTestCase {
         for publicType in [NSPasteboard.PasteboardType.fileURL, .URL, .string, .init("NSFilenamesPboardType")] {
             XCTAssertFalse(types.contains(publicType.rawValue), "\(publicType.rawValue) would hand out the library file")
         }
-        XCTAssertEqual(item.fileType, UTType.mpeg4Audio.identifier, "A take promises an M4A, as it is stored")
+        XCTAssertEqual(item.fileType, UTType(filenameExtension: "m4a")?.identifier, "A take promises an M4A, as it is stored")
 
         // Cantis reads the library file back from its private type.
         let data = try XCTUnwrap(item.pasteboardPropertyList(forType: .init(UTType.libraryItem.identifier)) as? Data)

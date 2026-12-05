@@ -55,7 +55,8 @@ final class ServiceTests: XCTestCase {
 
     func testExportFormatAllCases() {
         let allCases = AudioExportFormat.allCases
-        XCTAssertEqual(allCases.count, 5)
+        XCTAssertEqual(allCases.count, 6)
+        XCTAssertTrue(allCases.contains(.stored))
         XCTAssertTrue(allCases.contains(.wav))
         XCTAssertTrue(allCases.contains(.flac))
         XCTAssertTrue(allCases.contains(.mp3))

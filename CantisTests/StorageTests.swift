@@ -413,7 +413,7 @@ final class StorageTests: XCTestCase {
         let take = folder.appending(path: "generated-1.m4a")
         try AudioStorageEncoder.writeTake(pcm: music(seconds: 0.5), channels: 2, sampleRate: 48_000, format: .balanced, to: take)
         let item = LibraryDragItem(source: take, title: "Night drive", isRecording: false)
-        XCTAssertEqual(item.fileType, UTType.mpeg4Audio.identifier)
+        XCTAssertEqual(UTType(item.fileType)?.conforms(to: .mpeg4Audio), true)
         XCTAssertEqual(item.filePromiseProvider(item, fileNameForType: item.fileType), "Night drive.m4a")
         let copy = try LibraryDragItem.writeCopy(of: take, to: folder.appending(path: "Night drive.m4a"))
         XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: take))
