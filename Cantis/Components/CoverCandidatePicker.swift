@@ -83,9 +83,22 @@ struct CoverCandidatePicker: View {
         ZStack {
             RoundedRectangle(cornerRadius: 14).fill(StudioPalette.backdrop)
             if artist.state == .inPlayground || (artist.state == .finished && artist.plan != nil), let plan = artist.plan {
+                #if os(macOS)
+                // Image Playground's content has one size on the Mac. Where the stage is narrower (the smallest
+                // windows), it scrolls sideways within the stage rather than being cut off.
+                ScrollView(.horizontal) {
+                    ImagePlaygroundSurface(plan: plan, source: artist.source, revision: artist.revision, onImage: adopt,
+                                           onCancel: onCancel)
+                        .frame(width: ImagePlaygroundSurface.macSize.width, height: ImagePlaygroundSurface.macSize.height)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .scrollIndicators(.automatic)
+                .transition(.opacity)
+                #else
                 ImagePlaygroundSurface(plan: plan, source: artist.source, revision: artist.revision, onImage: adopt,
                                        onCancel: onCancel)
                     .transition(.opacity)
+                #endif
             } else {
                 CandidateSleeve(image: nil, id: nil, chosen: false, index: 0, waiting: artist.isWorking)
                     .aspectRatio(1, contentMode: .fit)
@@ -97,7 +110,9 @@ struct CoverCandidatePicker: View {
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
         #if os(macOS)
         // Image Playground's content has one size on the Mac; the frame is exactly that.
-        .frame(width: ImagePlaygroundSurface.macSize.width, height: ImagePlaygroundSurface.macSize.height)
+        .frame(maxWidth: ImagePlaygroundSurface.macSize.width)
+        .frame(height: ImagePlaygroundSurface.macSize.height)
+        .frame(maxWidth: .infinity)
         #else
         .frame(maxHeight: .infinity)
         #endif

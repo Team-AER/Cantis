@@ -37,6 +37,14 @@ final class CoverGuidanceTests: XCTestCase {
                        "The title shapes the direction and the seed, but is never drawn")
     }
 
+    func testASubjectThatWouldDrawPeopleGivesWayToTheMotif() {
+        var choir = spec
+        choir.subject = "cinematic strings choir"
+        let plan = CoverGuidance.plan(brief: CoverBrief(description: "", tags: ["orchestral"]), spec: choir)
+        XCTAssertEqual(plan.concepts.first, CoverSpec.Motif.sun.subject, "Image Playground drew a choir of people from this")
+        XCTAssertFalse(plan.concepts.contains { $0.contains("choir") })
+    }
+
     func testTheArtDirectionPromptCarriesEveryInput() {
         let brief = CoverBrief(description: "slow piano at 70 bpm", tags: ["lofi"],
                                lyrics: "Rain draws maps along the glass\nThe kettle sings", title: "Sunday", sound: "Velvet tape · v2")
