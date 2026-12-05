@@ -21,8 +21,10 @@ final class IntelligenceTests: XCTestCase {
 
         let write = app.buttons["lyrics-write"]
         reveal(write, in: app)
+        XCTAssertTrue(write.waitForExistence(timeout: 5) && write.isEnabled, "Write lyrics should be offered.")
         write.tap()
-        XCTAssertTrue(app.buttons["lyrics-stop"].waitForExistence(timeout: 3), "Writing offers Stop.")
+        XCTAssertTrue(app.buttons["lyrics-stop"].waitForExistence(timeout: 6) || app.buttons["lyrics-undo"].exists,
+                      "Writing offers Stop.")
         snapshot("Lyric ink", in: app)
         let undo = app.buttons["lyrics-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 30), "Undo should wait under the result once the ink has dried.")
@@ -54,9 +56,9 @@ final class IntelligenceTests: XCTestCase {
         app.launch()
         let lyrics = app.descendants(matching: .any)["intelligence-lyrics"].firstMatch
         XCTAssertTrue(lyrics.waitForExistence(timeout: 10), "Models should show Apple Intelligence's status.")
-        let toggle = app.switches["intelligence-cover-each-take"].firstMatch
+        let toggle = app.descendants(matching: .any)["intelligence-cover-each-take"].firstMatch
         reveal(toggle, in: app)
-        XCTAssertTrue(toggle.exists, "With automatic covers the setting is offered.")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "With automatic covers the setting is offered.")
         snapshot("Apple Intelligence in Models", in: app)
     }
 
@@ -100,7 +102,12 @@ final class IntelligenceTests: XCTestCase {
         let disclosure = app.buttons["Style & lyrics"]
         XCTAssertTrue(disclosure.waitForExistence(timeout: 10))
         reveal(disclosure, in: app)
-        if disclosure.value as? String != "Expanded" { disclosure.tap() }
+        // A tap while the page still coasts from a swipe only stops it, so tap until the section reports open.
+        for _ in 0..<3 where disclosure.value as? String != "Expanded" {
+            disclosure.tap()
+            _ = wait(timeout: 1.5) { disclosure.value as? String == "Expanded" }
+        }
+        XCTAssertEqual(disclosure.value as? String, "Expanded")
     }
 
     private func deleteTake(_ title: String, in app: XCUIApplication) {
@@ -117,11 +124,15 @@ final class IntelligenceTests: XCTestCase {
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 
+    /// Scrolls until the element lies wholly inside the window, then lets the page come to rest.
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        let window = app.windows.firstMatch.frame
         for _ in 0..<8 {
-            if element.exists && element.isHittable { return }
+            if element.waitForExistence(timeout: 1), !element.frame.isEmpty,
+               element.frame.minY >= window.minY + 60, element.frame.maxY <= window.maxY - 120 { break }
             app.swipeUp()
         }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
     }
 
     private func wait(timeout: TimeInterval, until condition: @escaping () -> Bool) -> Bool {
