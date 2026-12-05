@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D5CB00000000000000000001 /* StudioArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000001 /* StudioArtwork.swift */; };
+		D5CB00000000000000000002 /* StudioPressing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000002 /* StudioPressing.swift */; };
+		D5CB0000000000000000A001 /* StudioMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000A001 /* StudioMotion.swift */; };
+		D5CB00000000000000000003 /* StudioInstrument.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000003 /* StudioInstrument.swift */; };
+		D5CB00000000000000000004 /* RecordSleeve.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000004 /* RecordSleeve.swift */; };
+		D5CB00000000000000000005 /* StudioSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000005 /* StudioSlider.swift */; };
+		D5CB00000000000000000006 /* NowPlayingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA00000000000000000006 /* NowPlayingSession.swift */; };
 		AE1100010000000000000001 /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = AE2200010000000000000001 /* MLX */; };
 		AE1100010000000000000002 /* MLXNN in Frameworks */ = {isa = PBXBuildFile; productRef = AE2200010000000000000002 /* MLXNN */; };
 		AE1100010000000000000008 /* MLXOptimizers in Frameworks */ = {isa = PBXBuildFile; productRef = AE2200010000000000000008 /* MLXOptimizers */; };
@@ -38,10 +45,44 @@
 		31F83C53BF7C984140470BB7 /* RenderMeasurement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B383853AF04F965842CFF1 /* RenderMeasurement.swift */; };
 		9B7F7E9F5FAAB20DF9AAA852 /* Decoders in Resources */ = {isa = PBXBuildFile; fileRef = 30170F3E0FD43494BD373645 /* Decoders */; };
 		3181816AB5D6D7EC23B02BD8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6AD9355641BFE7DE8950A552 /* Assets.xcassets */; };
+		A1C0FF1C0000000000000002 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1C0FF1C0000000000000001 /* AppIcon.icon */; };
 		2310A67FE53925A9A123FCF5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 76DF7F81C9962696C702BDA5 /* PrivacyInfo.xcprivacy */; };
+		C7194463F8DB238A4BD2A562 /* MixSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90805B0DA8A5E36CB5633DC5 /* MixSession.swift */; };
+		BBD0A12F068AA1C678946B63 /* MixSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DF97D27665761763F6B6A38 /* MixSessionStore.swift */; };
+		B646B3D15FA213CCCF36C5DA /* MixRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAD2A9B52F8418498D481F28 /* MixRenderer.swift */; };
+		907AF1DD4EF1500B287F5FCD /* MixPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AEEE8A18090382DBCB5D63A /* MixPlayback.swift */; };
+		209021FC110ED4D4EBABCC28 /* MixTrackExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B26859F0C4A53C999690D36 /* MixTrackExport.swift */; };
+		665354EF5EA4188A5D4A1240 /* FileUtilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8185C214CAD889217AAB9580 /* FileUtilities.swift */; };
+		2E1A41DD9CE876CDC54C351B /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BF5E2040FC124D48E2E314B /* Constants.swift */; };
+		3C89F91395503D276347687A /* AudioExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB81CF4E863A286FF8D01543 /* AudioExportService.swift */; };
+		0B7E78505470EEB366365286 /* PianoSonata.m4a in Resources */ = {isa = PBXBuildFile; fileRef = DEE8A5E09BC754A793D416A7 /* PianoSonata.m4a */; };
+		48B47BFB1D306837ACE2A3EC /* starter_presets.json in Resources */ = {isa = PBXBuildFile; fileRef = 283CE246458F26C689819904 /* starter_presets.json */; };
+		CFC84AD4E9C695269D4F4900 /* MusicStemSeparator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77A5F39F0ADE805DD517374 /* MusicStemSeparator.swift */; };
+		99262716893079B68676AFD4 /* SpectralStemFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A574283B51D1DCDC34AD081 /* SpectralStemFilter.swift */; };
+		7547EED9E1676EDFB410BA89 /* StemPCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F70B1F095B71C7E73787F7 /* StemPCM.swift */; };
+		5B2B06A8BD5A7E303B785447 /* MixCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 785519B20753BAF21058C487 /* MixCheck.swift */; };
+		0847E6D8A77C85DFDE73296C /* MixTonalFriction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E2321A9A6672F47663DF03B /* MixTonalFriction.swift */; };
+		6DA696C2E8A438537808004C /* AudioFFT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65CBFBF28F07772C40BB37EE /* AudioFFT.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		70AFC32892342153D8807BEB = {isa = PBXContainerItemProxy; containerPortal = 1C72634F2FA2955B007D20ED; proxyType = 1; remoteGlobalIDString = 5EAFB3B25A505E82ECA33577; remoteInfo = "Cantis Mobile"; };
+		BA290CC66980F78D0DD8225C = {isa = PBXContainerItemProxy; containerPortal = 1C72634F2FA2955B007D20ED; proxyType = 1; remoteGlobalIDString = 5EAFB3B25A505E82ECA33577; remoteInfo = "Cantis Mobile"; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		289BA12585D1B4498AC828E3 = {isa = PBXTargetDependency; target = 5EAFB3B25A505E82ECA33577; targetProxy = 70AFC32892342153D8807BEB; };
+		938D7E84A2E811B51C8D4958 = {isa = PBXTargetDependency; target = 5EAFB3B25A505E82ECA33577; targetProxy = BA290CC66980F78D0DD8225C; };
+/* End PBXTargetDependency section */
+
 /* Begin PBXFileReference section */
+		D5CA00000000000000000001 /* StudioArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioArtwork.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA00000000000000000002 /* StudioPressing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioPressing.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000A001 /* StudioMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioMotion.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA00000000000000000003 /* StudioInstrument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioInstrument.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA00000000000000000004 /* RecordSleeve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/RecordSleeve.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA00000000000000000005 /* StudioSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/StudioSlider.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA00000000000000000006 /* NowPlayingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/NowPlayingSession.swift"; sourceTree = SOURCE_ROOT; };
 		1C7263572FA2955B007D20ED /* Cantis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cantis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		77D2D40DBC570EEEFE000A0B /* MusicRenderIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/MusicRenderIO.swift"; sourceTree = SOURCE_ROOT; };
 		CDBDEEF413F36A827C4FB894 /* GenerationProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/GenerationProgress.swift"; sourceTree = SOURCE_ROOT; };
@@ -67,9 +108,28 @@
 		19B383853AF04F965842CFF1 /* RenderMeasurement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CantisMobile/RenderMeasurement.swift"; sourceTree = SOURCE_ROOT; };
 		30170F3E0FD43494BD373645 /* Decoders */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "CantisMobile/Decoders"; sourceTree = SOURCE_ROOT; };
 		6AD9355641BFE7DE8950A552 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Cantis/Resources/Assets.xcassets"; sourceTree = SOURCE_ROOT; };
+		A1C0FF1C0000000000000001 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = "Cantis/Resources/AppIcon.icon"; sourceTree = SOURCE_ROOT; };
 		76DF7F81C9962696C702BDA5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "CantisMobile/PrivacyInfo.xcprivacy"; sourceTree = SOURCE_ROOT; };
 		293590EB287A4227B37612AA /* CantisMobile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "CantisMobile/CantisMobile.entitlements"; sourceTree = SOURCE_ROOT; };
 		5CEE3FD9A851EE3B27810A69 /* Cantis.app (iOS) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cantis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		90805B0DA8A5E36CB5633DC5 /* MixSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixSession.swift"; sourceTree = SOURCE_ROOT; };
+		3DF97D27665761763F6B6A38 /* MixSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixSessionStore.swift"; sourceTree = SOURCE_ROOT; };
+		BAD2A9B52F8418498D481F28 /* MixRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixRenderer.swift"; sourceTree = SOURCE_ROOT; };
+		5AEEE8A18090382DBCB5D63A /* MixPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixPlayback.swift"; sourceTree = SOURCE_ROOT; };
+		5B26859F0C4A53C999690D36 /* MixTrackExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixTrackExport.swift"; sourceTree = SOURCE_ROOT; };
+		8185C214CAD889217AAB9580 /* FileUtilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Utilities/FileUtilities.swift"; sourceTree = SOURCE_ROOT; };
+		7BF5E2040FC124D48E2E314B /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Utilities/Constants.swift"; sourceTree = SOURCE_ROOT; };
+		EB81CF4E863A286FF8D01543 /* AudioExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/AudioExportService.swift"; sourceTree = SOURCE_ROOT; };
+		DEE8A5E09BC754A793D416A7 /* PianoSonata.m4a */ = {isa = PBXFileReference; lastKnownFileType = audio.m4a; path = "Cantis/Resources/PianoSonata.m4a"; sourceTree = SOURCE_ROOT; };
+		283CE246458F26C689819904 /* starter_presets.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Cantis/Resources/Presets/starter_presets.json"; sourceTree = SOURCE_ROOT; };
+		F72B88B229BA0B64F78FFF1E = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CantisMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D77A5F39F0ADE805DD517374 /* MusicStemSeparator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Separation/MusicStemSeparator.swift"; sourceTree = SOURCE_ROOT; };
+		7A574283B51D1DCDC34AD081 /* SpectralStemFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Separation/SpectralStemFilter.swift"; sourceTree = SOURCE_ROOT; };
+		C7F70B1F095B71C7E73787F7 /* StemPCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Separation/StemPCM.swift"; sourceTree = SOURCE_ROOT; };
+		785519B20753BAF21058C487 /* MixCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixCheck.swift"; sourceTree = SOURCE_ROOT; };
+		9E2321A9A6672F47663DF03B /* MixTonalFriction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Engine/MixTonalFriction.swift"; sourceTree = SOURCE_ROOT; };
+		257C4C89111E6EF2BCA68FC3 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CantisMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		65CBFBF28F07772C40BB37EE /* AudioFFT.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Utilities/AudioFFT.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -78,6 +138,7 @@
 			membershipExceptions = (
 				Entitlements.plist,
 				Info.plist,
+				Resources/AppIcon.icns,
 			);
 			target = 1C7263562FA2955B007D20ED /* Cantis */;
 		};
@@ -92,6 +153,12 @@
 			path = Cantis;
 			sourceTree = "<group>";
 		};
+		3523360372E0E94F9B5E1FF0 /* Workspace */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Workspace"; sourceTree = SOURCE_ROOT; };
+		0E63C8E08DFE9A839FD88D43 /* Compose */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Compose"; sourceTree = SOURCE_ROOT; };
+		5BBEB59F675DCEA2257C765C /* Library */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Library"; sourceTree = SOURCE_ROOT; };
+		72C622458F16FB9AC194554E /* Mix */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Mix"; sourceTree = SOURCE_ROOT; };
+		54EA6661CAA03316E503B781 /* CantisMobileUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CantisMobileUITests; sourceTree = "<group>"; };
+		66C5B5EEF8BB960570011501 /* CantisMobileTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CantisMobileTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -116,6 +183,8 @@
 			isa = PBXGroup;
 			children = (
 				1C7263592FA2955B007D20ED /* Cantis */,
+				54EA6661CAA03316E503B781 /* CantisMobileUITests */,
+				66C5B5EEF8BB960570011501 /* CantisMobileTests */,
 				CDFD5D80BEE65850851725CD /* Cantis Mobile */,
 				1C7263582FA2955B007D20ED /* Products */,
 			);
@@ -125,6 +194,8 @@
 			isa = PBXGroup;
 			children = (
 				1C7263572FA2955B007D20ED /* Cantis.app */,
+				F72B88B229BA0B64F78FFF1E /* CantisMobileUITests.xctest */,
+				257C4C89111E6EF2BCA68FC3 /* CantisMobileTests.xctest */,
 				5CEE3FD9A851EE3B27810A69 /* Cantis.app (iOS) */,
 			);
 			name = Products;
@@ -152,12 +223,40 @@
 				2EEDE4E9FE511DE880BB3552 /* CoreAIDecoder.swift */,
 				D02B147EC0AED7AF04B63E05 /* CoreAIRenderSteps.swift */,
 				29CE29386AA4D8B354062900 /* CantisMobileApp.swift */,
+				D5CA00000000000000000001 /* StudioArtwork.swift */,
+				D5CA00000000000000000002 /* StudioPressing.swift */,
+				D5CA0000000000000000A001 /* StudioMotion.swift */,
+				D5CA00000000000000000003 /* StudioInstrument.swift */,
+				D5CA00000000000000000004 /* RecordSleeve.swift */,
+				D5CA00000000000000000005 /* StudioSlider.swift */,
+				D5CA00000000000000000006 /* NowPlayingSession.swift */,
 				3F1252EBD89AE43E6596E0E7 /* MobileSFTRenderer.swift */,
 				1008577D0BD466327BA989E8 /* MobileStudio.swift */,
 				19B383853AF04F965842CFF1 /* RenderMeasurement.swift */,
 				30170F3E0FD43494BD373645 /* Decoders */,
 				6AD9355641BFE7DE8950A552 /* Assets.xcassets */,
+				A1C0FF1C0000000000000001 /* AppIcon.icon */,
 				76DF7F81C9962696C702BDA5 /* PrivacyInfo.xcprivacy */,
+				3523360372E0E94F9B5E1FF0 /* Workspace */,
+				0E63C8E08DFE9A839FD88D43 /* Compose */,
+				5BBEB59F675DCEA2257C765C /* Library */,
+				72C622458F16FB9AC194554E /* Mix */,
+				90805B0DA8A5E36CB5633DC5 /* MixSession.swift */,
+				3DF97D27665761763F6B6A38 /* MixSessionStore.swift */,
+				BAD2A9B52F8418498D481F28 /* MixRenderer.swift */,
+				5AEEE8A18090382DBCB5D63A /* MixPlayback.swift */,
+				5B26859F0C4A53C999690D36 /* MixTrackExport.swift */,
+				8185C214CAD889217AAB9580 /* FileUtilities.swift */,
+				7BF5E2040FC124D48E2E314B /* Constants.swift */,
+				EB81CF4E863A286FF8D01543 /* AudioExportService.swift */,
+				DEE8A5E09BC754A793D416A7 /* PianoSonata.m4a */,
+				283CE246458F26C689819904 /* starter_presets.json */,
+				D77A5F39F0ADE805DD517374 /* MusicStemSeparator.swift */,
+				7A574283B51D1DCDC34AD081 /* SpectralStemFilter.swift */,
+				C7F70B1F095B71C7E73787F7 /* StemPCM.swift */,
+				785519B20753BAF21058C487 /* MixCheck.swift */,
+				9E2321A9A6672F47663DF03B /* MixTonalFriction.swift */,
+				65CBFBF28F07772C40BB37EE /* AudioFFT.swift */,
 				293590EB287A4227B37612AA /* CantisMobile.entitlements */,
 			);
 			name = "Cantis Mobile";
@@ -204,11 +303,19 @@
 			);
 			buildRules = ();
 			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				3523360372E0E94F9B5E1FF0 /* Workspace */,
+				0E63C8E08DFE9A839FD88D43 /* Compose */,
+				5BBEB59F675DCEA2257C765C /* Library */,
+				72C622458F16FB9AC194554E /* Mix */,
+			);
 			name = "Cantis Mobile";
 			productName = Cantis;
 			productReference = 5CEE3FD9A851EE3B27810A69 /* Cantis.app (iOS) */;
 			productType = "com.apple.product-type.application";
 		};
+		11D482776F11DC460974E668 /* CantisMobileUITests */ = {isa = PBXNativeTarget; buildConfigurationList = 8EAE74F3C5643B7AB5D41178; buildPhases = (01EFCC48BAC1DB79F43ACF51,); buildRules = (); dependencies = (289BA12585D1B4498AC828E3,); fileSystemSynchronizedGroups = (54EA6661CAA03316E503B781,); name = CantisMobileUITests; productName = CantisMobileUITests; productReference = F72B88B229BA0B64F78FFF1E; productType = "com.apple.product-type.bundle.ui-testing"; };
+		B3F56C88236F3B54B49BBAF9 /* CantisMobileTests */ = {isa = PBXNativeTarget; buildConfigurationList = DF880C1733BC40E210A632B1; buildPhases = (B7829EE6A5254515DAB9647C,); buildRules = (); dependencies = (938D7E84A2E811B51C8D4958,); fileSystemSynchronizedGroups = (66C5B5EEF8BB960570011501,); name = CantisMobileTests; productName = CantisMobileTests; productReference = 257C4C89111E6EF2BCA68FC3; productType = "com.apple.product-type.bundle.unit-test"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -244,6 +351,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				11D482776F11DC460974E668 /* CantisMobileUITests */,
+				B3F56C88236F3B54B49BBAF9 /* CantisMobileTests */,
 				5EAFB3B25A505E82ECA33577 /* Cantis Mobile */,
 				1C7263562FA2955B007D20ED /* Cantis */,
 			);
@@ -262,8 +371,11 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0B7E78505470EEB366365286 /* PianoSonata.m4a in Resources */,
+				48B47BFB1D306837ACE2A3EC /* starter_presets.json in Resources */,
 				9B7F7E9F5FAAB20DF9AAA852 /* Decoders in Resources */,
 				3181816AB5D6D7EC23B02BD8 /* Assets.xcassets in Resources */,
+				A1C0FF1C0000000000000002 /* AppIcon.icon in Resources */,
 				2310A67FE53925A9A123FCF5 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -300,13 +412,36 @@
 				FDE948B57844DBA9E61D7365 /* CoreAIModelPackage.swift in Sources */,
 				EAEDD41D71AB13AA2808787E /* CoreAIDecoder.swift in Sources */,
 				7338E2FBE973EB4AEF461AFC /* CoreAIRenderSteps.swift in Sources */,
+				C7194463F8DB238A4BD2A562 /* MixSession.swift in Sources */,
+				BBD0A12F068AA1C678946B63 /* MixSessionStore.swift in Sources */,
+				B646B3D15FA213CCCF36C5DA /* MixRenderer.swift in Sources */,
+				907AF1DD4EF1500B287F5FCD /* MixPlayback.swift in Sources */,
+				209021FC110ED4D4EBABCC28 /* MixTrackExport.swift in Sources */,
+				665354EF5EA4188A5D4A1240 /* FileUtilities.swift in Sources */,
+				2E1A41DD9CE876CDC54C351B /* Constants.swift in Sources */,
+				3C89F91395503D276347687A /* AudioExportService.swift in Sources */,
+				CFC84AD4E9C695269D4F4900 /* MusicStemSeparator.swift in Sources */,
+				99262716893079B68676AFD4 /* SpectralStemFilter.swift in Sources */,
+				7547EED9E1676EDFB410BA89 /* StemPCM.swift in Sources */,
+				5B2B06A8BD5A7E303B785447 /* MixCheck.swift in Sources */,
+				0847E6D8A77C85DFDE73296C /* MixTonalFriction.swift in Sources */,
+				6DA696C2E8A438537808004C /* AudioFFT.swift in Sources */,
 				6D8BCFCAAE280EE212D1D0CD /* CantisMobileApp.swift in Sources */,
+				D5CB00000000000000000001 /* StudioArtwork.swift in Sources */,
+				D5CB00000000000000000002 /* StudioPressing.swift in Sources */,
+				D5CB0000000000000000A001 /* StudioMotion.swift in Sources */,
+				D5CB00000000000000000003 /* StudioInstrument.swift in Sources */,
+				D5CB00000000000000000004 /* RecordSleeve.swift in Sources */,
+				D5CB00000000000000000005 /* StudioSlider.swift in Sources */,
+				D5CB00000000000000000006 /* NowPlayingSession.swift in Sources */,
 				AEEFED5AA01CEDF9445E6262 /* MobileSFTRenderer.swift in Sources */,
 				2564E12916624B6E7160FB2D /* MobileStudio.swift in Sources */,
 				31F83C53BF7C984140470BB7 /* RenderMeasurement.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		01EFCC48BAC1DB79F43ACF51 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B7829EE6A5254515DAB9647C = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -516,14 +651,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = CantisMobile/CantisMobile.entitlements;
+				INFOPLIST_FILE = CantisMobile/MobileInfo.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 7;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cantis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -545,14 +680,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = CantisMobile/CantisMobile.entitlements;
+				INFOPLIST_FILE = CantisMobile/MobileInfo.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 7;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cantis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -569,6 +704,10 @@
 			};
 			name = Release;
 		};
+		E2D9F1B07BEA1DDADD035B75 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 27.0; PRODUCT_BUNDLE_IDENTIFIER = app.aer.cantis.mobileuitests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = "Cantis Mobile"; }; name = Debug; };
+		B0C0E4CEC9BADA5A5626C490 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 27.0; PRODUCT_BUNDLE_IDENTIFIER = app.aer.cantis.mobileuitests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = "Cantis Mobile"; }; name = Release; };
+		E20268A10B44FA729E4B0BD6 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 27.0; PRODUCT_BUNDLE_IDENTIFIER = app.aer.cantis.mobiletests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Cantis.app/Cantis"; }; name = Debug; };
+		CCD0A2BA131A4CF6724F90C5 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 27.0; PRODUCT_BUNDLE_IDENTIFIER = app.aer.cantis.mobiletests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Cantis.app/Cantis"; }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -599,6 +738,8 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		8EAE74F3C5643B7AB5D41178 /* CantisMobileUITests */ = {isa = XCConfigurationList; buildConfigurations = (E2D9F1B07BEA1DDADD035B75, B0C0E4CEC9BADA5A5626C490,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		DF880C1733BC40E210A632B1 /* CantisMobileTests */ = {isa = XCConfigurationList; buildConfigurations = (E20268A10B44FA729E4B0BD6, CCD0A2BA131A4CF6724F90C5,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */

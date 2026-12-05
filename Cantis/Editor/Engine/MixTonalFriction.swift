@@ -38,8 +38,8 @@ enum MixTonalFriction {
         var anchor: Pair?
         for frame in stride(from: range.lowerBound, through: range.upperBound - Int64(window), by: hop) {
             try Task.checkCancellation()
-            try focus.read(into: primary, at: frame, count: Int64(window))
-            try accompaniment.read(into: backing, at: frame, count: Int64(window))
+            _ = try focus.read(into: primary, at: frame, count: Int64(window))
+            _ = try accompaniment.read(into: backing, at: frame, count: Int64(window))
             guard let pair = strongestPair(primary, backing) else {
                 anchor = nil
                 passage.endPassage()

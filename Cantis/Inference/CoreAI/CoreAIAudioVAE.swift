@@ -39,7 +39,7 @@ actor CoreAIAudioVAE {
     }
 
     /// Input is contiguous [1, frames, 64]. Output is interleaved stereo at 48 kHz.
-    func decode(_ latent: [Float], progress: @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> [Float] {
+    func decode(_ latent: [Float], progress: @Sendable (Int, Int) async -> Void = { _, _ in }) async throws -> [Float] {
         try await run(latent, using: decoder, inputHop: 1, inputChannels: 64, outputHop: Self.hop, outputChannels: 2, progress: progress)
     }
 
@@ -50,11 +50,11 @@ actor CoreAIAudioVAE {
     }
 
     private func run(_ data: [Float], using function: InferenceFunction, inputHop: Int, inputChannels: Int,
-                     outputHop: Int, outputChannels: Int, progress: @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> [Float] {
+                     outputHop: Int, outputChannels: Int, progress: @Sendable (Int, Int) async -> Void = { _, _ in }) async throws -> [Float] {
         let elementsPerFrame = inputHop * inputChannels
         guard !data.isEmpty, data.count.isMultiple(of: elementsPerFrame) else { throw CodecError.invalidInput }
         let totalFrames = data.count / elementsPerFrame
-        progress(0, totalFrames)
+        await progress(0, totalFrames)
         var result: [Float] = []
         result.reserveCapacity(totalFrames * outputHop * outputChannels)
         for start in stride(from: 0, to: totalFrames, by: chunk) {
@@ -69,7 +69,7 @@ actor CoreAIAudioVAE {
                   output.shape == [1, length * outputHop, outputChannels] else { throw CodecError.invalidOutput }
             let time = ((start - lower) * outputHop)..<((end - lower) * outputHop)
             CoreAIModelPackage.append(output, time: time, channels: outputChannels, to: &result)
-            progress(end, totalFrames)
+            await progress(end, totalFrames)
         }
         return result
     }

@@ -58,8 +58,9 @@ struct MixGenerationSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 if draft.mode != .instrumentLayer, let sound = engine.draftSound {
-                    Label(sound.name, systemImage: "opticaldisc")
-                        .font(.callout).accessibilityLabel("Personal sound: \(sound.name)")
+                    let named = [sound.name, sound.versionName].compactMap(\.self).joined(separator: " · ")
+                    Label(named, systemImage: "opticaldisc")
+                        .font(.callout).accessibilityLabel("Personal sound: \(named)")
                 }
                 if let preparationError {
                     Label(preparationError, systemImage: "exclamationmark.circle")
@@ -132,7 +133,7 @@ struct MixGenerationSheet: View {
     private var redrawOptions: some View {
         let draft = request.generation
         return VStack(alignment: .leading, spacing: 6) {
-            Picker("Add to mix", selection: Binding(get: { draft.instrumentLayer }, set: { layer in
+            Picker("Add to Mix", selection: Binding(get: { draft.instrumentLayer }, set: { layer in
                 draft.instrumentLayer = layer
                 draft.mode = layer == nil ? .repaint : .instrumentLayer
                 draft.applySamplingDefaults(from: settings)

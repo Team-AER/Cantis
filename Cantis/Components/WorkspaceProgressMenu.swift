@@ -49,14 +49,17 @@ struct WorkspaceProgressMenu: View {
                     Image(systemName: "list.bullet.circle")
                         .font(.system(size: 15, weight: .medium))
                         .frame(width: 36, height: 32)
+                        // The whole 36 × 32 target takes the click, as the other toolbar icons do, not only the glyph.
+                        .contentShape(.rect)
                 }
             }
             .buttonStyle(.plain)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: tasks.isEmpty)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: tasks.isEmpty)
             .help(activeTask?.title ?? "Show activity and progress")
             .accessibilityLabel("Activity")
             .accessibilityValue(status)
             .accessibilityIdentifier("workspace-progress")
+            .studioDemoCell("toolbar", name: "activity")
             .popover(isPresented: $isPresented, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Activity").font(.headline).accessibilityAddTraits(.isHeader)
@@ -127,7 +130,7 @@ struct WorkspaceProgressMenu: View {
                     Text(fraction, format: .percent.precision(.fractionLength(0)))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: fraction)
+                        .animation(reduceMotion ? nil : StudioMotion.progress, value: fraction)
                 }
                 if let cancel = task.cancel {
                     Button(task.cancelTitle, action: cancel)

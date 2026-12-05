@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="Cantis/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" width="112" alt="Cantis app icon, a blue sleeve with a cream sound wave and a vinyl record" />
+  <img src="docs/AppIconSource.png" width="112" alt="Cantis app icon: a blue record sleeve with a cream sound wave, and a black record with a pink label sliding out of it, on a paper background" />
 </p>
 
 # Cantis
 
 **An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags, and reference audio into music using ACE-Step v1.5. Apple Core AI renders tracks on macOS 27 or later. MLX trains personal sounds locally on the built-in Turbo model.
 
-The iPhone and iPad app renders 15- and 30-second clips on iOS and iPadOS 27. SFT uses the full 60-step schedule and guidance 15. Each render shows peak memory and elapsed time. An optional Turbo checkpoint is also supported. Open the **Cantis Mobile** scheme in Xcode for device testing. [Mobile setup](tools/coreai/README.md#iphone-and-ipad)
+Cantis for iPhone and iPad brings Compose, Library and the multitrack Mix editor to iOS and iPadOS 27. The mobile SFT pack renders 15- and 30-second takes with all 60 steps, mapped GPU weights and a timing and memory report saved with each take in Files. Open the **Cantis Mobile** scheme in Xcode. [Mobile guide](docs/USER_GUIDE.md#iphone-and-ipad) · [Model setup](tools/coreai/README.md#iphone-and-ipad) · [Product requirements](docs/MOBILE_PRD.md) · [Storyboard](docs/MOBILE_STORYBOARD.md)
 
 [Product overview](https://aer.app/cantis/) · [Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) · [User guide](docs/USER_GUIDE.md) · [Development](docs/DEVELOPMENT.md) · [Issues](https://github.com/Team-AER/Cantis/issues)
 
@@ -14,12 +14,13 @@ Model weights download from Hugging Face during setup or when you add models. In
 
 ## Studio features
 
-- **Prompt, tags, and lyrics:** describe a style, choose genre/instrument/mood tags, and write structured lyrics with a language hint.
+- **Compose:** describe a style, choose genre/instrument/mood tags, and write structured lyrics with a language hint.
 - **Four generation modes:** text-to-music, cover, repaint, and extract. Cover uses source audio and an optional reference clip; repaint uses source audio and a time-range mask; extract uses reference audio.
-- **Creative controls:** duration, seed, sampling steps, schedule shift, and CFG scale on SFT/Base models. Cantis starts with SFT at 60 steps for detailed tracks. Choose Turbo for quick eight-step sketches or Base for more variation.
-- **Music editor.** Layer generated tracks and imported recordings on a timeline. Trim, cut, split channels, separate sounds, and mix with live volume, pan, mute, and solo. Export a stereo mix or time-aligned tracks.
+- **Creative controls:** duration, seed, steps, schedule shift, and guidance on SFT/Base models. Cantis starts with SFT at 60 steps for detailed tracks. Choose Turbo for quick eight-step sketches or Base for more variation.
+- **Mix:** layer generated tracks and imported recordings on a timeline. Trim, cut, split channels, separate sounds, and mix with live volume, pan, mute, and solo. Export a stereo mix or time-aligned tracks.
 - **Listen and inspect:** playback, waveform visualization, and a live FFT spectrum analyzer.
-- **Keep your work:** searchable history, favorites, saved presets, and a reusable tag library.
+- **Library:** search your takes, favorite them, and reuse saved presets and a tag library.
+- **Sounds:** train a personal sound from your own recordings and compare it with the original model.
 - **Export audio:** WAV, AAC, and ALAC (`.m4a` for the latter two). MP3 and FLAC are excluded from the supported-format picker.
 - **Manage models:** in-app downloads for Turbo, SFT, and Base; compatible custom Hugging Face model repositories; low-memory settings and a built-in log viewer.
 

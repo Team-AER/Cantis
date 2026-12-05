@@ -4,10 +4,13 @@ struct ModelDownloadSheet: View {
     let variant: DiTVariant
     var customModel: CustomModel? = nil
     var setupOnly = false
+    /// Settings is already showing the model list, so the sheet doesn't offer to open it.
+    var presentedInSettings = false
 
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(SettingsViewModel.self) private var settings
-    @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDetails = false
@@ -67,7 +70,7 @@ struct ModelDownloadSheet: View {
                 }
                 if let failure {
                     Label(failure, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange).font(.callout)
+                        .foregroundStyle(StudioPalette.pink).font(.callout)
                 }
             }
 
@@ -105,11 +108,14 @@ struct ModelDownloadSheet: View {
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(requested || !engine.canBeginModelOperation)
+                    } else if request.local && presentedInSettings {
+                        Button("Done") { dismiss() }
+                            .keyboardShortcut(.defaultAction)
                     } else if request.local {
                         Button("Open model settings") {
-                            settings.advancedStudio = true
-                            sidebar.selectedSection = .settings
+                            settingsPane = .models
                             dismiss()
+                            openSettings()
                         }
                         .buttonStyle(.borderedProminent)
                     }
@@ -123,7 +129,7 @@ struct ModelDownloadSheet: View {
         .preferredColorScheme(.dark)
         .tint(StudioPalette.cobalt)
         .onAppear { showDetails = settings.advancedStudio }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showDetails)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: showDetails)
     }
 
     private var selected: Bool {

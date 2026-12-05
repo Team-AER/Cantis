@@ -22,6 +22,8 @@ extension DiTVariant {
 }
 
 struct MusicModelPicker: View {
+    /// Settings draws its own label column, so it hides the inline label.
+    var showsLabel = true
     @Environment(SettingsViewModel.self) private var settings
     @Environment(NativeInferenceEngine.self) private var engine
 
@@ -50,35 +52,42 @@ struct MusicModelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            LabeledContent("Music model") {
-                Picker("Music model", selection: selection) {
-                    ForEach(DiTVariant.studioChoices) { variant in
-                        Text("\(variant.shortName) · \(variant.studioRole)").tag(ModelID.builtin(variant))
-                    }
-                    if !engine.customModels.models.isEmpty {
-                        Section("Your models") {
-                            ForEach(engine.customModels.models) { model in
-                                Text(model.displayName).tag(ModelID.custom(model.id))
-                            }
-                        }
-                    }
-                    if let id = settings.activeCustomModelID, engine.customModels.model(id: id) == nil {
-                        Text("Unavailable custom model").tag(ModelID.custom(id))
-                    } else if settings.activeCustomModelID == nil, !DiTVariant.studioChoices.contains(settings.ditVariant) {
-                        Text(settings.ditVariant.shortName).tag(ModelID.builtin(settings.ditVariant))
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .lineLimit(1)
-                .frame(maxWidth: 205, alignment: .trailing)
-                .disabled(!engine.canBeginModelOperation)
-                .accessibilityIdentifier("music-model-picker")
+            if showsLabel {
+                LabeledContent("Music model") { picker }
+            } else {
+                picker
             }
             Text(description)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var picker: some View {
+        Picker("Music model", selection: selection) {
+            ForEach(DiTVariant.studioChoices) { variant in
+                Text("\(variant.shortName) · \(variant.studioRole)").tag(ModelID.builtin(variant))
+            }
+            if !engine.customModels.models.isEmpty {
+                Section("Your models") {
+                    ForEach(engine.customModels.models) { model in
+                        Text(model.displayName).tag(ModelID.custom(model.id))
+                    }
+                }
+            }
+            if let id = settings.activeCustomModelID, engine.customModels.model(id: id) == nil {
+                Text("Unavailable custom model").tag(ModelID.custom(id))
+            } else if settings.activeCustomModelID == nil, !DiTVariant.studioChoices.contains(settings.ditVariant) {
+                Text(settings.ditVariant.shortName).tag(ModelID.builtin(settings.ditVariant))
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .tint(StudioPalette.ink)
+        .lineLimit(1)
+        .frame(maxWidth: 205, alignment: showsLabel ? .trailing : .leading)
+        .disabled(!engine.canBeginModelOperation)
+        .accessibilityIdentifier("music-model-picker")
     }
 }

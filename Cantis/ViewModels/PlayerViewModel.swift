@@ -3,6 +3,7 @@ import Accelerate
 import Foundation
 import Observation
 import SwiftData
+import SwiftUI
 
 /// Display metadata stays valid if the user deletes the history item during encoding.
 @MainActor
@@ -38,6 +39,7 @@ final class PlayerViewModel {
     var errorMessage: String?
     private var waveformTask: Task<Void, Never>?
     private let log = AppLogger.shared
+    @ObservationIgnored private var nowPlaying: NowPlayingSession?
 
     var hasActivePlayback: Bool { playerService.hasActivePlayback }
     var isPlaying: Bool { playerService.isPlaying }
@@ -69,6 +71,63 @@ final class PlayerViewModel {
 
     init(playerService: AudioPlayerService = AudioPlayerService()) {
         self.playerService = playerService
+        nowPlaying = NowPlayingSession(commands: .init(
+            play: { [weak self] in
+                guard let self, loadedPath != nil else { return false }
+                if !isPlaying { playPause() }
+                return true
+            },
+            pause: { [weak self] in
+                guard let self, loadedPath != nil else { return false }
+                if isPlaying { playPause() }
+                return true
+            },
+            toggle: { [weak self] in
+                guard let self, loadedPath != nil else { return false }
+                playPause()
+                return true
+            },
+            seek: { [weak self] time in
+                guard let self, loadedPath != nil, duration > 0 else { return false }
+                seek(to: time / duration)
+                return true
+            }))
+        observePlayback()
+    }
+
+    /// Media keys, headphone controls and Control Centre follow the loaded take.
+    private func observePlayback() {
+        withObservationTracking {
+            _ = playerService.isPlaying
+            _ = playerService.hasActivePlayback
+            _ = playerService.duration
+            _ = loadedPath
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.publishNowPlaying()
+                self?.observePlayback()
+            }
+        }
+    }
+
+    private func publishNowPlaying() {
+        guard let nowPlaying else { return }
+        guard let loadedPath, duration > 0 else {
+            nowPlaying.clear()
+            return
+        }
+        let title = loadedTrack?.title ?? URL(fileURLWithPath: loadedPath).deletingPathExtension().lastPathComponent
+        let tags = loadedTrack?.tags ?? []
+        nowPlaying.update(.init(title: title, artist: "Cantis", duration: duration, elapsed: currentTime, isPlaying: isPlaying),
+                          artworkKey: loadedPath + "|" + title) {
+            NowPlayingSession.artwork {
+                ZStack {
+                    StudioPalette.backdrop
+                    RecordSleeve(name: title, tags: tags).padding(36)
+                }
+                .environment(\.colorScheme, .dark)
+            }
+        }
     }
 
     func load(track: GeneratedTrack) {
@@ -171,6 +230,7 @@ final class PlayerViewModel {
     func seek(to fraction: Double) {
         let target = max(0, min(1, fraction)) * duration
         playerService.seek(to: target)
+        publishNowPlaying()
     }
 
     func clearError() {

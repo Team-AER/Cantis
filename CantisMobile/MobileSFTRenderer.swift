@@ -19,7 +19,7 @@ enum MobileRenderProfile: String, Identifiable, Codable, Sendable {
 enum MobileDecoderCompute: String, CaseIterable, Identifiable, Codable, Sendable {
     case cpu, gpu
     var id: Self { self }
-    var label: String { self == .gpu ? "Prefer GPU" : "CPU" }
+    var label: String { self == .gpu ? "GPU when available" : "CPU only" }
 }
 
 struct MobileModelFiles: Sendable {
@@ -32,61 +32,114 @@ struct MobileModelFiles: Sendable {
     }
 
     var isInstalled: Bool {
-        let sharedFiles = ["text/text_weights.safetensors", "text/text_vocab.json", "text/text_merges.txt",
-                           "vae/vae_weights.safetensors", "CoreAI/text/CoreAITextEncoder/Conditioning.aimodel/main.mlirb",
-                           "CoreAI/vae/CoreAIAudioVAE/Codec.aimodel/main.mlirb"]
-        let ditFiles = ["dit/dit_weights.safetensors", "dit/silence_latent.safetensors",
-                        "CoreAI/dit/CoreAIConditioner/Conditioner.aimodel/main.mlirb", "CoreAI/dit/CoreAIConditioner/null.f32"]
-        return sharedFiles.allSatisfy { FileManager.default.isReadableFile(atPath: shared.appending(path: $0).path) }
-            && ditFiles.allSatisfy { FileManager.default.isReadableFile(atPath: model.appending(path: $0).path) }
+        let documents = shared.deletingLastPathComponent()
+        return MobilePack.sft.isPresent(in: documents) && (model == shared || MobilePack.turbo.isPresent(in: documents))
     }
 }
 
 #if canImport(CoreAI)
 /// Each helper owns its Core AI functions so the next stage can reuse their memory.
 struct MobileSFTRenderer: Sendable {
+    private struct AudioConditioning {
+        var source: [Float]?
+        var reference: [Float]?
+    }
+
     let files: MobileModelFiles
     let profile: MobileRenderProfile
     let compute: MobileDecoderCompute
     let decoders: URL
 
-    func render(preset: MobilePreset, prompt: String, lyrics: String, seed: Int, to wav: URL,
+    func render(_ request: GenerationParameters, preset: MobilePreset, to wav: URL,
                 onSpecialization: (@Sendable (DecoderSpecialization) async -> Void)? = nil,
                 progress: @escaping @Sendable (GenerationProgress) async -> Void) async throws {
-        let request = GenerationParameters(prompt: prompt, lyrics: lyrics, tags: [], duration: Double(preset.rawValue),
-                                           variance: 0.5, seed: seed, mode: .text2music, numSteps: profile.steps,
-                                           cfgScale: profile.variant.defaultCfgScale)
+        try Task.checkCancellation()
         await progress(.preparing(message: "Encoding prompt"))
-        let reader = try SafetensorsReader(url: files.model.appending(path: "dit/silence_latent.safetensors"))
-        let key = reader.keys.contains("silence_latent") ? "silence_latent" : "silenceLatent"
-        let shape = try reader.shape(of: key)
-        guard shape.count == 3, shape[0] == 1, shape[1] > 0, shape[2] == 64 else {
-            throw NativeEngineError.generationFailed("Invalid silence latent.")
-        }
-        let silence = try reader.floats(key)
-        let source = (0..<(preset.frames * 64)).map { silence[$0 % silence.count] }
-        let timbre = (0..<(750 * 64)).map { silence[$0 % silence.count] }
-        var context: [Float] = []
-        context.reserveCapacity(preset.frames * 128)
-        let mask = Array(repeating: Float(1), count: 64)
-        for start in stride(from: 0, to: source.count, by: 64) {
-            context.append(contentsOf: source[start..<(start + 64)])
-            context.append(contentsOf: mask)
-        }
+        try Task.checkCancellation()
         let encoded = try await encode(request)
         try Task.checkCancellation()
+        let silence = try silenceLatent()
+        let audio = try await prepareAudio(request, preset: preset, progress: progress)
         await progress(.preparing(message: "Conditioning"))
-        let conditioning = try await condition(encoded, timbre: timbre)
+        try Task.checkCancellation()
+        let (source, conditioning) = try await condition(encoded, audio: audio, silence: silence,
+                                                         mode: request.mode, preset: preset)
+        let context = try MobileAudioGeometry.context(source: source, preset: preset)
         try Task.checkCancellation()
         await progress(.preparing(message: "Loading denoiser"))
+        try Task.checkCancellation()
         let latents = try await denoise(request, preset: preset, source: source, context: context,
                                         conditioning: conditioning, onSpecialization: onSpecialization, progress: progress)
         try Task.checkCancellation()
-        await progress(.preparing(message: "Decoding audio"))
-        let audio = try await decode(latents)
+        await progress(.preparing(message: "Preparing audio decoder"))
+        try Task.checkCancellation()
+        let vae = try await makeCodec()
+        let pcm = try await vae.decode(latents) { ready, total in
+            await progress(.renderingAudio(frames: ready, totalFrames: total))
+        }
         try Task.checkCancellation()
         await progress(.saving)
-        try MusicRenderIO.writeWAV(pcm: audio, channels: 2, to: wav, sampleRate: 48_000)
+        try Task.checkCancellation()
+        try MusicRenderIO.writeWAV(pcm: pcm, channels: 2, to: wav, sampleRate: MobileAudioGeometry.sampleRate)
+    }
+
+    private func silenceLatent() throws -> [Float] {
+        let reader = try SafetensorsReader(url: files.model.appending(path: "dit/silence_latent.safetensors"))
+        let key = reader.keys.contains("silence_latent") ? "silence_latent" : "silenceLatent"
+        let shape = try reader.shape(of: key)
+        guard shape.count == 3, shape[0] == 1, shape[1] > 0, shape[2] == MobileAudioGeometry.latentWidth else {
+            throw NativeEngineError.generationFailed("Invalid silence latent.")
+        }
+        return try reader.floats(key)
+    }
+
+    private func prepareAudio(_ request: GenerationParameters, preset: MobilePreset,
+                              progress: @Sendable (GenerationProgress) async -> Void) async throws -> AudioConditioning {
+        guard GenerationMode.studioModes.contains(request.mode) else {
+            throw NativeEngineError.generationFailed("The selected task is unavailable on iPhone and iPad.")
+        }
+        if request.mode == .text2music { return AudioConditioning() }
+        var audio = AudioConditioning()
+        await progress(.preparing(message: "Preparing the audio encoder"))
+        try Task.checkCancellation()
+        let vae = try await makeCodec()
+        if request.mode.requiresSourceAudio {
+            guard let url = request.sourceAudioURL else {
+                throw NativeEngineError.generationFailed("Choose a source recording for this task.")
+            }
+            await progress(.preparing(message: "Reading the source recording"))
+            let clip = try MobileAudioGeometry.decode(url, preset: preset, padToPreset: true)
+            if request.mode == .cover, clip.duration + 1 / Double(MobileAudioGeometry.sampleRate) < MobileAudioGeometry.coverMinimumSeconds {
+                throw NativeEngineError.generationFailed("Choose a source with at least 0.2 seconds of audio.")
+            }
+            if request.mode == .repaint {
+                // Allow up to one sample for a fractional source rate conversion.
+                let end = clip.duration + 1 / Double(MobileAudioGeometry.sampleRate)
+                guard let range = request.repaintMaskRanges.first, range.end <= end else {
+                    throw NativeEngineError.generationFailed("The repaint range extends past the decoded recording.")
+                }
+            }
+            await progress(.preparing(message: "Encoding the source recording"))
+            audio.source = try await encode(clip, using: vae)
+        }
+        if let url = request.referAudioURL {
+            await progress(.preparing(message: "Reading the reference recording"))
+            let clip = try MobileAudioGeometry.decode(url, preset: preset, padToPreset: false)
+            await progress(.preparing(message: "Encoding the reference recording"))
+            audio.reference = try await encode(clip, using: vae)
+        } else if request.mode.requiresReferAudio {
+            throw NativeEngineError.generationFailed("Choose a reference recording for this task.")
+        }
+        return audio
+    }
+
+    private func encode(_ clip: MobileAudioGeometry.Clip, using vae: CoreAIAudioVAE) async throws -> [Float] {
+        try Task.checkCancellation()
+        let encoded = try await vae.encode(clip.pcm)
+        guard encoded.count == clip.latentFrames * MobileAudioGeometry.latentWidth else {
+            throw MobileAudioError.invalidLatent
+        }
+        return encoded
     }
 
     private func encode(_ request: GenerationParameters) async throws -> ([Float], [Float16]) {
@@ -96,10 +149,25 @@ struct MobileSFTRenderer: Sendable {
         return try await CoreAIRenderSteps.encode(request, tokenizer: tokenizer, text: text)
     }
 
-    private func condition(_ encoded: ([Float], [Float16]), timbre: [Float]) async throws -> ([Float], [Float]?) {
+    private func condition(_ encoded: ([Float], [Float16]), audio: AudioConditioning, silence: [Float],
+                           mode: GenerationMode, preset: MobilePreset) async throws -> ([Float], ([Float], [Float]?)) {
         let model = try await CoreAIConditioner(packageURL: files.model.appending(path: "CoreAI/dit/CoreAIConditioner"),
                                                 weightsURL: files.model.appending(path: "dit/dit_weights.safetensors"))
-        return try await CoreAIRenderSteps.condition(variant: profile.variant, text: encoded, timbre: timbre, conditioner: model)
+        let source: [Float]
+        switch mode {
+        case .cover:
+            guard let sourceAudio = audio.source else { throw MobileAudioError.invalidLatent }
+            source = try await model.coverHints(source: sourceAudio)
+        case .repaint:
+            guard let sourceAudio = audio.source else { throw MobileAudioError.invalidLatent }
+            source = sourceAudio
+        default:
+            source = try MobileAudioGeometry.tiledLatent(silence, frames: preset.frames)
+        }
+        let timbre = try MobileAudioGeometry.tiledLatent(audio.reference ?? silence, frames: MobileAudioGeometry.referenceFrames)
+        let conditioning = try await CoreAIRenderSteps.condition(variant: profile.variant, text: encoded, timbre: timbre,
+                                                                 conditioner: model)
+        return (source, conditioning)
     }
 
     private func denoise(_ request: GenerationParameters, preset: MobilePreset, source: [Float], context: [Float],
@@ -114,10 +182,9 @@ struct MobileSFTRenderer: Sendable {
                                                   conditioning: conditioning, progress: progress)
     }
 
-    private func decode(_ latents: [Float]) async throws -> [Float] {
-        let vae = try await CoreAIAudioVAE(packageURL: files.shared.appending(path: "CoreAI/vae/CoreAIAudioVAE"),
-                                           weightsURL: files.shared.appending(path: "vae/vae_weights.safetensors"), chunkFrames: 25)
-        return try await vae.decode(latents)
+    private func makeCodec() async throws -> CoreAIAudioVAE {
+        try await CoreAIAudioVAE(packageURL: files.shared.appending(path: "CoreAI/vae/CoreAIAudioVAE"),
+                                 weightsURL: files.shared.appending(path: "vae/vae_weights.safetensors"), chunkFrames: 25)
     }
 }
 #endif

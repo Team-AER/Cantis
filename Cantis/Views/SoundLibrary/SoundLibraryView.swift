@@ -19,37 +19,56 @@ struct SoundLibraryView: View {
     @State private var sheet: SoundSheet?
     @State private var importingTo: UUID?
     @State private var showingImporter = false
-    @State private var dropTargeted = false
+    /// One importer serves recordings and versions, so the page never stacks two file dialogs.
+    @State private var importKind = ImportKind.recordings
+    @State private var exportFile: SoundVersionFile?
+
+    private enum ImportKind { case recordings, version }
     @State private var working = false
     @State private var issues: [String] = []
-    @State private var importNotice: ImportNotice?
-    @State private var steps = 40
+    @State private var importNotice: (projectID: UUID, notice: SoundRecordingsList.Notice)?
     @State private var previewURL: URL?
     @State private var replacement: SoundProject?
     @State private var removal: SoundSourceClip?
     @State private var deletion: SoundProject?
+    @State private var plan = SoundTrainingPlan()
+    @State private var arrival = SoundShelfArrival()
 
     private var selected: SoundProject? { projects.first { $0.id == selectedID } }
 
-    private struct ImportNotice {
-        let projectID: UUID
-        let added: Int
-        let skipped: [String]
-    }
+    /// Rows open and fold with the app's list timing. Reduce Motion fades them in place.
+    private var rowAnimation: Animation { reduceMotion ? StudioMotion.reduced : StudioMotion.layout }
+    /// Marks move between rows with the mode picker's spring.
+    private var markAnimation: Animation { reduceMotion ? StudioMotion.reduced : StudioMotion.select }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if !issues.isEmpty { issueView }
-                if let selected { projectView(selected) } else { library }
+                if let selected {
+                    detail(selected)
+                } else {
+                    SoundLibraryList(projects: projects, store: store, create: { sheet = .new }) { project in
+                        withAnimation(reduceMotion ? nil : StudioMotion.quick) { selectedID = project.id }
+                    }
+                }
             }
             .padding(.vertical, 24)
             .studioPageWidth()
         }
         .background(StudioPalette.backdrop)
         .task {
+            arrival.acknowledge(training.lastPressing)
             await reload()
             if selectedID == nil, training.isBusy { selectedID = training.activeProjectID }
+            if selectedID == nil, training.simulatesTraining { selectedID = projects.first?.id }
+            #if DEBUG
+            // --ui-demo-train: the same action as Train, once.
+            if DemoDriver.claimTraining(), let selected {
+                try? await Task.sleep(for: .seconds(2))
+                startTraining(selected)
+            }
+            #endif
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await reload() } }
@@ -57,28 +76,50 @@ struct SoundLibraryView: View {
         .onChange(of: training.isBusy) { _, busy in
             if !busy { Task { await reload() } }
         }
+        .onChange(of: training.lastPressing) { _, pressing in
+            guard let pressing else { return }
+            if pressing.projectID == selectedID {
+                arrival.greet(pressing, previousActiveID: selected?.activeVersion?.id, reduceMotion: reduceMotion)
+            } else {
+                arrival.acknowledge(pressing)
+            }
+            Task { await reload() }
+        }
+        .onDisappear { arrival.cancel() }
+        .onChange(of: selectedID) {
+            arrival.cancel()
+            plan.reset()
+        }
         .quickLookPreview($previewURL)
         .sheet(item: $sheet) { item in editor(for: item) }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: importKind == .version ? [SoundVersionFile.type] : [.audio],
+                      allowsMultipleSelection: importKind == .recordings) { result in
             let id = importingTo
             importingTo = nil
             guard let id, canEdit(id) else { return }
             switch result {
+            case .success(let urls) where importKind == .version:
+                if let url = urls.first { importVersion(url, into: id) }
             case .success(let urls):
                 importRecordings(urls, to: id)
             case .failure(let error):
                 if (error as NSError).code != NSUserCancelledError { issues = [error.localizedDescription] }
             }
         }
+        .fileExporter(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } }),
+                      document: exportFile, contentType: SoundVersionFile.type, defaultFilename: exportFile?.filename) { result in
+            if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
+                issues = ["Couldn’t export this version. \(error.localizedDescription)"]
+            }
+            exportFile = nil
+        }
+        .fileDialogMessage(exportFile.map { "Cantis saves “\($0.versionName)” with its name, note, loss curve and recording descriptions. Recording file names stay on this Mac." }
+                           ?? (importKind == .version ? "Choose a sound version exported from Cantis." : "Choose recordings with the sound you want to teach Cantis."))
         .confirmationDialog("Start a fresh training run?", isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }), presenting: replacement) { project in
             Button("Start fresh run") { startTraining(project) }
             Button("Cancel", role: .cancel) {}
-        } message: { project in
-            if SoundTrainingRun.resumeInfo(in: store.adapterDirectory(project.id)) != nil {
-                Text("Starting fresh replaces your paused progress and learns from the current recordings.")
-            } else {
-                Text("Cantis will replace the saved sound when the new training finishes.")
-            }
+        } message: { _ in
+            Text("Starting fresh replaces your paused progress and learns from the current recordings. Your versions stay on the shelf.")
         }
         .confirmationDialog("Remove this recording?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { clip in
             Button("Remove from sound", role: .destructive) {
@@ -89,62 +130,58 @@ struct SoundLibraryView: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { clip in Text("Remove the private copy of \(clip.originalName) from this sound? The original recording stays in place.") }
+        } message: { clip in Text("Remove the private copy of \(clip.originalName) from this sound? The original recording stays in place. Versions already trained on it keep what they learned.") }
         .confirmationDialog("Delete this sound?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), titleVisibility: .visible, presenting: deletion) { project in
             Button("Delete sound", role: .destructive) { delete(project) }
             Button("Cancel", role: .cancel) {}
         } message: { project in
-            Text("Delete “\(project.name)” and its private recording copies, training progress and adapter? Your original recordings and generated tracks stay in place.")
+            Text("Delete “\(project.name)”, its private recording copies, training progress and ^[\(project.versions.count) version](inflect: true)? Your original recordings and generated tracks stay in place.")
         }
     }
 
-    private var library: some View {
-        Group {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 12) {
-                    StudioTitle(lead: "Sound", accent: "library.", size: 46)
-                    Text("Build a personal sound from your recordings and use it in a music draft.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button("Create a sound", systemImage: "plus") { sheet = .new }
-                        .buttonStyle(.borderedProminent)
-                }
-                Spacer(minLength: 0)
-                StudioInstrument(page: .library).frame(minWidth: 100, maxWidth: 300).frame(height: 150)
-            }
+    // MARK: - Sound
+
+    @ViewBuilder
+    private func detail(_ project: SoundProject) -> some View {
+        let locked = !canEdit(project.id)
+        VStack(alignment: .leading, spacing: 24) {
+            header(project, locked: locked)
+            SoundTrainingPanel(project: project, store: store, arrival: arrival, plan: plan, editable: canEdit(project.id),
+                               train: { resume in startTraining(project, resume: resume) },
+                               confirmFreshStart: { replacement = project },
+                               setUpTurbo: { sheet = .setup })
+            SoundVersionsShelf(project: project, arrival: arrival, canListen: canListen, editable: !locked,
+                               actions: versionActions(project), selectTurbo: selectTurbo)
             Divider()
-            if projects.isEmpty {
-                Text("Your saved sounds will appear here.").foregroundStyle(.secondary)
-            } else {
-                Text("Your sounds").font(.headline)
-                ForEach(projects) { project in
-                    Button {
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) { selectedID = project.id }
-                        steps = 40
-                    } label: {
-                        HStack(spacing: 14) {
-                            RecordSleeve(name: project.name, tags: []).frame(width: 44, height: 44)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(project.name).font(.headline).lineLimit(2)
-                                Text("^[\(project.clips.count) recording](inflect: true) · \(libraryStatus(project))")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if training.isBusy && training.activeProjectID == project.id { ProgressView().controlSize(.small) }
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    Divider()
-                }
+            SoundRecordingsList(
+                project: project, locked: locked, working: working,
+                notice: importNotice?.projectID == project.id ? importNotice?.notice : nil,
+                dismissNotice: { importNotice = nil },
+                choose: { chooseRecordings(for: project.id) },
+                importRecordings: { importRecordings($0, to: project.id) },
+                listen: { clip in
+                    pauseForAudition()
+                    previewURL = store.clipURL(clip, in: project.id)
+                },
+                edit: { sheet = .edit(project.id, $0) },
+                remove: { removal = $0 }
+            )
+        }
+        .coordinateSpace(.named(SoundShelfArrival.space))
+        .overlay(alignment: .topLeading) {
+            if arrival.stage == .flight, arrival.projectID == project.id, let version = arrival.version {
+                SleeveFlight(progress: arrival.flight, from: arrival.source, fromRotation: SoundShelfArrival.jacketRotation,
+                             to: arrival.destination, soundName: project.name, number: version.number)
             }
         }
     }
 
     @ViewBuilder
-    private func projectView(_ project: SoundProject) -> some View {
-        let locked = !canEdit(project.id)
+    private func header(_ project: SoundProject, locked: Bool) -> some View {
         HStack {
             Button("Sound library", systemImage: "chevron.left") { selectedID = nil }
                 .buttonStyle(.plain).foregroundStyle(StudioPalette.ink)
+                .keyboardShortcut("[", modifiers: .command)
             Spacer()
             StudioModePicker()
         }
@@ -152,8 +189,8 @@ struct SoundLibraryView: View {
             RecordSleeve(name: project.name, tags: [], lifted: true).frame(width: 64, height: 64)
             VStack(alignment: .leading, spacing: 5) {
                 Text(project.name).font(.system(.largeTitle, design: .serif).italic()).accessibilityAddTraits(.isHeader)
-                Text(settings.advancedStudio ? "Personal sound · ACE-Step v1.5 Turbo" : "Personal sound · On this Mac")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(subtitle(project)).font(.caption).foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
             }
             Spacer(minLength: 0)
             Menu {
@@ -167,94 +204,123 @@ struct SoundLibraryView: View {
             .menuStyle(.borderlessButton).fixedSize()
             .accessibilityLabel("Actions for \(project.name)").help("Sound actions")
         }
-        trainingPanel(project)
-        Divider()
-        recordingList(project, locked: locked)
     }
 
-    @ViewBuilder
-    private func recordingList(_ project: SoundProject, locked: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Recordings").font(.title3.weight(.semibold))
-                Spacer()
-                if working { ProgressView().controlSize(.small).accessibilityLabel("Updating recordings") }
-                if !project.clips.isEmpty {
-                    Button("Add clips…", systemImage: "plus") { chooseRecordings(for: project.id) }.disabled(locked)
+    private func subtitle(_ project: SoundProject) -> String {
+        var parts = ["Personal sound", settings.advancedStudio ? "ACE-Step v1.5 Turbo" : "On this Mac"]
+        if let active = project.version(arrival.activeID(in: project)) { parts.append("\(active.name) active") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Listening
+
+    private var usesTurbo: Bool { settings.ditVariant == .turbo && settings.activeCustomModelID == nil }
+    private var canListen: Bool { engine.canRenderTurboSound || training.simulatesTraining }
+
+    private func selectTurbo() {
+        settings.selectModel(.turbo, engine: engine)
+    }
+
+    @discardableResult
+    private func useInDraft(_ project: SoundProject, version: SoundVersion, suggestedPrompt: String) -> Bool {
+        guard engine.canBeginModelOperation else { return false }
+        if !usesTurbo { selectTurbo() }
+        let sound = NativeInferenceEngine.DraftSound(id: project.id, name: project.name, url: store.versionURL(version.id, in: project.id),
+                                                     versionID: version.id, versionName: version.name)
+        var used = false
+        withAnimation(markAnimation) { used = training.useSound(sound) }
+        guard used else {
+            issues = [training.message]
+            return false
+        }
+        draft.useSoundDescription(suggestedPrompt)
+        sheet = nil
+        sidebar.open(.generate, in: draft)
+        return true
+    }
+
+    // MARK: - Versions
+
+    private func versionActions(_ project: SoundProject) -> SoundVersionActions {
+        SoundVersionActions(
+            use: { version in
+                useInDraft(project, version: version, suggestedPrompt: SoundComparisonSheet.suggestedPrompt(for: project, draft: draft.prompt))
+            },
+            makeActive: { makeActive($0, in: project) },
+            compare: { sheet = .compare(project, $0) },
+            edit: { sheet = .version(project, $0, $1) },
+            export: { export($0, of: project) },
+            importVersion: { chooseVersionFile(for: project) },
+            delete: { deleteVersion($0, of: project) },
+            continueFrom: { version in withAnimation(rowAnimation) { plan.startingFromID = version.id } },
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting([store.versionURL($0.id, in: project.id)]) }
+        )
+    }
+
+    private func makeActive(_ version: SoundVersion, in project: SoundProject) {
+        guard canEdit(project.id), let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
+        withAnimation(markAnimation) { projects[index].activeVersionID = version.id }
+        Task {
+            do { try await store.setActiveVersion(version.id, in: project.id) }
+            catch { await reload(additionalIssues: [error.localizedDescription]) }
+        }
+    }
+
+    private func deleteVersion(_ version: SoundVersion, of project: SoundProject) {
+        guard canEdit(project.id), engine.canBeginModelOperation, !(training.isBusy && training.activeProjectID == project.id) else {
+            issues = ["Finish the current sound operation before deleting this version."]
+            return
+        }
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                var remaining: SoundProject?
+                try await engine.retireSound(project.id, version: version.id) {
+                    remaining = try await store.deleteVersion(version.id, from: project.id)
                 }
-            }
-            if let notice = importNotice, notice.projectID == project.id {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Label("\(notice.added) added · \(notice.skipped.count) skipped", systemImage: "info.circle")
-                            .font(.callout.weight(.medium))
-                        Spacer()
-                        Button("Dismiss import details", systemImage: "xmark") { importNotice = nil }
-                            .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    }
-                    ForEach(Array(notice.skipped.enumerated()), id: \.offset) { _, message in
-                        Text(message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                }.padding(10).background(StudioPalette.panel, in: .rect(cornerRadius: 7))
-            }
-            if project.clips.isEmpty {
-                Button { chooseRecordings(for: project.id) } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "waveform.badge.plus").font(.title2).foregroundStyle(StudioPalette.ink)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Add clips…").font(.headline)
-                            Text("Drop audio files here or choose recordings with a sound you want to teach Cantis.")
-                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                    }.padding(16).contentShape(.rect)
+                if plan.startingFromID == version.id { plan.startingFromID = nil }
+                if let remaining, let index = projects.firstIndex(where: { $0.id == project.id }) {
+                    withAnimation(rowAnimation) { projects[index] = remaining }
                 }
-                .buttonStyle(.plain).disabled(locked)
-                .background(StudioPalette.panel, in: .rect(cornerRadius: 9))
-                .accessibilityLabel("Add clips…")
-                Text("Cantis keeps a private copy on this Mac.").font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text("Select a recording to describe its sound, choose a passage, or set it aside for comparison.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                ForEach(project.clips) { clip in
-                    HStack(spacing: 10) {
-                        Button("Listen", systemImage: "play.circle") {
-                            pauseForAudition()
-                            previewURL = store.clipURL(clip, in: project.id)
-                        }
-                            .labelStyle(.iconOnly).font(.title3).buttonStyle(.plain).help("Listen to the full recording")
-                            .accessibilityLabel("Listen to \(clip.originalName)")
-                        Button { sheet = .edit(project.id, clip) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(clip.originalName).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                                    Text(clip.caption.isEmpty ? "Add a description…" : clip.caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                    Text(clip.usageSummary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "pencil").foregroundStyle(.secondary)
-                            }.contentShape(.rect)
-                        }.buttonStyle(.plain).disabled(locked)
-                        .accessibilityLabel("Edit \(clip.originalName)").accessibilityValue(clip.usageSummary)
-                        Menu {
-                            Button("Remove from sound…", role: .destructive) { removal = clip }
-                        } label: { Image(systemName: "ellipsis.circle") }
-                        .menuStyle(.borderlessButton).fixedSize().disabled(locked)
-                        .accessibilityLabel("More actions for \(clip.originalName)")
-                    }
-                    Divider()
-                }
+            } catch {
+                await reload(additionalIssues: [error.localizedDescription])
             }
         }
-        .overlay { if dropTargeted && !locked { RoundedRectangle(cornerRadius: 9).strokeBorder(StudioPalette.ink, lineWidth: 2).allowsHitTesting(false) } }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard !locked, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-            importRecordings(urls, to: project.id)
-            return true
-        } isTargeted: { dropTargeted = $0 }
     }
 
+    private func export(_ version: SoundVersion, of project: SoundProject) {
+        Task {
+            do {
+                let data = try await store.exportData(version.id, in: project.id)
+                exportFile = SoundVersionFile(data: data, versionName: version.name,
+                                              filename: SoundVersionArchive.exportName(sound: project.name, version: version.name))
+            } catch { issues = ["Couldn’t export \(version.name). \(error.localizedDescription)"] }
+        }
+    }
+
+    private func chooseVersionFile(for project: SoundProject) {
+        guard canEdit(project.id) else { return }
+        importKind = .version
+        importingTo = project.id
+        showingImporter = true
+    }
+
+    private func importVersion(_ url: URL, into id: UUID) {
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                try await store.importVersion(from: url, into: id)
+                await reload(animation: rowAnimation)
+            } catch { issues = ["Couldn’t import this version. \(error.localizedDescription)"] }
+        }
+    }
+
+    // MARK: - Recordings
+
     private func chooseRecordings(for id: UUID) {
+        importKind = .recordings
         importingTo = id
         showingImporter = true
     }
@@ -268,168 +334,14 @@ struct SoundLibraryView: View {
             do {
                 let failures = try await store.addClips(urls, to: id)
                 if !failures.isEmpty {
-                    importNotice = ImportNotice(projectID: id, added: urls.count - failures.count, skipped: failures)
+                    importNotice = (id, .init(added: urls.count - failures.count, skipped: failures))
                 }
                 await reload()
             } catch { issues = [error.localizedDescription] }
         }
     }
 
-    private func libraryStatus(_ project: SoundProject) -> String {
-        if training.isBusy && training.activeProjectID == project.id { return "Training" }
-        let folder = store.adapterDirectory(project.id)
-        if SoundTrainingRun.resumeInfo(in: folder) != nil { return "Paused" }
-        if FileManager.default.fileExists(atPath: folder.appendingPathComponent("adapter.safetensors").path) { return "Ready to use" }
-        return "Draft"
-    }
-
-    private var recipeSteps: Int { settings.advancedStudio ? steps : 40 }
-    private var usesTurbo: Bool { settings.ditVariant == .turbo && settings.activeCustomModelID == nil }
-
-    @ViewBuilder
-    private func trainingPanel(_ project: SoundProject) -> some View {
-        let folder = store.adapterDirectory(project.id)
-        let adapter = folder.appendingPathComponent("adapter.safetensors")
-        let saved = FileManager.default.fileExists(atPath: adapter.path)
-        let active = training.activeProjectID == project.id
-        let running = active && training.isBusy
-        let checkpoint = running ? nil : SoundTrainingRun.resumeInfo(in: folder)
-        let hasTurbo = engine.isDownloaded(.turbo)
-        let blocked = !canEdit(project.id) || !engine.canBeginModelOperation || project.trainingClips.isEmpty
-        if saved || running || checkpoint != nil || !project.clips.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                if running {
-                    Label("Learning your sound", systemImage: "waveform").font(.headline)
-                    Text(training.message).font(.callout.monospacedDigit()).accessibilityIdentifier("sound-training-status")
-                    if let fraction = training.fraction {
-                        ProgressView(value: fraction).accessibilityLabel("Training progress")
-                        Button("Pause training", systemImage: "pause.fill") { training.pause() }
-                    } else {
-                        ProgressView().progressViewStyle(.linear).accessibilityLabel("Training in progress")
-                        Button("Cancel training", role: .cancel) { training.cancel() }
-                    }
-                    Text("You can browse your library while Cantis learns.").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    if active, training.lastSavedAdapter == nil, !training.message.isEmpty, checkpoint == nil {
-                        Text(training.message).font(.callout).textSelection(.enabled).accessibilityIdentifier("sound-training-status")
-                    }
-                    if let checkpoint {
-                        Label("Training paused", systemImage: "pause.circle").font(.headline)
-                        if active && !training.message.isEmpty {
-                            Text(training.message).font(.callout).textSelection(.enabled)
-                                .accessibilityIdentifier("sound-training-status")
-                        } else {
-                            Text("Saved after \(checkpoint.completedSteps) of \(checkpoint.totalSteps) updates. Resume to continue from here.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        }
-                        if hasTurbo {
-                            HStack {
-                                Button("Resume training", systemImage: "play.fill") { startTraining(project, resume: true) }
-                                    .buttonStyle(.borderedProminent).disabled(blocked)
-                                Button("Start fresh…") { replacement = project }.disabled(blocked || !(1...1000).contains(recipeSteps))
-                            }
-                        } else { turboSetup }
-                    }
-                    if saved {
-                        if checkpoint != nil { Divider() }
-                        Label(checkpoint == nil ? "Your sound is ready" : "Previously saved sound", systemImage: "checkmark.circle")
-                            .font(.headline)
-                        if !hasTurbo {
-                            if checkpoint == nil { turboSetup }
-                        } else if engine.canRenderTurboSound {
-                            Text("Compare a 10-second preview with the original, or use this sound in your song.")
-                                .font(.callout).foregroundStyle(.secondary)
-                            HStack {
-                                Button("Compare takes…", systemImage: "headphones") { sheet = .compare(project) }
-                                    .buttonStyle(.borderedProminent)
-                                Button(usesTurbo ? "Use in draft" : "Use Turbo in draft", systemImage: "waveform") {
-                                    _ = useInDraft(project, adapter: adapter,
-                                                   suggestedPrompt: SoundComparisonSheet.suggestedPrompt(for: project, draft: draft.prompt))
-                                }
-                            }.disabled(!engine.canBeginModelOperation)
-                        } else if MusicRenderer.isAvailable {
-                            Text("Add the Turbo model’s Core AI pack to listen and generate.").font(.callout).foregroundStyle(.secondary)
-                            if usesTurbo { CoreAIPackInstallButton(replacing: false) }
-                            else { Button("Select Turbo") { selectTurbo() }.disabled(!engine.canBeginModelOperation) }
-                        } else {
-                            Text("Listening and generation require macOS 27 or later. Your trained sound is saved on this Mac.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                        if settings.advancedStudio {
-                            Button("Show adapter in Finder") { NSWorkspace.shared.activateFileViewerSelecting([adapter]) }
-                                .buttonStyle(.link)
-                        }
-                        if checkpoint == nil && hasTurbo {
-                            DisclosureGroup("Train again") {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    recipeControls(project)
-                                    Button("Start fresh…") { replacement = project }.disabled(blocked || !(1...1000).contains(recipeSteps))
-                                }.padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
-                            }.font(.callout)
-                        }
-                    } else if checkpoint == nil {
-                        Text("Train this sound").font(.headline)
-                        recipeControls(project)
-                        if hasTurbo {
-                            Button("Train sound", systemImage: "waveform.badge.plus") { startTraining(project) }
-                                .buttonStyle(.borderedProminent).disabled(blocked || !(1...1000).contains(recipeSteps))
-                        } else { turboSetup }
-                    }
-                    if project.trainingClips.isEmpty && (!saved || checkpoint != nil) {
-                        Text("Choose a recording to train on below.").font(.callout).foregroundStyle(.secondary)
-                    } else if training.isBusy { Text("Training another sound on this Mac.").font(.caption).foregroundStyle(.secondary) }
-                    else if engine.isGenerating { Text("You can start after your track finishes generating.").font(.caption).foregroundStyle(.secondary) }
-                }
-            }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(StudioPalette.panel, in: .rect(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(StudioPalette.rule) }
-        }
-    }
-
-    @ViewBuilder
-    private var turboSetup: some View {
-        if engine.activeDownloadVariant == .turbo {
-            ProgressView("Downloading Turbo", value: engine.downloadProgress)
-        } else {
-            Button("Set up Turbo…", systemImage: "arrow.down.circle") { sheet = .setup }
-        }
-    }
-
-    @ViewBuilder
-    private func recipeControls(_ project: SoundProject) -> some View {
-        let count = project.trainingClips.count
-        if count > 0 {
-            Text("Cantis will learn from ^[\(count) recording](inflect: true), using up to 12 seconds from each.")
-                .font(.callout).foregroundStyle(.secondary)
-        }
-        if settings.advancedStudio {
-            HStack(spacing: 7) {
-                Text("Training updates")
-                TextField("Training updates", value: $steps, format: .number.grouping(.never))
-                    .textFieldStyle(.roundedBorder).frame(width: 62).accessibilityLabel("Number of training updates")
-                Stepper("Training updates", value: $steps, in: 1...1000).labelsHidden()
-            }
-            if !(1...1000).contains(steps) { Text("Choose 1–1,000 updates.").font(.caption).foregroundStyle(.secondary) }
-        }
-    }
-
-    private func selectTurbo() {
-        settings.selectModel(.turbo, engine: engine)
-    }
-
-    private func useInDraft(_ project: SoundProject, adapter: URL, suggestedPrompt: String) -> Bool {
-        guard engine.canBeginModelOperation else { return false }
-        if !usesTurbo { selectTurbo() }
-        guard training.useSound(projectID: project.id, name: project.name, adapterURL: adapter) else {
-            issues = [training.message]
-            return false
-        }
-        draft.useSoundDescription(suggestedPrompt)
-        sheet = nil
-        sidebar.selectedSection = .generate
-        return true
-    }
+    // MARK: - Sheets
 
     private var issueView: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -448,10 +360,23 @@ struct SoundLibraryView: View {
     private func editor(for item: SoundSheet) -> some View {
         switch item {
         case .setup: ModelDownloadSheet(variant: .turbo)
-        case .compare(let project):
-            let adapter = store.adapterDirectory(project.id).appendingPathComponent("adapter.safetensors")
-            SoundComparisonSheet(project: project, adapterURL: adapter, draftPrompt: draft.prompt, willAudition: pauseForAudition) { suggestedPrompt in
-                useInDraft(project, adapter: adapter, suggestedPrompt: suggestedPrompt)
+        case .compare(let project, let version):
+            SoundComparisonSheet(project: project, version: version, draftPrompt: draft.prompt,
+                                 versionURL: { store.versionURL($0, in: project.id) }, willAudition: pauseForAudition) { chosen, prompt in
+                useInDraft(project, version: chosen, suggestedPrompt: prompt)
+            }
+        case .version(let project, let version, let focus):
+            SoundVersionEditSheet(soundName: project.name, version: version, parentName: project.version(version.parentID)?.name,
+                                  focus: focus, editable: canEdit(project.id)) { name, note in
+                guard canEdit(project.id) else { throw LibraryInUseError() }
+                if name.trimmingCharacters(in: .whitespacesAndNewlines) != version.name {
+                    try await store.renameVersion(version.id, in: project.id, to: name)
+                }
+                if note.trimmingCharacters(in: .whitespacesAndNewlines) != version.note {
+                    try await store.editVersionNote(version.id, in: project.id, note: note)
+                }
+                await reload()
+                sheet = nil
             }
         case .new, .rename, .edit:
             SoundEditSheet(item: item, recordingURL: editingURL(for: item), willAudition: pauseForAudition) { name, caption, role, excerptStart in
@@ -463,7 +388,7 @@ struct SoundLibraryView: View {
                 case .edit(let id, let clip):
                     guard canEdit(id) else { throw LibraryInUseError() }
                     try await store.edit(clip.id, in: id, caption: caption, role: role, excerptStart: excerptStart)
-                case .setup, .compare: return
+                case .setup, .compare, .version: return
                 }
                 await reload()
                 sheet = nil
@@ -480,6 +405,8 @@ struct SoundLibraryView: View {
         guard case .edit(let id, let clip) = item else { return nil }
         return store.clipURL(clip, in: id)
     }
+
+    // MARK: - Operations
 
     private func canEdit(_ id: UUID) -> Bool {
         !working && previewURL == nil && engine.modelWork != .comparison && !(training.activeProjectID == id && training.isBusy)
@@ -509,24 +436,35 @@ struct SoundLibraryView: View {
 
     private func startTraining(_ project: SoundProject, resume: Bool = false) {
         guard canEdit(project.id), !training.isBusy, engine.canBeginModelOperation else { return }
-        let clips = project.trainingClips.map { SoundTrainingClip(url: store.clipURL($0, in: project.id), caption: $0.caption, excerptStart: $0.trainingStart) }
-        let output = store.adapterDirectory(project.id)
-        let base = engine.mlxModelDirectory(for: .turbo)
-        if resume {
-            training.resume(projectID: project.id, name: project.name, clips: clips, outputDirectory: output, baseDirectory: base)
-        } else {
-            training.start(projectID: project.id, name: project.name, clips: clips, outputDirectory: output, baseDirectory: base, steps: recipeSteps)
-        }
+        let advanced = settings.advancedStudio
+        let typed = plan.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The default name is the library's to give, so a version keeps its number if another arrives first.
+        let name = advanced && typed != project.nextVersionName ? typed : ""
+        let start = advanced ? project.version(plan.startingFromID) : nil
+        let request = SoundTrainingService.Request(
+            projectID: project.id, soundName: project.name,
+            clips: project.trainingClips.map {
+                SoundTrainingClip(url: store.clipURL($0, in: project.id), caption: $0.caption, excerptStart: $0.trainingStart)
+            },
+            clipRecords: project.trainingClips.map { .init(id: $0.id, name: $0.originalName, caption: $0.caption) },
+            outputDirectory: store.adapterDirectory(project.id), baseDirectory: engine.mlxModelDirectory(for: .turbo),
+            steps: advanced ? plan.steps : SoundTrainingRecipe.defaultSteps,
+            learningRate: advanced ? plan.learningRate : SoundTrainingRecipe.defaultLearningRate,
+            versionName: name, displayName: name.isEmpty ? project.nextVersionName : name,
+            startingFrom: start.map { .init(id: $0.id, url: store.versionURL($0.id, in: project.id)) }
+        )
+        if resume { training.resume(request, store: store) } else { training.start(request, store: store) }
+        plan.versionName = ""
     }
 
     private struct LibraryInUseError: LocalizedError {
         var errorDescription: String? { "Finish the current sound operation before editing its recordings." }
     }
 
-    private func reload(additionalIssues: [String] = []) async {
+    private func reload(additionalIssues: [String] = [], animation: Animation? = nil) async {
         do {
             let listing = try await store.list()
-            projects = listing.projects
+            withAnimation(animation) { projects = listing.projects }
             issues = additionalIssues + listing.issues
         } catch { issues = additionalIssues + [error.localizedDescription] }
     }

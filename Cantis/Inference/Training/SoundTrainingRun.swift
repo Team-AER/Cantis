@@ -25,12 +25,43 @@ enum SoundTrainingRun {
 
     struct ResumeInfo {
         let completedSteps, totalSteps: Int
+        let learningRate: Double
+        let startingVersionID: UUID?
+        let versionName: String?
     }
 
     static func resumeInfo(in directory: URL) -> ResumeInfo? {
         SoundTrainingWorkspace.pending(output: directory).map {
-            ResumeInfo(completedSteps: $0.completedSteps, totalSteps: $0.totalSteps)
+            ResumeInfo(completedSteps: $0.completedSteps, totalSteps: $0.totalSteps,
+                       learningRate: $0.learningRate ?? SoundTrainingRecipe.defaultLearningRate,
+                       startingVersionID: $0.startingVersionID, versionName: $0.versionName)
         }
+    }
+
+    /// A version whose weights a run continues from.
+    struct StartingPoint: Sendable {
+        let id: UUID
+        let url: URL
+    }
+
+    /// A finished run. Its adapter is the new version's file and is named after the job.
+    struct Outcome: Sendable {
+        let url: URL
+        let jobID: UUID
+        let steps: Int
+        let learningRate: Double
+        let losses: [Float]
+        let startingVersionID: UUID?
+    }
+
+    /// The default recipe digests exactly as before versions, so runs paused by an earlier build still resume.
+    static func recipe(keys: [String], learningRate: Double, startingVersionID: UUID?) throws -> String {
+        var parts = ["turbo-r8-alpha16-dropout0.1-adamw-v1"]
+        if abs(learningRate - SoundTrainingRecipe.defaultLearningRate) > SoundTrainingRecipe.defaultLearningRate * 1e-6 {
+            parts.append("lr=" + String(learningRate))
+        }
+        if let startingVersionID { parts.append("from=" + startingVersionID.uuidString) }
+        return try SoundTrainingWorkspace.digest(parts + keys)
     }
 
     static func baseIdentity(_ directory: URL) throws -> String {
@@ -50,10 +81,15 @@ enum SoundTrainingRun {
 
     static func run(
         clips: [SoundTrainingClip], base: URL, output: URL, steps: Int, resume: Bool = false,
+        learningRate: Double = SoundTrainingRecipe.defaultLearningRate, startingFrom: StartingPoint? = nil,
+        annotations: [String: String] = [:],
         progress: @Sendable (String, Double?) async -> Void
-    ) async throws -> URL {
-        guard !clips.isEmpty, (1...1000).contains(steps) else {
+    ) async throws -> Outcome {
+        guard !clips.isEmpty, SoundTrainingRecipe.stepRange.contains(steps) else {
             throw NativeEngineError.generationFailed("Add a training recording and choose 1–1,000 updates.")
+        }
+        guard learningRate.isFinite, (1e-6...1e-2).contains(learningRate) else {
+            throw NativeEngineError.generationFailed("Choose one of the offered learning rates.")
         }
         MLXMemoryBudget.configure()
         let workspace = try SoundTrainingWorkspace(output: output)
@@ -65,8 +101,10 @@ enum SoundTrainingRun {
         let dependencies = try preprocessingFiles.map { try digest(base.appendingPathComponent($0)) }
         let preparation = try SoundTrainingWorkspace.digest(["clip-posterior-v1", String(clipSeconds), identity] + dependencies)
         let keys = try clips.map { try $0.exampleKey(preparation: preparation, audioDigest: digest($0.url)) }
-        let recipe = try SoundTrainingWorkspace.digest(["turbo-r8-alpha16-dropout0.1-adamw-v1"] + keys)
-        var job = try workspace.begin(output: output, recipe: recipe, steps: steps, exampleKeys: Set(keys), resume: resume)
+        let recipeDigest = try Self.recipe(keys: keys, learningRate: learningRate, startingVersionID: startingFrom?.id)
+        var job = try workspace.begin(output: output, recipe: recipeDigest, steps: steps, exampleKeys: Set(keys), resume: resume,
+                                      learningRate: learningRate, startingVersionID: startingFrom?.id,
+                                      versionName: annotations[SoundVersionArchive.Key.name])
         try Task.checkCancellation()
         let dit = ACEStepDiT(config: DiTVariant.turbo.modelConfig)
         try DiTWeightLoader.load(baseDir: base, into: dit)
@@ -75,13 +113,27 @@ enum SoundTrainingRun {
                                          dit: dit, progress: progress)
         MLX.Memory.clearCache()
 
-        let trainer = try TurboLoRATrainer(decoder: dit.decoder, baseIdentity: identity, seed: job.seed)
+        let trainer = try TurboLoRATrainer(decoder: dit.decoder, baseIdentity: identity, rank: SoundTrainingRecipe.rank,
+                                           alpha: SoundTrainingRecipe.alpha, dropout: SoundTrainingRecipe.dropout,
+                                           learningRate: Float(learningRate), seed: job.seed)
         if job.completedSteps > 0 {
             try trainer.restoreCheckpoint(from: workspace.checkpoint(job))
             guard trainer.completedSteps == job.completedSteps else {
                 throw AdapterTrainingError.invalid("The saved update count does not match this training checkpoint.")
             }
+        } else if let startingFrom {
+            guard FileManager.default.fileExists(atPath: startingFrom.url.path) else {
+                throw AdapterTrainingError.invalid("The version this run continues from is no longer on the shelf. Start a new run.")
+            }
+            // Only a header naming another base model means another copy of Turbo; anything else is damage.
+            let header = try? SafetensorsReader(url: startingFrom.url)
+            if let base = header?.metadata["baseIdentity"], base != identity {
+                throw AdapterTrainingError.invalid("This version was trained on a different copy of Turbo, so training can’t continue from it.")
+            }
+            do { try trainer.restoreAdapter(from: startingFrom.url) }
+            catch { throw AdapterTrainingError.invalid("This version’s file is damaged or incomplete, so training can’t continue from it.") }
         }
+        var losses = Array((job.losses ?? []).prefix(job.completedSteps))
         do {
             for index in job.completedSteps..<steps {
                 try Task.checkCancellation()
@@ -90,25 +142,29 @@ enum SoundTrainingRun {
                     throw AdapterTrainingError.invalid("The prepared recording is incomplete. Start training again.")
                 }
                 await progress("Training · update \(index + 1) of \(steps)", Double(index) / Double(steps))
-                _ = try trainer.step(target: target, context: context, conditioning: conditioning)
+                losses.append(try trainer.step(target: target, context: context, conditioning: conditioning))
                 if trainer.completedSteps.isMultiple(of: 5) || trainer.completedSteps == 1 {
-                    try workspace.record(trainer, job: &job)
+                    try workspace.record(trainer, losses: losses, job: &job)
                 }
             }
             try Task.checkCancellation()
             await progress("Saving your sound…", nil)
             let staged = workspace.root.appendingPathComponent("publish-\(job.id.uuidString).safetensors")
             defer { try? FileManager.default.removeItem(at: staged) }
-            try trainer.saveAdapter(to: staged, trainingJobID: job.id)
+            var notes = annotations.merging(SoundVersionArchive.lossAnnotations(losses)) { _, new in new }
+            if let startingFrom { notes[SoundVersionArchive.Key.parent] = startingFrom.id.uuidString }
+            try trainer.saveAdapter(to: staged, trainingJobID: job.id, annotations: notes)
             try Task.checkCancellation()
-            let destination = output.appendingPathComponent("adapter.safetensors")
+            let destination = SoundTrainingWorkspace.publishedVersion(job, output: output)
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             if rename(staged.path, destination.path) != 0 {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             workspace.finish(job)
-            return destination
+            return Outcome(url: destination, jobID: job.id, steps: steps, learningRate: learningRate,
+                           losses: losses, startingVersionID: startingFrom?.id)
         } catch {
-            try workspace.record(trainer, job: &job)
+            try workspace.record(trainer, losses: losses, job: &job)
             throw error
         }
     }

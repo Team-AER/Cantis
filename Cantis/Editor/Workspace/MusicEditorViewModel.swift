@@ -23,7 +23,10 @@ final class MusicEditorViewModel {
     @ObservationIgnored private var operationID: UUID?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var pendingImports: [(URL, String?, Double)] = []
+    @ObservationIgnored private var importing: Set<URL> = []
     @ObservationIgnored var willPlay: (() -> Void)?
+    /// Names an added file after its Library take, when it is one.
+    @ObservationIgnored var trackTitle: @MainActor (URL) -> String? = { _ in nil }
     @ObservationIgnored private var loadFailed = false
     private var openingOnboardingPiano = false
 
@@ -104,7 +107,26 @@ final class MusicEditorViewModel {
         }
     }
 
-    func importFiles(_ urls: [URL]) { importAudio(urls.map { ($0, nil, 0) }) }
+    /// Adds files as new tracks before `index`, or after the last track. While the editor is
+    /// busy they wait and join the end of the mix. Returns false when nothing will be added.
+    @discardableResult
+    func importFiles(_ urls: [URL], at index: Int? = nil) -> Bool {
+        guard !urls.isEmpty else { return false }
+        guard !loadFailed else {
+            errorMessage = "Your saved mix couldn’t be opened, so the audio wasn’t added. Start a new mix from Your mixes, then add it again."
+            return false
+        }
+        let files = urls.map { ($0, nil as String?, 0.0) }
+        if busy {
+            pendingImports += files
+        } else {
+            importAudio(files, at: index)
+        }
+        return true
+    }
+
+    /// Files being copied into the mix or waiting to be.
+    var filesBeingAdded: [URL] { Array(importing) + pendingImports.map(\.0) }
 
     func addRedraw(_ url: URL, sourceID: UUID, in mixID: UUID, instrument: InstrumentLayer?) {
         guard !busy, !loadFailed, session.id == mixID,
@@ -136,27 +158,29 @@ final class MusicEditorViewModel {
         }
     }
 
-    private func importAudio(_ files: [(URL, String?, Double)]) {
+    private func importAudio(_ files: [(URL, String?, Double)], at insertion: Int? = nil) {
         guard !busy, !loadFailed, !files.isEmpty else { return }
         let store = self.store, id = session.id
+        importing = Set(files.map(\.0))
         run("Adding audio…") { _ in
+            defer { self.importing = [] }
             var tracks: [MixTrack] = []
             var failures: [String] = []
             var firstTitle: String?
             var adopted = false
             defer { if !adopted { store.discardImportedAudio(tracks, in: id) } }
-            for (index, entry) in files.enumerated() {
+            for (number, entry) in files.enumerated() {
                 try Task.checkCancellation()
                 let (url, name, offset) = entry
                 do {
-                    let title = Self.shortTitle(name ?? url.deletingPathExtension().lastPathComponent)
+                    let title = Self.shortTitle(name ?? self.trackTitle(url) ?? url.deletingPathExtension().lastPathComponent)
                     var newTracks = try await Self.background { try store.importAudio(url, into: id, name: title) }
                     if firstTitle == nil, !newTracks.isEmpty { firstTitle = title }
                     for i in newTracks.indices { newTracks[i].offset = max(0, offset) }
                     tracks.append(contentsOf: newTracks)
                 } catch is CancellationError { throw CancellationError() }
                 catch { failures.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
-                self.progress = Double(index + 1) / Double(files.count)
+                self.progress = Double(number + 1) / Double(files.count)
             }
             try Task.checkCancellation()
             if let first = tracks.first {
@@ -164,7 +188,8 @@ final class MusicEditorViewModel {
                 if changed.tracks.isEmpty, changed.title == "Untitled mix" {
                     changed.title = firstTitle ?? first.name
                 }
-                changed.tracks += tracks
+                let position = min(max(0, insertion ?? changed.tracks.count), changed.tracks.count)
+                changed.tracks.insert(contentsOf: tracks, at: position)
                 try self.commit(changed)
                 self.selectedID = first.id
                 adopted = true

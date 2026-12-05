@@ -24,7 +24,7 @@ struct WorkspaceProgressPill<Content: View>: View {
                                 .init(color: StudioPalette.ink.opacity(0.07), location: 1)
                             ], startPoint: .leading, endPoint: .trailing)
                             .frame(width: filled)
-                            .animation(reduceMotion || !animatesProgress ? nil : .linear(duration: 0.18), value: fraction)
+                            .animation(reduceMotion || !animatesProgress ? nil : StudioMotion.progress, value: fraction)
                         } else if reduceMotion {
                             Rectangle().fill(StudioPalette.ink.opacity(0.13))
                         } else {

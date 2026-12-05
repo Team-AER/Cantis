@@ -19,9 +19,12 @@ struct MixSessionStore: Sendable {
     private var manifest: URL { root.appending(path: "Current.json") }
 
     func load() throws -> MixSession? {
+        try currentID().map { try load($0) }
+    }
+
+    private func currentID() throws -> UUID? {
         guard FileManager.default.fileExists(atPath: manifest.path) else { return nil }
-        let id = try JSONDecoder().decode(UUID.self, from: Data(contentsOf: manifest))
-        return try load(id)
+        return try JSONDecoder().decode(UUID.self, from: Data(contentsOf: manifest))
     }
 
     func load(_ id: UUID) throws -> MixSession {
@@ -66,6 +69,7 @@ struct MixSessionStore: Sendable {
         }
     }
 
+    #if os(macOS)
     func trash(_ current: MixSession, opening replacement: MixSession?) throws {
         if let replacement {
             try save(replacement)
@@ -79,6 +83,29 @@ struct MixSessionStore: Sendable {
             throw error
         }
     }
+    #endif
+
+    #if os(iOS)
+    func remove(_ id: UUID, opening replacement: MixSession?) throws {
+        try Task.checkCancellation()
+        let manager = FileManager.default
+        let active = try currentID() == id
+        if active {
+            if let replacement { try save(replacement) }
+            else { try manager.removeItem(at: manifest) }
+        }
+
+        let retired = root.appending(path: ".removed-\(id.uuidString)", directoryHint: .isDirectory)
+        do {
+            try manager.moveItem(at: assetDirectory(id), to: retired)
+        } catch {
+            if active { try JSONEncoder().encode(id).write(to: manifest, options: .atomic) }
+            throw error
+        }
+        // A later editor launch retries cleanup if removal is interrupted.
+        try? manager.removeItem(at: retired)
+    }
+    #endif
 
     private func assetDirectory(_ sessionID: UUID) -> URL {
         root.appendingPathComponent(sessionID.uuidString, isDirectory: true)
@@ -262,6 +289,14 @@ private final class MixStoreLease: Sendable {
     private static func reclaimOrphans(at root: URL) {
         let manager = FileManager.default
         guard let directories = try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        #if os(iOS)
+        let removedPrefix = ".removed-"
+        for directory in directories where directory.lastPathComponent.hasPrefix(removedPrefix) {
+            if UUID(uuidString: String(directory.lastPathComponent.dropFirst(removedPrefix.count))) != nil {
+                try? manager.removeItem(at: directory)
+            }
+        }
+        #endif
         for directory in directories where UUID(uuidString: directory.lastPathComponent) != nil {
             let manifest = directory.appending(path: "Session.json")
             var retained: Set<UUID> = []

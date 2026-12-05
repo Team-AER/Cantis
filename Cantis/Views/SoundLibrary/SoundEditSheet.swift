@@ -2,15 +2,17 @@ import AVFoundation
 import SwiftUI
 
 enum SoundSheet: Identifiable {
-    case new, rename(SoundProject), edit(UUID, SoundSourceClip), compare(SoundProject), setup
+    case new, rename(SoundProject), edit(UUID, SoundSourceClip), compare(SoundProject, SoundVersion?), setup
+    case version(SoundProject, SoundVersion, SoundVersionEditSheet.Focus)
 
     var id: String {
         switch self {
         case .new: "new"
         case .rename(let sound): "rename-\(sound.id)"
         case .edit(_, let clip): "edit-\(clip.id)"
-        case .compare(let sound): "compare-\(sound.id)"
+        case .compare(let sound, let version): "compare-\(sound.id)-\(version?.id.uuidString ?? "")"
         case .setup: "setup"
+        case .version(_, let version, let focus): "version-\(version.id)-\(focus)"
         }
     }
 }
@@ -22,6 +24,7 @@ struct SoundEditSheet: View {
     let save: (String, String, SoundSourceClip.Role, TimeInterval) async throws -> Void
     @Environment(SettingsViewModel.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var name: String
     @State private var caption: String
     @State private var role: SoundSourceClip.Role
@@ -74,14 +77,15 @@ struct SoundEditSheet: View {
                             Text(clip.passageLabel(start: excerptStart)).font(.callout.monospacedDigit())
                         }
                         if clip.latestExcerptStart > 0 {
-                            Slider(value: $excerptStart, in: 0...clip.latestExcerptStart, step: min(1, clip.latestExcerptStart))
-                                .accessibilityLabel("Training passage start")
-                                .accessibilityValue(clip.passageLabel(start: excerptStart))
+                            StudioSlider("Training passage start", value: $excerptStart, in: 0...clip.latestExcerptStart,
+                                         step: min(1, clip.latestExcerptStart), style: .time,
+                                         valueText: clip.passageLabel(start: excerptStart))
                                 .onChange(of: excerptStart) { stopPreview() }
                         }
                         Button(player == nil ? "Listen to passage" : "Stop listening", systemImage: player == nil ? "play.fill" : "stop.fill") {
                             if player == nil { playPreview(clip) } else { stopPreview() }
                         }
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .disabled(recordingURL == nil)
                     }
                 }

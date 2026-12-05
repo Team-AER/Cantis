@@ -12,6 +12,7 @@ struct EditorMixCheckPanel: View {
     @State private var playing: Take?
     @State private var inMono = true
     @State private var applied: MixSession?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Analysis {
         case working, finished(MixSession, MixCheck.Report), unavailable
@@ -213,6 +214,7 @@ struct EditorMixCheckPanel: View {
             listen(take, to: finding, in: snapshot)
         }
         .buttonStyle(.bordered).controlSize(.small)
+        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
         .tint(active ? StudioPalette.ink : nil)
         .accessibilityValue(active ? "Playing" : "")
         .help("Play this version of the same passage")

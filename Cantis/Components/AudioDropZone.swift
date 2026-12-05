@@ -34,15 +34,13 @@ struct AudioDropZone: View {
         }
         .accessibilityLabel("Choose \(title.lowercased())")
         .help("Choose an audio file or drag one here from Finder")
-        .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first, url.isFileURL,
-                  let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType ?? UTType(filenameExtension: url.pathExtension),
-                  type.conforms(to: .audio)
-            else { return false }
-            selectedFileURL = url
-            return true
-        } isTargeted: { inside in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { targeted = inside }
-        }
+        .onDrop(of: AudioDropDelegate.types, delegate: drop)
+        .studioDemoDropTarget("compose-" + title.lowercased(), drop)
+    }
+
+    private var drop: AudioDropDelegate {
+        AudioDropDelegate(targeted: { inside in
+            withAnimation(reduceMotion ? nil : StudioMotion.hover) { targeted = inside }
+        }) { audio, _ in selectedFileURL = audio[0] }
     }
 }

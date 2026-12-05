@@ -1,12 +1,14 @@
 import SwiftUI
 
 struct SetupView: View {
+    /// The tour's width. A narrow window passes less, down to 680 pt.
+    var width: CGFloat = 778
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MusicEditorViewModel.self) private var editor
     @Environment(PlayerViewModel.self) private var player
     @Environment(SidebarViewModel.self) private var sidebar
-    @AppStorage("studio.welcomeSoundEnabled") private var soundEnabled = true
     @State private var piano = OnboardingPiano()
     @State private var editing = false
     @State private var phraseStart = 0.0
@@ -21,11 +23,18 @@ struct SetupView: View {
                 Label("Cantis", systemImage: "waveform")
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Button("Close tour", systemImage: "xmark") { dismiss() }
-                    .labelStyle(.iconOnly).buttonStyle(.plain)
-                    .frame(width: 28, height: 28).help("Close tour (Esc)")
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("welcome-close").disabled(opening)
+                Button { dismiss() } label: {
+                    // The whole 28 pt square takes the click, not just the glyph.
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close tour")
+                .help("Close tour (Esc)")
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("welcome-close").disabled(opening)
             }
             VStack(alignment: .leading, spacing: 8) {
                 StudioTitle(lead: editing ? "Shape a" : "Welcome to", accent: editing ? "phrase." : "Cantis.", size: 42)
@@ -73,17 +82,18 @@ struct SetupView: View {
             }
         }
         .padding(.horizontal, 30).padding(.top, 15).padding(.bottom, 22)
-        .frame(width: 778)
+        .frame(width: min(778, max(680, width)))
         .background { PianoSoundField(piano: piano) }
         .background(StudioPalette.backdrop)
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(opening)
         .onKeyPress(.space) { guard !opening else { return .ignored }; toggleSound(); return .handled }
         .task {
+            // The sonata waits for the visitor: it starts from the play button,
+            // the space bar or the first scrub, never when the sheet opens.
             await piano.prepare()
             guard !Task.isCancelled else { return }
             if editing { applyEntryLoop() }
-            if soundEnabled, !editor.isPlaybackRequested, !player.isPlaying { piano.play() }
         }
         .onChange(of: editor.isPlaybackRequested) { _, playing in if playing { piano.pause() } }
         .onChange(of: player.isPlaying) { _, playing in if playing { piano.pause() } }
@@ -95,6 +105,7 @@ struct SetupView: View {
             let sounding = piano.isPlaying || piano.isAuditioning
             Button(action: toggleSound) {
                 Image(systemName: sounding ? "pause.fill" : "play.fill")
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .font(.system(size: 13, weight: .semibold)).frame(width: 35, height: 35)
                     .foregroundStyle(.black).background(.white, in: Circle()).contentShape(Circle())
             }
@@ -106,13 +117,13 @@ struct SetupView: View {
             Spacer()
             if let range = piano.loopRange, editing {
                 Text("Listen within loop").font(.caption).foregroundStyle(.secondary)
-                Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, piano.currentTime)) },
-                                      set: { claimAudio(); piano.audition(at: $0) }),
-                       in: range) { Text("Position within loop") }
-                    .labelsHidden().controlSize(.small).frame(width: 108).tint(StudioPalette.ink)
+                StudioSlider("Position within loop",
+                             value: Binding(get: { min(range.upperBound, max(range.lowerBound, piano.currentTime)) },
+                                            set: { claimAudio(); piano.audition(at: $0) }),
+                             in: range, style: .time, valueText: PlayerTime.string(piano.currentTime),
+                             identifier: "welcome-loop-position")
+                    .frame(width: 108)
                     .help("Scrub within the selected loop")
-                    .accessibilityValue(PlayerTime.string(piano.currentTime))
-                    .accessibilityIdentifier("welcome-loop-position")
             }
             Text(PlayerTime.string(piano.currentTime) + " / " + PlayerTime.string(piano.duration))
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
@@ -135,7 +146,7 @@ struct SetupView: View {
     }
 
     private func setEditing(_ value: Bool) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { editing = value }
+        withAnimation(reduceMotion ? nil : StudioMotion.quick) { editing = value }
         if value { applyEntryLoop() } else { piano.setLoop(nil) }
         headingFocused = true
     }
@@ -154,11 +165,9 @@ struct SetupView: View {
     private func toggleSound() {
         guard piano.duration > 0 else { return }
         if piano.isPlaying || piano.isAuditioning {
-            soundEnabled = false
             piano.pause()
         } else {
             claimAudio()
-            soundEnabled = true
             piano.play()
         }
     }

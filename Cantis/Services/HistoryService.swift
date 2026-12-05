@@ -33,6 +33,21 @@ final class HistoryService {
         return try context.fetch(descriptor)
     }
 
+    /// The take whose audio lives at `url`, if there is one.
+    func track(forAudioAt url: URL) -> GeneratedTrack? {
+        let generated = FileUtilities.generatedAudioDirectory.standardizedFileURL.path + "/"
+        let absolute = url.standardizedFileURL.path
+        // Takes in the generated folder store their name there; older takes and renders kept
+        // elsewhere store the full path.
+        let relative: String? = absolute.hasPrefix(generated) ? String(absolute.dropFirst(generated.count)) : absolute
+        let legacy: String? = absolute
+        var descriptor = FetchDescriptor<GeneratedTrack>(predicate: #Predicate {
+            $0.audioFilePath == relative || $0.audioFilePath == legacy
+        })
+        descriptor.fetchLimit = 1
+        return try? context.fetch(descriptor).first
+    }
+
     func setFavorite(_ track: GeneratedTrack, isFavorite: Bool) throws {
         track.isFavorite = isFavorite
         try context.save()
