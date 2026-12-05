@@ -84,15 +84,16 @@ actor MobileLibraryStore {
         let reused: Bool
     }
 
-    func importRecording(from source: URL) throws -> MobilePersonalRecording {
-        try importRecordingReusingDuplicates(from: source).recording
+    func importRecording(from source: URL, named name: String? = nil) throws -> MobilePersonalRecording {
+        try importRecordingReusingDuplicates(from: source, named: name).recording
     }
 
     /// Copies the file into the library unless a recording with the same bytes is already there,
-    /// in which case the existing recording is returned and nothing is added.
-    func importRecordingReusingDuplicates(from source: URL) throws -> ImportResult {
+    /// in which case the existing recording is returned and nothing is added. `name`, when given, names the new
+    /// recording in place of the file's own name, as a take's title does for its `track` file.
+    func importRecordingReusingDuplicates(from source: URL, named name: String? = nil) throws -> ImportResult {
         try Task.checkCancellation()
-        let originalName = source.lastPathComponent
+        let originalName = Self.filename(named: name, for: source)
         guard Self.validFilename(originalName) else { throw RecordingError.invalidAudio }
         try files.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
 
@@ -258,6 +259,14 @@ actor MobileLibraryStore {
         let duration = Double(file.length) / file.processingFormat.sampleRate
         guard probe.frameLength > 0, duration.isFinite, duration > 0 else { throw RecordingError.invalidAudio }
         return duration
+    }
+
+    /// `name` made safe as a file name and given the source's extension, or the source's own name without one.
+    private static func filename(named name: String?, for source: URL) -> String {
+        let cleaned = String((name ?? "").replacing("/", with: "-").replacing(":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        guard !cleaned.isEmpty, cleaned != ".", cleaned != ".." else { return source.lastPathComponent }
+        return source.pathExtension.isEmpty ? cleaned : cleaned + "." + source.pathExtension
     }
 
     private static func validFilename(_ name: String) -> Bool {

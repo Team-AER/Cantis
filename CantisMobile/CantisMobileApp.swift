@@ -32,6 +32,8 @@ struct CantisMobileApp: App {
                         }
                         return (take.libraryTitle, take.libraryTags)
                     }
+                    // A take's audio is a file named `track`; its lane takes the take's title instead.
+                    mix.describe = { url in studio.history.first { $0.audio == url }?.libraryTitle }
                 }
                 .onChange(of: phase) { _, next in
                     if next == .active {

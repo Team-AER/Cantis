@@ -24,12 +24,12 @@ struct MobileDroppedAudio: Transferable {
             try FileManager.default.copyItem(at: received.file, to: copy)
             return Self(url: copy, isTemporaryCopy: true)
         }
-        // Library sleeves offer the file URL of a take or recording already in the app.
-        DataRepresentation(importedContentType: .fileURL) { data in
-            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL,
-                  UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true
+        // Library sleeves offer the file URL of a take or recording already in the app. They are read the way Mix
+        // reads them, as a URL, which then has to name an audio file.
+        ProxyRepresentation(importing: { (url: URL) in
+            guard url.isFileURL, UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true
             else { throw CocoaError(.fileReadUnsupportedScheme) }
             return Self(url: url)
-        }
+        })
     }
 }

@@ -262,7 +262,9 @@ final class MobileStudio {
         try Task.checkCancellation()
         importingAudio = true
         defer { importingAudio = false }
-        let recording = try await libraryStore.importRecording(from: url)
+        // A take's audio is a file named `track`; as a recording it keeps the take's title.
+        let title = history.first { $0.audio == url }?.libraryTitle
+        let recording = try await libraryStore.importRecording(from: url, named: title)
         recordingsDidChange()
         try Task.checkCancellation()
         return MobileAudioInput(recording: recording, url: libraryStore.recordingURL(recording))

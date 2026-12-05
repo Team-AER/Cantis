@@ -676,6 +676,9 @@ struct MobileComposeView: View {
                            name: String, supportsRange: Bool) -> some View {
         let targeted = dropTarget == slot
         return recordingContents(input, slot: slot, name: name, supportsRange: supportsRange)
+            // The whole slot takes a drop, the space beside its name included, not only its text and controls.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
             .background {
                 RoundedRectangle(cornerRadius: 10)
                     .fill(targeted ? StudioPalette.cobalt.opacity(0.13) : .clear)

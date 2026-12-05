@@ -478,10 +478,12 @@ struct MobileLibraryView: View {
                     MobileLibraryTakeRow(run: take, favored: favorites.contains(take.id), selected: highlighted == take.id,
                                          sleeveHidden: sleeveFlight.map { $0.fromGrid && $0.id == take.id } ?? false,
                                          open: { open(take, source: $0, wide: wide) })
-                        .contextMenu { takeMenu(take) }
+                        // The drag sits inside the menu, so a take whose menu is already open can still be dragged
+                        // away from it, the sleeve leaving the menu behind.
                         .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil) {
                             RecordSleeve(name: take.libraryTitle, tags: take.libraryTags).frame(width: 96, height: 96)
                         }
+                        .contextMenu { takeMenu(take) }
                         .matchedTransitionSource(id: take.id, in: compactTransition)
                         .accessibilityFocused($focusedTake, equals: take.id)
                         .id(take.id.uuidString)
@@ -616,10 +618,11 @@ struct MobileLibraryView: View {
         .background(selected ? StudioPalette.cobalt.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 11))
         .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? StudioPalette.ink : .clear).allowsHitTesting(false) }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 11))
-        .contextMenu { recordingMenu(recording, url: url, available: available) }
+        // Inside the menu, so a row whose menu is already open can still be dragged away from it.
         .mobileLibraryDraggable(available ? url : nil) {
             RecordSleeve(name: recording.title, tags: []).frame(width: 80, height: 80)
         }
+        .contextMenu { recordingMenu(recording, url: url, available: available) }
         .padding(.vertical, 3)
     }
 
@@ -914,10 +917,20 @@ struct MobileLibraryView: View {
 }
 
 extension View {
-    /// Offers the audio file to drag targets such as Mix. Views without playable audio stay put.
+    /// Offers the audio file to drag targets in the app, such as a Mix lane or a Compose slot. Views without
+    /// playable audio stay put. The file is offered to this app only: it lives in the app's own container, and
+    /// offered to the system, a sleeve carried to the screen's edge on iPad (where the sidebar rail is) would be
+    /// taken as a request to open it in a new window, dimming the app mid-drag.
     @ViewBuilder func mobileLibraryDraggable<Preview: View>(_ url: URL?, @ViewBuilder preview: () -> Preview) -> some View {
         if let url {
-            draggable(url, preview: preview)
+            onDrag {
+                let provider = NSItemProvider()
+                provider.registerObject(url as NSURL, visibility: .ownProcess)
+                provider.suggestedName = url.deletingPathExtension().lastPathComponent
+                return provider
+            } preview: {
+                preview()
+            }
         } else {
             self
         }

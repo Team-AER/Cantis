@@ -129,6 +129,50 @@ final class DemoRenderTests: XCTestCase {
         deleteTake(title, in: app)
     }
 
+    // MARK: Drag and drop
+
+    /// Mix is on another page from Library, so a drag of a take that rests on the Mix destination opens Mix, and
+    /// letting go on the destination adds the take as a lane, as on the Mac. This is one unbroken drag: lift the take,
+    /// travel to the Mix tab or sidebar item, hold there past the spring-loading dwell, let go. A drag that goes on
+    /// from the destination to a lane or a Compose slot needs a second segment, which XCUITest cannot draw in one
+    /// touch, so those were checked by hand on the simulators.
+    func testDraggingATakeOntoMixOpensMixAndAddsALane() {
+        let app = launchDemo(seconds: 3)
+        let title = writeBrief(in: app)
+        let generate = app.buttons["Generate music"]
+        reveal(generate, in: app)
+        generate.tap()
+        let pill = app.buttons["render-result"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 30))
+        pill.tap()
+        XCTAssertTrue(app.staticTexts["take-player-title"].waitForExistence(timeout: 5))
+        if !isPad { app.navigationBars.buttons.firstMatch.tap() }
+        let row = takeRow(title, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        reveal(row, in: app)
+
+        let mix = isPad ? app.buttons["workspace-nav-Mix"] : app.tabBars.buttons["Mix"]
+        XCTAssertTrue(mix.exists)
+        // The take is moved as it lifts, as a person does. Waiting for its menu first would make a move towards the
+        // menu, which on a phone opens below the take, choose from the menu instead: UIKit's rule, not the app's.
+        row.press(forDuration: 0.55, thenDragTo: mix, withVelocity: .slow, thenHoldForDuration: 1.6)
+
+        let lane = app.descendants(matching: .any)["mix-selected-track"].firstMatch
+        XCTAssertTrue(lane.waitForExistence(timeout: 10), "Resting on Mix should open it and the drop should add a lane.")
+        XCTAssertEqual(lane.label, title, "The new lane should carry the take's title.")
+        XCTAssertTrue(mix.isSelected, "Mix should be the open destination.")
+        snapshot("Take dropped on Mix", in: app)
+
+        // Leave the mix as it was, then the take. A phone keeps Undo in the mix's menu.
+        let undo = app.buttons["Undo"].firstMatch
+        if !undo.isHittable { app.buttons["Mix options"].tap() }
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        undo.tap()
+        XCTAssertTrue(wait(timeout: 5) { !lane.exists || lane.label != title }, "Undo should take the lane away again.")
+        if isPad { app.buttons["workspace-nav-Library"].tap() } else { app.tabBars.buttons["Library"].tap() }
+        deleteTake(title, in: app)
+    }
+
     // MARK: iPad keyboard
 
     func testIPadKeyboardShortcuts() throws {
