@@ -88,6 +88,8 @@ struct MobileWorkspace: View {
     /// designed move once the window has its new size, rather than appear with the resize.
     @State private var sidebarPresented = false
     @State private var printedResult: UUID?
+    /// A take-ready pill opened while its sleeve was still arriving from Compose. It opens as the sleeve lands.
+    @State private var pendingOpen: UUID?
     /// The bottom tab bar's width on a phone, which the status pills match.
     @State private var tabBarWidth: CGFloat?
     @State private var hostWindow = MobileHostWindow.Reference()
@@ -185,8 +187,7 @@ struct MobileWorkspace: View {
             guard let id = sleeveSession.handoff?.id else { return }
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, sleeveSession.handoff?.id == id else { return }
-            printedResult = id
-            sleeveSession.handoff = nil
+            finishHandoff(id)
         }
         .task(id: MobileTabBarKey(size: windowSize, sidebar: sidebarPresented)) {
             // Measured once the bar has settled into the new window size.
@@ -585,7 +586,10 @@ struct MobileWorkspace: View {
                                 didPrint: { printedResult = id },
                                 located: { if arriving { land(id, at: $0) } },
                                 open: { openResult(result, sleeve: $0) },
-                                dismiss: { studio.acknowledgeResult(id) })
+                                dismiss: {
+                                    if pendingOpen == id { pendingOpen = nil }
+                                    studio.acknowledgeResult(id)
+                                })
         } else if section != .mix && mix.isPlaying {
             MobileStatusPill {
                 HStack {
@@ -636,17 +640,33 @@ struct MobileWorkspace: View {
                 sleeveSession.handoff?.landed = true
             } completion: {
                 guard sleeveSession.handoff?.id == id else { return }
-                printedResult = id
-                sleeveSession.handoff = nil
+                finishHandoff(id)
             }
         }
+    }
+
+    /// Puts the arriving sleeve down in the pill. A pill opened while its sleeve was on the way opens now, and the
+    /// sleeve travels on from the pill to the take's page.
+    private func finishHandoff(_ id: UUID) {
+        let landing = sleeveSession.handoff?.destination
+        printedResult = id
+        sleeveSession.handoff = nil
+        guard pendingOpen == id else { return }
+        pendingOpen = nil
+        guard studio.latestResultID == id, let result = studio.history.first(where: { $0.id == id }) else { return }
+        openResult(result, sleeve: landing ?? .null)
     }
 
     /// Opens a finished take's page in Library. Its sleeve leaves the pill for the page's jacket, where Library
     /// flies it as the page appears, so the pressing, the pill and the page hold one sleeve. Reduce Motion, other
     /// results and an unknown sleeve frame open the page without the flight.
     private func openResult(_ result: RenderMeasurement, sleeve: CGRect) {
-        guard sleeveSession.handoff == nil else { return }
+        if let handoff = sleeveSession.handoff {
+            // The sleeve is still flying in from Compose. The tap is kept rather than lost: the sleeve finishes its
+            // arc into the pill and goes straight on to the page from there.
+            if handoff.id == result.id { pendingOpen = result.id } else { openTake(result.id) }
+            return
+        }
         if result.status == .complete, !reduceMotion, !sleeve.isEmpty, !sleeve.isInfinite, !sleeve.isNull {
             sleeveSession.opening = MobileSleeveOpening(id: result.id, origin: sleeve)
         }
