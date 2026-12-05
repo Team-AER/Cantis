@@ -169,7 +169,13 @@ struct MixSessionStore: Sendable {
         } else {
             mono = nil
         }
-        let assets = try destinations.map { try Self.floatFile(at: $0, format: mono?.format ?? format) }
+        // Lanes and stems are edited and rendered again, so they are kept lossless (or uncompressed, if the
+        // musician chose that in Storage). Sources no finer than 16-bit, compressed ones included, need no more.
+        let storage = StoragePreferences.current.working
+        let bits = Self.integerBits(for: original)
+        let assets = try destinations.map {
+            try WorkingAudioWriter(url: $0, format: mono?.format ?? format, storage: storage, integerBits: bits)
+        }
         let estimatedLength = (Double(sourceLength) * Self.sampleRate / original.mSampleRate).rounded()
         guard estimatedLength.isFinite, estimatedLength < Double(Int64.max / 4) else { throw MixAudioError.unsupportedAudio }
         let expectedFrames = max(1, Int64(estimatedLength))
@@ -207,6 +213,7 @@ struct MixSessionStore: Sendable {
             frames = end
         }
         guard frames > 0 else { throw MixAudioError.emptySource }
+        for asset in assets { asset.close() }
         let duration = Double(frames) / Self.sampleRate
         let title = name ?? url.deletingPathExtension().lastPathComponent
         complete = true
@@ -256,10 +263,28 @@ struct MixSessionStore: Sendable {
         }
     }
 
+    /// A 32-bit float CAF for intermediate audio: renders, clips handed to separation and tempo matching.
     static func floatFile(at url: URL, format: AVAudioFormat) throws -> AVAudioFile {
-        var settings = format.settings
-        settings[AVLinearPCMIsNonInterleaved] = false
-        return try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        try WorkingAudioWriter.floatFile(at: url, format: format)
+    }
+
+    /// The integer depth that holds every sample of a source losslessly: 16 for 16-bit or narrower PCM and Apple
+    /// Lossless already at the Mix's rate, and for lossy codecs, whose decoded detail lies far below 16-bit's
+    /// floor; 24 otherwise, resampled sources included.
+    static func integerBits(for source: AudioStreamBasicDescription) -> Int {
+        let native = source.mSampleRate == sampleRate
+        switch source.mFormatID {
+        case kAudioFormatLinearPCM:
+            let isFloat = source.mFormatFlags & kAudioFormatFlagIsFloat != 0
+            return native && !isFloat && source.mBitsPerChannel <= 16 ? 16 : 24
+        case kAudioFormatAppleLossless:
+            return native && source.mFormatFlags == kAppleLosslessFormatFlag_16BitSourceData ? 16 : 24
+        case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2, kAudioFormatMPEGLayer3,
+             kAudioFormatMPEGLayer2, kAudioFormatOpus:
+            return 16
+        default:
+            return 24
+        }
     }
 
     private static func check(_ status: OSStatus, _ operation: String) throws {

@@ -7,6 +7,12 @@ struct MobilePersonalRecording: Codable, Identifiable, Sendable {
     let originalName: String
     let createdAt: Date
     let duration: TimeInterval
+    /// The kept file's name when it differs from the original: an uncompressed recording kept as Apple Lossless is
+    /// `<name>.m4a`.
+    var storedName: String?
+    /// The original file's size in bytes, for spotting a second import of the same file once its copy has been
+    /// compressed.
+    var sourceSize: Int?
 
     var title: String {
         let stem = (originalName as NSString).deletingPathExtension
@@ -55,6 +61,7 @@ actor MobileLibraryStore {
                     let data = try Data(contentsOf: folder.appending(path: "recording.json"))
                     let recording = try JSONDecoder().decode(MobilePersonalRecording.self, from: data)
                     guard recording.id == id, Self.validFilename(recording.originalName),
+                          recording.storedName.map(Self.validFilename) ?? true,
                           recording.duration.isFinite, recording.duration > 0 else { throw RecordingError.invalidRecord }
                     result.recordings.append(recording)
                     if !Self.hasFile(at: recordingURL(recording)) { result.missingAudio.insert(id) }
@@ -111,9 +118,17 @@ actor MobileLibraryStore {
         if let existing = try duplicate(of: copy, digest: &digest) {
             return ImportResult(recording: existing, reused: true)
         }
+        if digest == nil { digest = try? Self.sha256(of: copy) }
+        let sourceSize = try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize
         let duration = try Self.audioDuration(copy)
-        let recording = MobilePersonalRecording(id: id, originalName: originalName,
+        // Uncompressed PCM is kept as Apple Lossless when the musician asks for it: the same samples in less space.
+        let stored = try RecordingStorage.store(copy, policy: StoragePreferences.current.recordings)
+        var recording = MobilePersonalRecording(id: id, originalName: originalName,
                                                 createdAt: .now, duration: duration)
+        if stored != copy {
+            recording.storedName = stored.lastPathComponent
+            recording.sourceSize = sourceSize
+        }
         try JSONEncoder().encode(recording).write(to: staging.appending(path: "recording.json"), options: .atomic)
         if let digest { try? Data(digest.utf8).write(to: staging.appending(path: Self.digestFile), options: .atomic) }
         try Task.checkCancellation()
@@ -136,7 +151,8 @@ actor MobileLibraryStore {
         for recording in contents().recordings {
             try Task.checkCancellation()
             let audio = recordingURL(recording)
-            guard let existingSize = try? audio.resourceValues(forKeys: [.fileSizeKey]).fileSize, existingSize == size else { continue }
+            guard let existingSize = recording.sourceSize ?? (try? audio.resourceValues(forKeys: [.fileSizeKey]).fileSize),
+                  existingSize == size else { continue }
             let cache = recordingDirectory(recording.id).appending(path: Self.digestFile, directoryHint: .notDirectory)
             let existing: String
             if let data = try? Data(contentsOf: cache), let saved = String(data: data, encoding: .utf8), saved.count == 64 {
@@ -207,7 +223,7 @@ actor MobileLibraryStore {
 
     nonisolated func recordingURL(_ recording: MobilePersonalRecording) -> URL {
         recordingDirectory(recording.id).appending(path: "Audio", directoryHint: .isDirectory)
-            .appending(component: recording.originalName, directoryHint: .notDirectory)
+            .appending(component: recording.storedName ?? recording.originalName, directoryHint: .notDirectory)
     }
 
     static func hasFile(at url: URL) -> Bool {
