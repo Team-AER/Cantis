@@ -49,6 +49,8 @@ struct WorkspaceProgressMenu: View {
                     Image(systemName: "list.bullet.circle")
                         .font(.system(size: 15, weight: .medium))
                         .frame(width: 36, height: 32)
+                        // The whole 36 × 32 target takes the click, as the other toolbar icons do, not only the glyph.
+                        .contentShape(.rect)
                 }
             }
             .buttonStyle(.plain)
@@ -57,6 +59,7 @@ struct WorkspaceProgressMenu: View {
             .accessibilityLabel("Activity")
             .accessibilityValue(status)
             .accessibilityIdentifier("workspace-progress")
+            .studioDemoCell("toolbar", name: "activity")
             .popover(isPresented: $isPresented, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Activity").font(.headline).accessibilityAddTraits(.isHeader)

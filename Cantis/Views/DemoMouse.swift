@@ -11,6 +11,8 @@ import SwiftUI
 /// - `hover:<take|recording|version|preset|tab>:<n>`: the pointer moves onto the cell, rests, then moves off.
 /// - `click:<take|recording|tab>:<n>`: one click. For a take or recording it must select without playing.
 /// - `click:button:create-first-track`: presses empty Library's Create first track, which opens Compose.
+/// - `click:toolbar:<activity|player|settings>`: presses the Activity pill, Show player or Settings.
+/// - `dragwindow:<dx>,<dy>`: drags the window by its empty title bar, checks it moved, then puts it back.
 /// - `doubleclick:<take|recording>:<n>`: two clicks inside the double-click interval. The cell must play.
 /// - `drag:<take|recording>:<n>:<dx>,<dy>`: presses on the cell and drags by (dx, dy) points (y grows down) in
 ///   small steps 16 ms apart, then releases. The drag must open an AppKit dragging session.
@@ -27,9 +29,8 @@ import SwiftUI
 /// - A demo launch never activates the app, so the window is never key, and AppKit treats every press in an
 ///   inactive window as the click that activates it, which views do not receive. In mouse mode the studio's views
 ///   accept that click (`allowsWindowActivationEvents`), which is what a press in an active window gets anyway.
-///   The toolbar's hosting view still declines it, so a press there goes straight to the view under the pointer,
-///   as NSWindow sends it in a key window. Even so the toolbar's buttons ignore presses in a window that is not
-///   key, so tab clicks fail here; hover on the tabs works. Each check line says which way its presses went.
+///   That allowance covers the page content only, not the toolbar, so toolbar checks show the toolbar's own
+///   handling of an inactive window's first click. Each check line says whether the view under the press takes it.
 /// - A drag session follows the posted drag events: AppKit reports its movement and its end at the posted points.
 ///   The drop targets under those points are mostly not consulted, so a synthesized drag does not land a drop.
 /// - SwiftUI tracks hover through an `NSTrackingArea` on its hosting view. AppKit only generates a tracking area's
@@ -144,26 +145,17 @@ import SwiftUI
         move(to: point, in: window)
         await pause(250)
         // NSWindow hands a press in a window that is not key to the view under it only if that view accepts the
-        // first click. The studio's views do in mouse mode, but the toolbar's hosting view still declines, so its
-        // presses go to that view directly, as NSWindow sends them once a window is key.
+        // window's first click; otherwise the press only activates the window. Record which happened.
         let hit = window.contentView?.superview?.hitTest(point)
-        let probe = event(.leftMouseDown, at: point, in: window, clicks: 1, pressure: 1)
-        let direct = !window.isKeyWindow && hit?.acceptsFirstMouse(for: probe) == false
+        let accepts = hit?.acceptsFirstMouse(for: event(.leftMouseDown, at: point, in: window, clicks: 1, pressure: 1)) ?? false
         for clicks in 1...count {
-            if direct, let hit {
-                if let down = event(.leftMouseDown, at: point, in: window, clicks: clicks, pressure: 1) { hit.mouseDown(with: down) }
-                await pause(55)
-                if let up = event(.leftMouseUp, at: point, in: window, clicks: clicks) { hit.mouseUp(with: up) }
-            } else {
-                post(.leftMouseDown, at: point, in: window, clicks: clicks, pressure: 1)
-                await pause(55)
-                post(.leftMouseUp, at: point, in: window, clicks: clicks)
-            }
+            post(.leftMouseDown, at: point, in: window, clicks: clicks, pressure: 1)
+            await pause(55)
+            post(.leftMouseUp, at: point, in: window, clicks: clicks)
             if clicks < count { await pause(90) }
         }
         let view = hit.map { String(describing: type(of: $0)).components(separatedBy: "<").first ?? "" } ?? "nothing"
-        return direct ? "sent to \(view) directly: the window declines its first click"
-                      : "posted to the app's event queue, landing on \(view)"
+        return "posted to the app's event queue, landing on \(view), which \(accepts ? "takes" : "declines") an inactive window's first click"
     }
 
     // MARK: Drag sessions
@@ -221,6 +213,7 @@ import SwiftUI
 
     private static func run(_ step: String, _ models: Models) async {
         let parts = step.split(separator: ":")
+        if parts.first == "dragwindow", parts.count == 2 { return await dragWindow(step, offset: parts[1]) }
         guard parts.count >= 3 else { return report(step, false, "unreadable step") }
         let action = parts[0], kind = parts[1], cellKey = key(kind, parts[2])
         guard let cell = locate(cellKey, caption: parts.last == "caption") else {
@@ -241,6 +234,8 @@ import SwiftUI
         case "click", "doubleclick":
             let count = action == "click" ? 1 : 2
             let wasPlaying = models.player.isPlaying
+            toolbarBefore = (models.sidebar.showPlayer, NSApp.windows.filter(\.isVisible).count)
+            toolbarControl = String(parts[2])
             // Every change of the player's playing state during the presses, so a play that a second click
             // undoes shows up even when the end state looks right.
             let start = Date()
@@ -288,6 +283,8 @@ import SwiftUI
             let playing = player.isPlaying && player.loadedPath == models.recordings.url(for: recording).path
             let state = "selected \(selected), player \(playing ? "playing it" : "not playing it")"
             return count == 1 ? (selected && !playing, state) : (selected && playing, state)
+        case "toolbar":
+            return toolbarResult(models)
         case "button":
             return (models.sidebar.selectedSection?.destination == .generate, "page \(models.sidebar.selectedSection?.rawValue ?? "none") after the press")
         case "tab":
@@ -297,6 +294,58 @@ import SwiftUI
         default:
             return (false, "clicks are not checked for \(kind)")
         }
+    }
+
+    /// What a toolbar control's press should have done, checked against the state it changes.
+    private static var toolbarBefore: (showPlayer: Bool, windows: Int) = (false, 0)
+    private static var toolbarControl = ""
+
+    private static func toolbarResult(_ models: Models) -> (Bool, String) {
+        let visible = NSApp.windows.filter(\.isVisible)
+        switch toolbarControl {
+        case "activity":
+            let popover = visible.contains { String(describing: type(of: $0)).contains("Popover") }
+            return (popover, popover ? "Activity popover open" : "no Activity popover")
+        case "player":
+            let toggled = models.sidebar.showPlayer != toolbarBefore.showPlayer
+            return (toggled, "player panel \(toolbarBefore.showPlayer ? "shown" : "hidden") → \(models.sidebar.showPlayer ? "shown" : "hidden")")
+        case "settings":
+            let settings = visible.contains { $0.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true }
+            return (settings, settings ? "Settings window open" : "no Settings window; \(visible.count) windows visible")
+        default:
+            return (false, "unknown toolbar control")
+        }
+    }
+
+    /// `dragwindow:<dx>,<dy>`: presses on empty title bar between the window controls and the tabs and drags.
+    private static func dragWindow(_ step: String, offset: Substring) async {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix(CantisApp.studioWindowID) == true }),
+              let parts = Optional(offset.split(separator: ",")), parts.count == 2,
+              let dx = Double(parts[0]), let dy = Double(parts[1]) else { return report(step, false, "no studio window or unreadable offset") }
+        let start = NSPoint(x: 300, y: window.frame.height - 26)
+        let hitView = window.contentView?.superview?.hitTest(start)
+        let hit = hitView.map { String(describing: type(of: $0)).components(separatedBy: "<").first ?? "" } ?? "nothing"
+        // AppKit starts a window drag only where the view under the press allows it, then hands the drag to the
+        // window server, which follows the hardware pointer. Posted drag events cannot move the window, so the
+        // check also reports that precondition.
+        let canMove = hitView?.mouseDownCanMoveWindow ?? false
+        let before = window.frame.origin
+        move(to: start, in: window)
+        await pause(250)
+        post(.leftMouseDown, at: start, in: window, clicks: 1, pressure: 1)
+        await pause(90)
+        for index in 1...16 {
+            let t = CGFloat(index) / 16
+            post(.leftMouseDragged, at: NSPoint(x: start.x + dx * t, y: start.y - dy * t), in: window, clicks: 1, pressure: 1)
+            await pause(16)
+        }
+        post(.leftMouseUp, at: NSPoint(x: start.x + dx, y: start.y - dy), in: window, clicks: 1)
+        await pause(800)
+        let after = window.frame.origin
+        let moved = (after.x - before.x, before.y - after.y)
+        report(step, abs(moved.0 - dx) < 2 && abs(moved.1 - dy) < 2,
+               "pressed on \(hit) at \(describe(start)), which \(canMove ? "lets" : "does not let") a press move the window; window moved by (\(Int(moved.0)), \(Int(moved.1)))")
+        if moved.0 != 0 || moved.1 != 0 { window.setFrameOrigin(before) }
     }
 
     private static func drag(_ step: String, cell: (view: NSView, window: NSWindow, point: NSPoint),

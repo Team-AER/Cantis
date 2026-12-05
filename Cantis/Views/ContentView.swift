@@ -221,7 +221,8 @@ struct ContentView: View {
 
     private var mainContent: some View {
         WorkspaceActivityHost(openModelSetup: { showModelSetup = true }) {
-            workspace
+            // Below the toolbar, so the Debug mouse driver's window-activation allowance stays out of it.
+            workspace.studioDemoMouseWindow()
         }
         .background(StudioPalette.backdrop)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)

@@ -192,6 +192,7 @@ private struct WorkspacePlayerButton: View {
         .symbolVariant(open ? .fill : .none)
         .accessibilityLabel(title)
         .accessibilityIdentifier("rail-player")
+        .studioDemoCell("toolbar", name: "player")
         .accessibilityValue(open ? "Open" : "Closed")
         .keyboardShortcut("p", modifiers: [.option, .command])
         .help(title + " (⌥⌘P)")
@@ -211,6 +212,7 @@ private struct WorkspaceSettingsButton: View {
         }
         .accessibilityLabel("Settings")
         .accessibilityIdentifier("rail-settings")
+        .studioDemoCell("toolbar", name: "settings")
         .help("Settings (⌘,)")
     }
 }
