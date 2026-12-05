@@ -61,6 +61,9 @@ struct CoverConcept: Equatable, Sendable {
         "crowd", "dancer", "dancers", "couple", "lover", "lovers", "figure", "figures", "silhouette", "silhouettes",
         "hand", "hands", "eye", "eyes", "lips", "body", "bodies", "he", "she", "his", "her", "him", "they", "self",
         "artist", "guitarist", "drummer", "pianist", "rapper", "dj", "selfie", "human", "humans", "someone", "friends",
+        // Players and singers in groups, which image models draw as rows of people.
+        "choir", "choirs", "orchestra", "orchestras", "ensemble", "quartet", "audience", "performer", "performers",
+        "vocalist", "vocalists", "violinist", "cellist", "conductor", "players", "crew", "family", "children's",
     ]
 
     /// Phrases that merely restate the job.

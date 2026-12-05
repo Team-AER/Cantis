@@ -267,7 +267,9 @@ enum CoverGuidance {
     /// layered over the genre's scene and the record-cover direction.
     static func plan(brief: CoverBrief, spec: CoverSpec, steering: CoverSteering = .none, round: UInt64 = 0) -> Plan {
         let genre = genre(tags: brief.tags, description: brief.description)
-        let subject = spec.subject.isEmpty ? spec.motif.subject : spec.subject
+        // The subject leads, so it passes the same sanitizer as every other concept; one that would draw people or
+        // lettering gives way to the motif's own subject.
+        let subject = CoverConcept.sanitized([spec.subject]).first ?? spec.motif.subject
         var concepts: [String] = [subject]
         func add(_ phrase: String?) {
             guard let phrase, let clean = CoverConcept.sanitized([phrase]).first,

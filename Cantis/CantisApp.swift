@@ -16,7 +16,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApplication.shared.setActivationPolicy(.regular)
         applyApplicationIcon()
         if !CantisApp.isLayoutAudit { NSApplication.shared.activate(ignoringOtherApps: true) }
+        #if DEBUG
+        openStudioWindowForAudit()
+        #endif
     }
+
+    #if DEBUG
+    /// The layout audit never activates the app, so it never takes the musician's focus. On macOS 27 a launch that
+    /// isn't activated restores no state and opens no untitled window, so the studio window is opened here as AppKit
+    /// would on an ordinary launch, behind whatever the musician is using.
+    private func openStudioWindowForAudit() {
+        guard CantisApp.isLayoutAudit else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            let app = NSApplication.shared
+            guard !app.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            _ = app.delegate?.applicationOpenUntitledFile?(app)
+            app.windows.first { $0.canBecomeMain }?.orderBack(nil)
+        }
+    }
+    #endif
 
     func applicationWillTerminate(_ notification: Notification) {
         onTerminate?()

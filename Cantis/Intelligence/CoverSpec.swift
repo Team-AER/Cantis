@@ -397,7 +397,8 @@ enum CoverSpecPrompt {
         colour, rain on a window or stars. grid is a Swiss grid of modules.
         Textures: halftone is printed dots, for lofi and retro. grain is film grain. riso is two-ink offset print, \
         for punk and indie. clean is smooth, for ambient and electronic.
-        The subject and phrases are concrete visual concepts an image generator will draw: short noun phrases of 2 to \
+        The subject is the one thing the picture shows: a physical object, place or phenomenon, never a genre, an \
+        instrument section, musicians or singers. The subject and phrases are concrete visual concepts an image generator will draw: short noun phrases of 2 to \
         6 words naming things that can be seen, such as objects, places, weather, light and colour. When the song has \
         lyrics, take one or two of their most vivid images.
         Never describe people, faces, hands or bodies, and never ask for text, lettering, titles, signs or logos.

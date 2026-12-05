@@ -33,15 +33,43 @@ struct TakeCoverStage: View {
     /// The jacket's side, leaving room on the right for the record standing out of it. Smaller while Image
     /// Playground needs the stage's height.
     private var side: CGFloat {
+        if sideBySide { return min(196, (sideColumn - 24) / 1.32) }
         let largest: CGFloat = artist.route == .playground && choosing ? 132 : 196
         return max(110, min(largest, (width - 32) / 1.32))
+    }
+
+    /// Image Playground with the jacket, caption and steering in a column beside it, where the stage is wide enough
+    /// (the player opens across the workspace while Image Playground draws); stacked under the jacket otherwise.
+    private var sideBySide: Bool {
+        choosing && artist.route == .playground && sideColumn >= 200
+    }
+
+    /// What's left beside Image Playground for the jacket, caption and steering.
+    private var sideColumn: CGFloat {
+        min(320, width - 2 * 10 - 16 - ImagePlaygroundSurface.macSize.width)
     }
 
     var body: some View {
         VStack(spacing: 14) {
             heading
-            hero
-            if choosing {
+            if sideBySide {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 14) {
+                        hero
+                        CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, showsCrate: false,
+                                             onUse: intelligence.use, onCancel: intelligence.cancelCover)
+                    }
+                    .frame(width: sideColumn)
+                    CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, showsControls: false,
+                                         showsCaption: false, onUse: intelligence.use, onCancel: intelligence.cancelCover)
+                }
+                .transition(.opacity)
+            } else {
+                hero
+            }
+            if sideBySide {
+                EmptyView()
+            } else if choosing {
                 CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, onUse: intelligence.use,
                                      onCancel: intelligence.cancelCover)
                     // The sleeves drop back into the crate as the chosen cover goes onto the take.
@@ -62,7 +90,8 @@ struct TakeCoverStage: View {
                     .transition(.opacity)
             }
         }
-        .padding(16)
+        // Image Playground needs every point of the player's width it can get.
+        .padding(artist.route == .playground && choosing ? 10 : 16)
         .frame(maxWidth: .infinity)
         .background(StudioPalette.backdrop, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.rule) }

@@ -22,6 +22,10 @@ struct CoverCandidatePicker: View {
     let artist: CoverArtist
     @Binding var selection: CoverArtist.Candidate.ID?
     var showsControls = true
+    /// The crate (or Image Playground in its place) and the caption, for integrators that set them apart from the
+    /// controls, as the Mac's stage does beside Image Playground.
+    var showsCrate = true
+    var showsCaption = true
     var onUse: (CoverArtist.Candidate) -> Void
     /// Image Playground's Cancel: leaves the take as it was.
     var onCancel: () -> Void = {}
@@ -49,12 +53,19 @@ struct CoverCandidatePicker: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            if artist.route == .playground {
-                playground
-            } else {
-                keyboardCrate
+            if showsCrate {
+                if artist.route == .playground {
+                    playground
+                } else {
+                    keyboardCrate
+                }
             }
-            caption
+            if showsCaption {
+                VStack(spacing: 6) {
+                    caption
+                    note
+                }
+            }
             if showsControls { controls }
         }
         .onAppear { nudge = artist.steering.nudge }
@@ -84,7 +95,12 @@ struct CoverCandidatePicker: View {
         }
         .clipShape(.rect(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
-        .frame(minHeight: 420)
+        #if os(macOS)
+        // Image Playground's content has one size on the Mac; the frame is exactly that.
+        .frame(width: ImagePlaygroundSurface.macSize.width, height: ImagePlaygroundSurface.macSize.height)
+        #else
+        .frame(maxHeight: .infinity)
+        #endif
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: artist.state == .inPlayground)
         .accessibilityIdentifier("cover-playground")
     }
@@ -232,8 +248,6 @@ struct CoverCandidatePicker: View {
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.state)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec?.caption)
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) { note.offset(y: 22) }
-        .padding(.bottom, artist.note == nil && artist.route != .playground ? 0 : 18)
     }
 
     /// One quiet line under the caption: why these are studio prints, or how Image Playground's Done finishes.
@@ -247,8 +261,9 @@ struct CoverCandidatePicker: View {
         }
         .font(.caption)
         .foregroundStyle(.tertiary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.85)
+        .multilineTextAlignment(.center)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
         .transition(.opacity)
     }
 

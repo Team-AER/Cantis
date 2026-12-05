@@ -234,6 +234,14 @@ struct ContentView: View {
         return min(maximumPlayerWidth(totalWidth), max(minPanelWidth, target))
     }
 
+    /// Image Playground is drawing a cover in the player's stage. Its content needs at least
+    /// `ImagePlaygroundSurface.macSize`, more than the player's column has in an ordinary window, so the
+    /// player opens across the workspace while it draws (the page steps aside in place, in the same window) and
+    /// settles back once the cover is on.
+    private var drawsInPlayground: Bool {
+        intelligence.session?.phase == .choosing && intelligence.artist.route == .playground
+    }
+
     private func maximumPlayerWidth(_ totalWidth: CGFloat) -> CGFloat {
         max(minPanelWidth, totalWidth - 420 - playerDividerWidth)
     }
@@ -318,33 +326,40 @@ struct ContentView: View {
             let docked = proxy.size.width < playerStripBreakpoint
             let layout = docked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             layout {
-                // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab. The ZStack
-                // holds both pages during the fade: an animation set on the identified view itself never runs
-                // its transition.
-                ZStack {
-                    Group {
-                        switch sidebarViewModel.selectedSection ?? .generate {
-                        case .generate, .audioToAudio:
-                            GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
-                        case .history:
-                            HistoryBrowserView()
-                        case .musicEditor:
-                            MusicEditorView(model: editor) { source, redraw in
-                                mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
-                                                              engine: engine, settings: settings)
+                // While Image Playground draws, the page steps out of the layout altogether: framed to nothing it
+                // would still be measured, and the Library masthead's width breakpoint flips back and forth.
+                if !drawing {
+                    // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab. The ZStack
+                    // holds both pages during the fade: an animation set on the identified view itself never runs
+                    // its transition.
+                    ZStack {
+                        Group {
+                            switch sidebarViewModel.selectedSection ?? .generate {
+                            case .generate, .audioToAudio:
+                                GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
+                            case .history:
+                                HistoryBrowserView()
+                            case .musicEditor:
+                                MusicEditorView(model: editor) { source, redraw in
+                                    mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
+                                                                  engine: engine, settings: settings)
+                                }
+                            case .soundLibrary:
+                                SoundLibraryView(store: soundLibrary)
                             }
-                        case .soundLibrary:
-                            SoundLibraryView(store: soundLibrary)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(page)
+                        .transition(.opacity)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .id(page)
+                    .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
                     .transition(.opacity)
                 }
-                .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
 
                 if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {
-                    if docked {
+                    if drawing {
+                        EmptyView()
+                    } else if docked {
                         Rectangle()
                             .fill(Color(nsColor: .separatorColor))
                             .frame(height: 1)
@@ -354,11 +369,17 @@ struct ContentView: View {
                     }
                     // One call site keeps the player's state when the window crosses the breakpoint.
                     playerPanel(docked: docked)
-                        .frame(width: docked ? nil : resolvedPlayerWidth(totalWidth: proxy.size.width),
-                               height: docked ? playerStripHeight : nil)
+                        .frame(width: docked || drawing ? nil : resolvedPlayerWidth(totalWidth: proxy.size.width),
+                               height: docked && !drawing ? playerStripHeight : nil)
+                        .frame(maxWidth: drawing ? .infinity : nil, maxHeight: drawing ? .infinity : nil)
                         .transition(.move(edge: docked ? .bottom : .trailing).combined(with: .opacity))
                 }
             }
+            .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: drawing)
         }
+    }
+
+    private var drawing: Bool {
+        sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) && drawsInPlayground
     }
 }

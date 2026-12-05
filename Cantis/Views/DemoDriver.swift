@@ -18,7 +18,8 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-recordings`: imports three demo recordings into Library.
 /// - `--ui-demo-settings <general|models|storage|advanced>`: opens the Settings window on that pane (after any
 ///   renders, so Storage measures them).
-/// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts.
+/// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts. `--ui-demo-window-height
+///   <points>` sets its height, for tall captures such as Image Playground in the cover stage.
 /// - `--ui-demo-sounds`: a seeded Sounds page (see `DemoSounds`).
 /// - `--ui-demo-drag-check`: builds a Library drag for a demo take, checks it can only copy outside the app and never
 ///   carries the library file in a public type, fulfils its file promise and checks the library file is untouched.
@@ -87,6 +88,7 @@ enum DemoDriver {
         guard CantisApp.isLayoutAudit || CantisApp.usesTemporaryStorage else { return }
         if has("--ui-demo-drag-check") { checkLibraryDrag() }
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
+        if let height = value(after: "--ui-demo-window-height").flatMap(Double.init) { resizeStudio(height: height) }
         if has("--ui-demo-recordings") { await importRecordings(into: recordings) }
         // With renders, Settings opens once they are pressed, so Storage measures the new takes.
         let settingsAfterRenders = has("--ui-demo-autorender")
@@ -610,6 +612,18 @@ enum DemoDriver {
             if (try? FileManager.default.moveItem(at: tones, to: named)) != nil { files.append(named) }
         }
         await recordings.importFiles(files)
+    }
+
+    /// `--ui-demo-window-height <points>`: a taller (or shorter) studio window, kept on screen.
+    @MainActor private static func resizeStudio(height: Double) {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.title != "" })
+                ?? NSApplication.shared.windows.first else { return }
+        var frame = window.frame
+        let limit = window.screen.map { Double($0.visibleFrame.height) } ?? height
+        frame.origin.y += frame.size.height - min(max(height, window.minSize.height), limit)
+        frame.size.height = min(max(height, window.minSize.height), limit)
+        if let screen = window.screen?.visibleFrame { frame.origin.y = max(screen.minY, frame.origin.y) }
+        window.setFrame(frame, display: true)
     }
 
     @MainActor private static func resizeStudio(to width: Double) {

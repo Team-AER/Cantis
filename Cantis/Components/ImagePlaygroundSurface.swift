@@ -15,7 +15,8 @@ import ImagePlayground
 /// inks Image Playground keeps as it draws.
 ///
 /// Image Playground reads its concepts and source once, when it appears, and ignores later changes (checked on macOS
-/// 27.2), so each new `revision` makes a fresh controller. When the musician chooses Done, the image arrives through
+/// 27.2), so each new `revision` makes a fresh controller. On the Mac its content has one size, `macSize`, which the
+/// desk makes room for. When the musician chooses Done, the image arrives through
 /// the delegate and `onImage` gets it, decoded off the main thread; Cancel calls `onCancel`.
 struct ImagePlaygroundSurface: View {
     let plan: CoverGuidance.Plan
@@ -35,6 +36,11 @@ struct ImagePlaygroundSurface: View {
         Color.clear
         #endif
     }
+
+    /// The frame Image Playground's content takes on the Mac. It lays itself out at this size and keeps it whatever
+    /// frame its view is given (measured on macOS 27.2: smaller, its Done and prompt are cut off; resizing its content
+    /// by hand sends SwiftUI's layout round in circles), so the desk gives it exactly this.
+    static let macSize = CGSize(width: 800, height: 600)
 
     /// Whether this device can show Image Playground's view controller at all.
     static var isAvailable: Bool {
@@ -104,6 +110,35 @@ extension ImagePlaygroundSurface {
 import AppKit
 
 extension ImagePlaygroundSurface {
+    /// A plain container that holds Image Playground as its child view controller, pinned to its edges, so it sits in
+    /// the desk's frame (`ImagePlaygroundSurface.macSize`) rather than presenting itself.
+    final class Host: NSViewController {
+        let playground: ImagePlaygroundViewController
+
+        init(_ playground: ImagePlaygroundViewController) {
+            self.playground = playground
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func loadView() {
+            view = NSView(frame: CGRect(origin: .zero, size: ImagePlaygroundSurface.macSize))
+            view.appearance = NSAppearance(named: .darkAqua)
+            addChild(playground)
+            let inner = playground.view
+            inner.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(inner)
+            NSLayoutConstraint.activate([
+                inner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                inner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                inner.topAnchor.constraint(equalTo: view.topAnchor),
+                inner.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+        }
+    }
+
     fileprivate struct Embedded: NSViewControllerRepresentable {
         let plan: CoverGuidance.Plan
         let source: CGImage?
@@ -112,18 +147,22 @@ extension ImagePlaygroundSurface {
 
         func makeCoordinator() -> Coordinator { Coordinator(onImage: onImage, onCancel: onCancel) }
 
-        func makeNSViewController(context: Context) -> ImagePlaygroundViewController {
+        func makeNSViewController(context: Context) -> Host {
             let controller = ImagePlaygroundViewController()
             ImagePlaygroundSurface.configure(controller, plan: plan)
             if let source { controller.sourceImage = NSImage(cgImage: source, size: NSSize(width: source.width, height: source.height)) }
             controller.delegate = context.coordinator
-            controller.view.appearance = NSAppearance(named: .darkAqua)
-            return controller
+            return Host(controller)
         }
 
-        func updateNSViewController(_ controller: ImagePlaygroundViewController, context: Context) {
+        func updateNSViewController(_ host: Host, context: Context) {
             context.coordinator.onImage = onImage
             context.coordinator.onCancel = onCancel
+        }
+
+        /// Image Playground's own size, whatever the desk proposes.
+        func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: Host, context: Context) -> CGSize? {
+            ImagePlaygroundSurface.macSize
         }
     }
 }
@@ -131,6 +170,36 @@ extension ImagePlaygroundSurface {
 import UIKit
 
 extension ImagePlaygroundSurface {
+    /// A plain container that holds Image Playground as its child view controller, pinned to its edges, so it takes
+    /// the desk's frame rather than presenting itself.
+    final class Host: UIViewController {
+        let playground: ImagePlaygroundViewController
+
+        init(_ playground: ImagePlaygroundViewController) {
+            self.playground = playground
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            overrideUserInterfaceStyle = .dark
+            addChild(playground)
+            let inner: UIView = playground.view
+            inner.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(inner)
+            NSLayoutConstraint.activate([
+                inner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                inner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                inner.topAnchor.constraint(equalTo: view.topAnchor),
+                inner.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+            playground.didMove(toParent: self)
+        }
+    }
+
     fileprivate struct Embedded: UIViewControllerRepresentable {
         let plan: CoverGuidance.Plan
         let source: CGImage?
@@ -139,18 +208,22 @@ extension ImagePlaygroundSurface {
 
         func makeCoordinator() -> Coordinator { Coordinator(onImage: onImage, onCancel: onCancel) }
 
-        func makeUIViewController(context: Context) -> ImagePlaygroundViewController {
+        func makeUIViewController(context: Context) -> Host {
             let controller = ImagePlaygroundViewController()
             ImagePlaygroundSurface.configure(controller, plan: plan)
             if let source { controller.sourceImage = UIImage(cgImage: source) }
             controller.delegate = context.coordinator
-            controller.overrideUserInterfaceStyle = .dark
-            return controller
+            return Host(controller)
         }
 
-        func updateUIViewController(_ controller: ImagePlaygroundViewController, context: Context) {
+        func updateUIViewController(_ host: Host, context: Context) {
             context.coordinator.onImage = onImage
             context.coordinator.onCancel = onCancel
+        }
+
+        /// Image Playground takes exactly the desk's frame.
+        func sizeThatFits(_ proposal: ProposedViewSize, uiViewController: Host, context: Context) -> CGSize? {
+            CGSize(width: proposal.width ?? 360, height: proposal.height ?? 440)
         }
     }
 }
