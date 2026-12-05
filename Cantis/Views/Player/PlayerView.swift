@@ -45,7 +45,7 @@ struct PlayerView: View {
 
     /// The cover session for this take, while its jacket is on the stage.
     private var coverSession: TakeCoverSession? {
-        intelligence.session.flatMap { $0.track.id == track.id ? $0 : nil }
+        intelligence.session.flatMap { $0.take == track.id ? $0 : nil }
     }
 
     var body: some View {

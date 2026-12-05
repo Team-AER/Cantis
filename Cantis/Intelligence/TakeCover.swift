@@ -47,19 +47,31 @@ enum TakeCoverFile {
     @discardableResult
     static func write(_ image: CGImage, in folder: URL, besideAudioNamed audioName: String? = nil,
                       replacing old: URL? = nil) throws -> URL {
+        guard let data = encoded(image) else { throw CocoaError(.fileWriteUnknown) }
+        return try write(data, in: folder, besideAudioNamed: audioName, replacing: old)
+    }
+
+    /// Writes an encoded cover's bytes as they are, as when undo puts an earlier cover back without re-encoding it.
+    @discardableResult
+    static func write(_ data: Data, in folder: URL, besideAudioNamed audioName: String? = nil,
+                      replacing old: URL? = nil) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appending(path: newName(besideAudioNamed: audioName), directoryHint: .notDirectory)
         let staging = folder.appending(path: ".\(destination.lastPathComponent).partial", directoryHint: .notDirectory)
         defer { try? FileManager.default.removeItem(at: staging) }
-        let scaled = downscaled(image, to: maximumSide)
-        guard let output = CGImageDestinationCreateWithURL(staging as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        CGImageDestinationAddImage(output, scaled, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        guard CGImageDestinationFinalize(output) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: staging, options: .atomic)
         try FileManager.default.moveItem(at: staging, to: destination)
         if let old, old.standardizedFileURL != destination.standardizedFileURL { remove(old) }
         return destination
+    }
+
+    /// A cover's JPEG bytes, scaled to at most `maximumSide`.
+    static func encoded(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let output = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(output, downscaled(image, to: maximumSide),
+                                   [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(output) ? data as Data : nil
     }
 
     /// Removes a cover file. A missing file is fine.
@@ -130,7 +142,7 @@ final class TakeCoverImages: @unchecked Sendable {
     }
 
     /// Sizes are rounded up to a few buckets so a list of jackets shares decodes.
-    private static func bucket(_ side: Int) -> Int {
+    static func bucket(_ side: Int) -> Int {
         [128, 256, 512, 1024, 1536].first { $0 >= side } ?? 1536
     }
 

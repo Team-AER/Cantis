@@ -67,6 +67,20 @@ struct TakeCoverStage: View {
                 session.selection = first
             }
         }
+        .onChange(of: artist.state) { _, state in
+            // VoiceOver hears when the crate fills or the artist can't.
+            guard choosing else { return }
+            switch state {
+            case .finished:
+                let count = artist.candidates.count
+                let caption = artist.spec?.caption ?? ""
+                AccessibilityNotification.Announcement("\(count) \(count == 1 ? "cover" : "covers") ready. \(caption)").post()
+            case .failed(let issue):
+                AccessibilityNotification.Announcement("\(issue.title). \(issue.recovery ?? issue.message)").post()
+            default:
+                break
+            }
+        }
         .onExitCommand { if choosing { intelligence.cancelCover() } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(session.replacing ? "New cover" : "Make cover")

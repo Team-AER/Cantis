@@ -66,11 +66,17 @@ final class HistoryService {
 
     /// Saves `image` as the take's cover, beside its audio, replacing any earlier cover.
     func setCover(_ image: CGImage, for track: GeneratedTrack) throws {
+        guard let data = TakeCoverFile.encoded(image) else { throw CocoaError(.fileWriteUnknown) }
+        try setCover(data, for: track)
+    }
+
+    /// Saves an encoded cover's bytes as the take's cover, unchanged, replacing any earlier cover.
+    func setCover(_ data: Data, for track: GeneratedTrack) throws {
         guard let audioPath = track.audioFilePath, let audio = FileUtilities.resolveAudioPath(audioPath) else {
             throw CocoaError(.fileNoSuchFile)
         }
         let previous = track.coverURL
-        let cover = try TakeCoverFile.write(image, in: audio.deletingLastPathComponent(),
+        let cover = try TakeCoverFile.write(data, in: audio.deletingLastPathComponent(),
                                             besideAudioNamed: audio.lastPathComponent)
         track.coverFilePath = TakeCoverFile.storedPath(forCoverNamed: cover.lastPathComponent, besideStoredAudioPath: audioPath)
         do {
@@ -115,6 +121,8 @@ final class HistoryService {
 
     /// `reconcileOrphans()` for a given folder, so tests never sweep the musician's Generated folder.
     func reconcileOrphans(in dir: URL) async throws {
+        // A file written after the sweep began (a cover saved meanwhile) may not be in this fetch: it stays.
+        let started = Date.now
         let allTracks = try context.fetch(FetchDescriptor<GeneratedTrack>())
         // Use resolvingSymlinksInPath() so that /var/folders and
         // /private/var/folders resolve to the same canonical path.
@@ -126,14 +134,14 @@ final class HistoryService {
         await Task.detached(priority: .background) {
             let fm = FileManager.default
             guard let enumerator = fm.enumerator(
-                at: dir, includingPropertiesForKeys: [.isRegularFileKey]
+                at: dir, includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey]
             ) else { return }
             // Use nextObject() — DirectoryEnumerator.makeIterator() is unavailable
             // in async contexts (Swift 6 concurrency restriction on NSEnumerator).
             while let fileURL = enumerator.nextObject() as? URL {
-                let isFile = (try? fileURL.resourceValues(
-                    forKeys: [.isRegularFileKey]).isRegularFile) == true
-                guard isFile else { continue }
+                let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
+                guard values?.isRegularFile == true else { continue }
+                if let modified = values?.contentModificationDate, modified >= started.addingTimeInterval(-1) { continue }
                 if !referencedPaths.contains(fileURL.resolvingSymlinksInPath().path) {
                     try? fm.removeItem(at: fileURL)
                 }

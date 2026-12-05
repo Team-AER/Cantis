@@ -31,6 +31,8 @@ struct RecordSleeve: View {
     private struct LoadedCover {
         let url: URL
         let image: CGImage
+        /// The pixel size it was decoded for.
+        var side = 0
     }
 
     init(name: String, tags: [String], lifted: Bool = false, turning: Bool? = nil, cover: URL? = nil) {
@@ -87,10 +89,11 @@ struct RecordSleeve: View {
                 loaded = nil
                 return
             }
-            guard loaded?.url != cover else { return }
+            // Decoded already, at this size or larger: a jacket that grows past its decode loads a sharper one.
+            if let loaded, loaded.url == cover, TakeCoverImages.bucket(loaded.side) >= TakeCoverImages.bucket(pixelSide) { return }
             hadCover = true
             if let image = await TakeCoverImages.shared.image(cover, side: pixelSide), !Task.isCancelled {
-                loaded = LoadedCover(url: cover, image: image)
+                loaded = LoadedCover(url: cover, image: image, side: pixelSide)
             }
         }
     }
@@ -105,7 +108,8 @@ struct RecordSleeve: View {
             procedural
         } else {
             let shown = cover.flatMap { url in
-                loaded?.url == url ? loaded : TakeCoverImages.shared.cached(url, side: pixelSide).map { LoadedCover(url: url, image: $0) }
+                loaded?.url == url ? loaded
+                    : TakeCoverImages.shared.cached(url, side: pixelSide).map { LoadedCover(url: url, image: $0, side: pixelSide) }
             }
             // The cover the jacket opened with only loads; any other has just been made or chosen.
             let opening = shown != nil && shown?.url == firstCover.flatMap { $0 }

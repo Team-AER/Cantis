@@ -32,6 +32,8 @@ final class StudioIntelligence {
     @ObservationIgnored private let autoArtist: CoverArtist
     @ObservationIgnored private var sessionTask: Task<Void, Never>?
     @ObservationIgnored private var autoTask: Task<Void, Never>?
+    /// Waits for the new take's cover image.
+    @ObservationIgnored private var autoPollTask: Task<Void, Never>?
     @ObservationIgnored private var lastRenderState: GenerationState = .idle
 
     init(lyricEngine: LyricEngine = .automatic, coverEngine: CoverEngine = .automatic) {
@@ -59,6 +61,7 @@ final class StudioIntelligence {
     /// Starts making a cover for `track` on its jacket in the player.
     func makeCover(for track: GeneratedTrack, in context: ModelContext, undoManager: UndoManager? = nil) {
         cancelCover()
+        guard !track.isDeleted, track.modelContext != nil else { return }
         if autoCover?.take == track.id { stopAutoCover() }
         let session = TakeCoverSession(track: track, context: context, replacing: track.coverURL != nil)
         session.undoManager = undoManager
@@ -69,7 +72,8 @@ final class StudioIntelligence {
 
     /// Puts the chosen candidate on the take.
     func use(_ candidate: CoverArtist.Candidate) {
-        guard let session else { return }
+        // Only once: a second Use while the first cover develops would save it twice.
+        guard let session, session.phase == .choosing else { return }
         artist.cancel()
         apply(candidate.image, to: session)
     }
@@ -84,8 +88,8 @@ final class StudioIntelligence {
 
     /// Back to the take's printed sleeve. Edit ▸ Undo puts the cover back.
     func removeCover(from track: GeneratedTrack, in context: ModelContext, undoManager: UndoManager? = nil) {
-        if session?.track.id == track.id { cancelCover() }
-        let previous = track.coverURL.flatMap { TakeCoverFile.load($0) }
+        if session?.take == track.id { cancelCover() }
+        let previous = track.coverURL.flatMap { try? Data(contentsOf: $0) }
         do {
             try HistoryService(context: context).removeCover(from: track)
             registerCoverUndo(for: track, restoring: previous, named: "Remove Cover", in: context, undoManager: undoManager)
@@ -98,6 +102,7 @@ final class StudioIntelligence {
     /// the jacket's stage like a made cover.
     func present(_ image: CGImage, on track: GeneratedTrack, in context: ModelContext, undoManager: UndoManager? = nil) {
         cancelCover()
+        guard !track.isDeleted, track.modelContext != nil else { return }
         if autoCover?.take == track.id { stopAutoCover() }
         let session = TakeCoverSession(track: track, context: context, replacing: track.coverURL != nil)
         session.undoManager = undoManager
@@ -127,7 +132,11 @@ final class StudioIntelligence {
     }
 
     private func apply(_ image: CGImage, to session: TakeCoverSession) {
-        let previous = session.track.coverURL.flatMap { TakeCoverFile.load($0) }
+        guard !session.track.isDeleted, session.track.modelContext != nil else {
+            self.session = nil
+            return
+        }
+        let previous = session.track.coverURL.flatMap { try? Data(contentsOf: $0) }
         do {
             try HistoryService(context: session.context).setCover(image, for: session.track)
             registerCoverUndo(for: session.track, restoring: previous, named: previous == nil ? "Add Cover" : "Replace Cover",
@@ -148,14 +157,21 @@ final class StudioIntelligence {
 
     /// Registers the inverse of a cover change with the window's undo manager, so ⌘Z and Edit ▸ Undo put the take's
     /// previous cover (or its printed sleeve) back, and redo makes the change again. Each step develops on the jackets.
-    private func registerCoverUndo(for track: GeneratedTrack, restoring previous: CGImage?, named name: String,
+    /// Covers are kept as their file's bytes, so stepping back and forth never re-encodes them. A step that can't be
+    /// carried out (the take was deleted, the file couldn't be written) registers no redo.
+    private func registerCoverUndo(for track: GeneratedTrack, restoring previous: Data?, named name: String,
                                    in context: ModelContext, undoManager: UndoManager?) {
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { studio in
             guard !track.isDeleted, track.modelContext != nil else { return }
-            let current = track.coverURL.flatMap { TakeCoverFile.load($0) }
+            let current = track.coverURL.flatMap { try? Data(contentsOf: $0) }
             let history = HistoryService(context: context)
-            if let previous { try? history.setCover(previous, for: track) } else { try? history.removeCover(from: track) }
+            do {
+                if let previous { try history.setCover(previous, for: track) } else { try history.removeCover(from: track) }
+            } catch {
+                AppLogger.shared.error("Couldn’t undo the cover change: \(error.localizedDescription)", category: .app)
+                return
+            }
             studio.registerCoverUndo(for: track, restoring: current, named: name, in: context, undoManager: undoManager)
         }
         undoManager.setActionName(name)
@@ -166,14 +182,21 @@ final class StudioIntelligence {
     /// Follows the draft's render: starts a cover when a render starts, puts it on the take once the pressing has
     /// finished, and lets it go if the render stops. Call whenever the draft's state or take changes.
     func followRender(of draft: GenerationViewModel, settings: SettingsViewModel, in context: ModelContext) {
-        let state = draft.state
+        followRender(state: draft.state, take: draft.lastTrack,
+                     brief: CoverBrief(description: draft.prompt, tags: draft.tags, lyrics: draft.lyrics, title: draft.prompt),
+                     enabled: settings.coverEachTake, in: context)
+    }
+
+    /// `followRender(of:settings:in:)` with the draft's parts spelled out.
+    func followRender(state: GenerationState, take: GeneratedTrack?, brief: @autoclosure () -> CoverBrief, enabled: Bool,
+                      in context: ModelContext) {
         defer { lastRenderState = state }
         switch state {
         case .preparing where !lastRenderState.isBusy:
-            guard AutoCoverRun.shouldStart(enabled: settings.coverEachTake, capability: coverCapability) else { return }
-            startAutoCover(for: draft)
+            guard AutoCoverRun.shouldStart(enabled: enabled, capability: coverCapability) else { return }
+            startAutoCover(brief())
         case .completed:
-            guard var run = autoCover, run.take == nil, let take = draft.lastTrack else { return }
+            guard var run = autoCover, run.take == nil, let take else { return }
             run.take = take.id
             autoCover = run
             autoTask = Task { [weak self] in
@@ -191,17 +214,17 @@ final class StudioIntelligence {
         }
     }
 
-    private func startAutoCover(for draft: GenerationViewModel) {
+    private func startAutoCover(_ brief: CoverBrief) {
         stopAutoCover()
         autoCover = AutoCoverRun()
         autoArtist.reset()
-        autoArtist.make(CoverBrief(description: draft.prompt, tags: draft.tags, lyrics: draft.lyrics, title: draft.prompt))
-        Task { [weak self] in
+        autoArtist.make(brief)
+        autoPollTask = Task { [weak self] in
             // One cover is enough: keep the first and stop drawing.
-            while let self, self.autoCover != nil, self.autoArtist.candidates.isEmpty, self.autoArtist.isWorking {
+            while let self, !Task.isCancelled, self.autoCover != nil, self.autoArtist.candidates.isEmpty, self.autoArtist.isWorking {
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            guard let self, self.autoCover != nil else { return }
+            guard let self, !Task.isCancelled, self.autoCover != nil else { return }
             guard let first = self.autoArtist.candidates.first else { return self.stopAutoCover() }
             self.autoArtist.cancel()
             self.autoCover?.image = first.image
@@ -229,6 +252,8 @@ final class StudioIntelligence {
     private func stopAutoCover() {
         autoTask?.cancel()
         autoTask = nil
+        autoPollTask?.cancel()
+        autoPollTask = nil
         autoArtist.cancel()
         autoCover = nil
         autoTake = nil
@@ -250,6 +275,8 @@ final class TakeCoverSession: Identifiable {
 
     let id = UUID()
     let track: GeneratedTrack
+    /// The take's id, read once: safe to compare after the take is deleted.
+    let take: UUID
     let context: ModelContext
     /// The take already had a cover.
     let replacing: Bool
@@ -262,6 +289,7 @@ final class TakeCoverSession: Identifiable {
 
     init(track: GeneratedTrack, context: ModelContext, replacing: Bool) {
         self.track = track
+        take = track.id
         self.context = context
         self.replacing = replacing
     }
@@ -343,7 +371,15 @@ struct TakeImageRequest: Identifiable {
 
     let id = UUID()
     let track: GeneratedTrack
+    /// The take's id, read once, so the chosen image goes to this take even if another is asked for meanwhile.
+    let take: UUID
     let source: Source
+
+    init(track: GeneratedTrack, source: Source) {
+        self.track = track
+        take = track.id
+        self.source = source
+    }
 }
 
 extension TakeCoverFile {

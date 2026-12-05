@@ -108,14 +108,17 @@ struct ContentView: View {
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            place(TakeCoverFile.load(url, maxPixelSize: 2048))
+            place(TakeCoverFile.load(url, maxPixelSize: 2048), on: imageTarget)
         }
         .photosPicker(isPresented: imagePicker(.photos), selection: $photo, matching: .images)
         .task(id: photo) {
             guard let photo else { return }
+            // The take the photo was picked for, held through the load, which can take a while for an iCloud photo:
+            // asking for another take's image meanwhile doesn't move it.
+            let target = imageTarget
             let data = try? await photo.loadTransferable(type: Data.self)
             self.photo = nil
-            place(data.flatMap { TakeCoverFile.image(from: $0, maxPixelSize: 2048) })
+            place(data.flatMap { TakeCoverFile.image(from: $0, maxPixelSize: 2048) }, on: target)
         }
         .task(id: generationViewModel.lastTrack?.id) {
             guard let take = generationViewModel.lastTrack else { return }
@@ -138,7 +141,7 @@ struct ContentView: View {
         }
         .onChange(of: historyViewModel.selectedTrack?.id) { _, id in
             // A cover session belongs to the take on the player's stage.
-            if let session = intelligence.session, session.track.id != id { intelligence.cancelCover() }
+            if let session = intelligence.session, session.take != id { intelligence.cancelCover() }
             guard id != nil else {
                 if let loaded = player.loadedTrack, loaded.isDeleted || loaded.modelContext == nil { player.stop() }
                 return
@@ -195,9 +198,9 @@ struct ContentView: View {
     }
 
     /// Offers a chosen image for the take it was chosen for, plain and in the press's treatment.
-    private func place(_ image: CGImage?) {
-        guard let image, let take = imageTarget, !take.isDeleted, take.modelContext != nil else { return }
-        imageTarget = nil
+    private func place(_ image: CGImage?, on target: GeneratedTrack?) {
+        guard let image, let take = target, !take.isDeleted, take.modelContext != nil else { return }
+        if imageTarget === take { imageTarget = nil }
         if historyViewModel.selectedTrack?.id != take.id { historyViewModel.selectedTrack = take }
         intelligence.present(image, on: take, in: modelContext, undoManager: undoManager)
     }
