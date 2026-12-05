@@ -33,6 +33,8 @@ import UniformTypeIdentifiers
 ///   (compose, sounds, library, recordings, mix) or `easy` / `advanced` for Compose's studio controls.
 /// - `--ui-demo-delete take:<n>`: after the renders, deletes the nth take as its confirmation's Delete does.
 /// - `--ui-demo-train`: with `--ui-demo-sounds`, presses Train on the demo sound once.
+/// - `--ui-demo-mouse <step>`: delivers real mouse events to the window: `hover:`, `click:`, `doubleclick:` and
+///   `drag:` steps on takes, recordings, versions, presets and toolbar tabs. See `DemoMouse`.
 enum DemoDriver {
     private static let arguments = ProcessInfo.processInfo.arguments
 
@@ -342,15 +344,6 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Debug only: the cell shows the hovered state `--ui-demo-hover <kind>:<index>` asks for.
-    @ViewBuilder func studioDemoHover(_ kind: String, _ index: Int?) -> some View {
-        #if DEBUG
-        environment(\.studioDemoHovered, DemoDriver.hovers(kind, index))
-        #else
-        self
-        #endif
-    }
-
     /// Debug only: registers the drop handler a view builds, so `--ui-demo-drag-drop` can hand it a Library drag.
     @ViewBuilder func studioDemoDropTarget(_ name: String, _ delegate: AudioDropDelegate) -> some View {
         #if DEBUG

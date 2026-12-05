@@ -43,7 +43,11 @@ struct AudioDropDelegate: DropDelegate {
     let perform: ([URL], CGPoint) -> Void
 
     func validateDrop(info: DropInfo) -> Bool {
-        enabled && info.itemProviders(for: Self.types).contains(where: accepts)
+        let valid = enabled && info.itemProviders(for: Self.types).contains(where: accepts)
+        #if DEBUG
+        DemoMouse.noteDrop(valid ? "validated" : "refused")
+        #endif
+        return valid
     }
 
     func accepts(_ provider: NSItemProvider) -> Bool {
@@ -53,6 +57,9 @@ struct AudioDropDelegate: DropDelegate {
     }
 
     func dropEntered(info: DropInfo) {
+        #if DEBUG
+        DemoMouse.noteDrop("entered")
+        #endif
         targeted(true)
         hover(info.location)
     }
@@ -68,6 +75,9 @@ struct AudioDropDelegate: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool {
+        #if DEBUG
+        DemoMouse.noteDrop("performed")
+        #endif
         targeted(false)
         hover(nil)
         return deliver(info.itemProviders(for: Self.types), at: info.location)

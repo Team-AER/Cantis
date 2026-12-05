@@ -14,6 +14,9 @@ struct RecordingRowView: View {
     @Environment(PlayerViewModel.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+    #if DEBUG
+    @Environment(\.studioDemoKey) private var demoKey
+    #endif
 
     private var loaded: Bool { player.loadedPath == audio.path }
     private var playing: Bool { loaded && player.isPlaying }
@@ -63,6 +66,9 @@ struct RecordingRowView: View {
         .background { LibraryShelfSelection(selected: selected) }
         .contentShape(.rect)
         .onHover { hovered = $0 }
+        #if DEBUG
+        .onChange(of: hovered) { _, now in DemoMouse.noteHover(demoKey, now) }
+        #endif
         .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.select, value: selected)
         .accessibilityElement(children: .combine)

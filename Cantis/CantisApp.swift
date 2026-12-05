@@ -182,6 +182,7 @@ struct CantisApp: App {
                     .environment(\.soundLibrary, soundLibrary)
                     .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                     .studioDemoEnvironment()
+                    .studioDemoMouseWindow()
                     .modelContainer(modelContainer)
                     .onAppear {
                         appDelegate.onTerminate = {
