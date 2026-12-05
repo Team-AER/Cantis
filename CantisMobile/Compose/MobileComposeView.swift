@@ -221,6 +221,9 @@ struct MobileComposeView: View {
             // A cover Apple Intelligence drew while the take rendered goes on now, so the jacket cross-develops from
             // its print into the cover before the sleeve is handed over.
             let developing = complete && intelligence?.applyPressedCover(id) == true
+            #if DEBUG
+            MobileIntelligence.Debug.report("pressing rested", "complete=\(complete) developing=\(developing)")
+            #endif
             // A beat with the finished pressing at rest before it is handed over; with a new cover, the develop and
             // a beat to see it.
             try? await Task.sleep(for: .milliseconds(developing ? (reduceMotion ? 1_000 : 2_450) : complete ? 520 : 760))

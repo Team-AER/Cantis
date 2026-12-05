@@ -160,8 +160,21 @@ struct MobileCoverGuidance: View {
         .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: facet)
     }
 
+    /// The facets side by side, closing up in a narrow inspector and scrolling only when even that won't fit (the
+    /// largest text sizes).
     private var facetBar: some View {
-        HStack(spacing: 18) {
+        ViewThatFits(in: .horizontal) {
+            facetTabs(spacing: 18)
+            facetTabs(spacing: 12)
+            ScrollView(.horizontal) { facetTabs(spacing: 16) }
+                .scrollIndicators(.hidden)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { Rectangle().fill(StudioPalette.rule).frame(height: 0.5).allowsHitTesting(false) }
+    }
+
+    private func facetTabs(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
             ForEach(Facet.allCases) { item in
                 let current = item == facet
                 Button {
@@ -177,6 +190,8 @@ struct MobileCoverGuidance: View {
                     .font(.caption.weight(.semibold))
                     .textCase(.uppercase)
                     .tracking(0.8)
+                    .lineLimit(1)
+                    .fixedSize()
                     .foregroundStyle(current ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                     .padding(.vertical, 8)
                     .overlay(alignment: .bottom) {
@@ -194,8 +209,6 @@ struct MobileCoverGuidance: View {
                 .accessibilityIdentifier("cover-facet-\(item.id)")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(StudioPalette.rule).frame(height: 0.5).allowsHitTesting(false) }
     }
 
     @ViewBuilder private func chips(for facet: Facet) -> some View {

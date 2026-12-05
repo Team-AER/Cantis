@@ -284,6 +284,9 @@ final class MobileIntelligence {
         let id = take.id
         pressTake = id
         pressArtist.make(coverBrief(for: take))
+        #if DEBUG
+        let started = ContinuousClock.now
+        #endif
         pressWatch = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.pressTake == id else { return }
@@ -291,6 +294,9 @@ final class MobileIntelligence {
                     // One cover is all a new take needs.
                     self.pressArtist.cancel()
                     self.readyCovers[id] = first.image
+                    #if DEBUG
+                    Debug.report("new take cover", "pressed in \(ContinuousClock.now - started)")
+                    #endif
                     self.deliver(id)
                     return
                 }
@@ -301,6 +307,9 @@ final class MobileIntelligence {
     }
 
     func renderEnded(_ take: RenderMeasurement) {
+        #if DEBUG
+        Debug.report("render ended", "press=\(pressTake == take.id) ready=\(readyCovers[take.id] != nil) onScreen=\(pressingOnScreen == take.id) status=\(take.status)")
+        #endif
         guard pressTake == take.id || readyCovers[take.id] != nil else { return }
         guard take.status == .complete else {
             pressWatch?.cancel()
