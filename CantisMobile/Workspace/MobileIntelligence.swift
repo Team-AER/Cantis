@@ -41,11 +41,12 @@ final class MobileIntelligence {
         return true
     }
 
-    /// Whether Cantis can make covers on this device. Covers are always made inside Cantis, guided by the musician;
-    /// Apple's Image Playground sheet is never offered in its place. This is the one place the mobile app reads the
-    /// cover engine's capability, so the guided engine's `.pressed` and `.pressedAndPainted` map in here.
-    var offersCovers: Bool { artist.capability == .automatic }
+    /// Whether Apple Intelligence can make covers on this device: art-directed by Foundation Models and pressed by
+    /// Cantis, wherever Foundation Models works. Covers are always made inside Cantis, guided by the musician; Apple's
+    /// Image Playground sheet is never offered in its place.
+    var offersCovers: Bool { artist.capability.canMake }
 
+    /// Whether a new take can have a cover made for it while it renders.
     var coversAreAutomatic: Bool { offersCovers }
 
     // MARK: Lyrics
@@ -120,9 +121,8 @@ final class MobileIntelligence {
         await artist.prepare()
         await pressArtist.prepare()
         #if DEBUG
-        NSLog("Cantis intelligence: lyrics=%@ covers=%@ playgroundSheet=%@ stand-ins=%@ reduceMotion=%@",
-              Self.describe(lyricAvailability), Self.describe(artist.capability),
-              CoverArtist.supportsPlaygroundSheet ? "yes" : "no", IntelligenceDemo.isEnabled ? "on" : "off",
+        NSLog("Cantis intelligence: lyrics=%@ covers=%@ stand-ins=%@ reduceMotion=%@",
+              Self.describe(lyricAvailability), Self.describe(artist.capability), IntelligenceDemo.isEnabled ? "on" : "off",
               UIAccessibility.isReduceMotionEnabled ? "on" : "off")
         #endif
     }
@@ -220,6 +220,17 @@ final class MobileIntelligence {
         artist.make(coverBrief(for: take))
     }
 
+    /// Opens a take's desk with an image of the musician's own: first as chosen, then treated in the press's inks, to
+    /// pick from. Needs no Apple Intelligence: the press is Cantis's own.
+    func presentDesk(for take: RenderMeasurement, chosen image: CGImage) {
+        if deskTake != take.id {
+            artist.reset()
+        }
+        deskTake = take.id
+        if deskRequest == take.id { deskRequest = nil }
+        artist.present(chosen: image)
+    }
+
     func closeDesk() {
         artist.cancel()
         deskTake = nil
@@ -268,8 +279,8 @@ final class MobileIntelligence {
         pressWatch?.cancel()
         pressArtist.reset()
         pressTake = nil
-        guard coverEachTake, pressArtist.capability == .automatic || pressArtist.capability == .unknown,
-              artist.capability == .automatic else { return }
+        guard coverEachTake, pressArtist.capability.canMake || pressArtist.capability == .unknown,
+              artist.capability.canMake else { return }
         let id = take.id
         pressTake = id
         pressArtist.make(coverBrief(for: take))
@@ -352,8 +363,8 @@ final class MobileIntelligence {
     static func describe(_ capability: CoverArtist.Capability) -> String {
         switch capability {
         case .unknown: "checking"
-        case .automatic: "automatic"
-        case .playgroundOnly(let issue): "Image Playground sheet only (\(issue.kind.rawValue))"
+        case .pressed: "pressed"
+        case .pressedAndPainted: "pressed and painted"
         case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
         }
     }
@@ -371,7 +382,11 @@ extension MobileIntelligence {
     ///   `--ui-auto-lyrics-undo` then presses Undo.
     /// - `--ui-auto-cover`: opens the newest finished take's page and starts its cover desk, once a finished take
     ///   exists (it waits for `--ui-auto-generate`). `--ui-auto-cover-use <n>` chooses the nth candidate and uses
-    ///   it; `--ui-auto-cover-remove` then removes the cover again.
+    ///   it; `--ui-auto-cover-remove` then removes the cover again. Before that, `--ui-auto-cover-steer
+    ///   "mood=nocturnal,palette=neonDusk,motif=sea,texture=riso"` steers with chips, `--ui-auto-cover-nudge "<words>"`
+    ///   asks for "more like…", and `--ui-auto-cover-remix` remixes the chosen candidate.
+    ///   With `--ui-auto-cover`, `--ui-auto-cover-treat <image path>` opens the desk with that image as if chosen
+    ///   from Photos instead.
     /// - `--ui-cover-each-take`: turns on "Make a cover for each new take" for this launch.
     /// - `--ui-open-models`: opens Models, where Apple Intelligence's status shows.
     enum Debug {
@@ -391,6 +406,28 @@ extension MobileIntelligence {
         static var autoCover: Bool { flag("--ui-auto-cover") }
         static var autoCoverUse: Int? { option("--ui-auto-cover-use").flatMap(Int.init) }
         static var autoCoverRemove: Bool { flag("--ui-auto-cover-remove") }
+        static var autoCoverNudge: String? { option("--ui-auto-cover-nudge") }
+        static var autoCoverRemix: Bool { flag("--ui-auto-cover-remix") }
+        static var autoCoverTreat: String? { option("--ui-auto-cover-treat") }
+
+        /// `--ui-auto-cover-steer` read onto guidance, or nil when absent.
+        static func autoCoverSteer(_ guidance: CoverGuidance) -> CoverGuidance? {
+            guard let text = option("--ui-auto-cover-steer") else { return nil }
+            var guidance = guidance
+            for pair in text.split(separator: ",") {
+                let parts = pair.split(separator: "=").map { $0.trimmingCharacters(in: .whitespaces) }
+                guard parts.count == 2 else { continue }
+                switch parts[0] {
+                case "mood": guidance.mood = CoverSpec.Mood(rawValue: parts[1])
+                case "palette": guidance.palette = CoverPalette(rawValue: parts[1])
+                case "motif": guidance.motif = CoverSpec.Motif(rawValue: parts[1])
+                case "composition": guidance.composition = CoverSpec.Composition(rawValue: parts[1])
+                case "texture": guidance.texture = CoverSpec.Texture(rawValue: parts[1])
+                default: break
+                }
+            }
+            return guidance
+        }
         static var openModels: Bool { flag("--ui-open-models") }
 
         /// Each automation runs once per launch, however often its page appears.

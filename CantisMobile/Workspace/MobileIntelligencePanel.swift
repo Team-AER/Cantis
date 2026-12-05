@@ -101,8 +101,7 @@ struct MobileIntelligencePanel: View {
     private var coverStatus: String {
         switch intelligence.artist.capability {
         case .unknown: "Checking…"
-        case .automatic: "Ready"
-        case .playgroundOnly: "Not on this device"
+        case .pressed, .pressedAndPainted: "Ready"
         case .unavailable(let issue): issue.title
         }
     }
@@ -110,10 +109,13 @@ struct MobileIntelligencePanel: View {
     private var coverDetail: String? {
         switch intelligence.artist.capability {
         case .unknown: nil
-        case .automatic: "Make cover on a take’s page draws four to choose from."
-        case .playgroundOnly:
-            "Apple Intelligence can’t make covers on this device. Choose one from Photos or Files on a take’s page."
-        case .unavailable(let issue): [issue.message, issue.recovery].compactMap(\.self).joined(separator: " ")
+        case .pressed:
+            "Make cover on a take’s page: Apple Intelligence art-directs, Cantis presses four sleeves to choose from."
+        case .pressedAndPainted:
+            "Make cover on a take’s page: Apple Intelligence art-directs, Cantis presses four sleeves, and it can paint a couple more."
+        case .unavailable(let issue):
+            [issue.message, issue.recovery, "You can still choose a cover from Photos or Files on a take’s page."]
+                .compactMap(\.self).joined(separator: " ")
         }
     }
 }

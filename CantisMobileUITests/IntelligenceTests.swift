@@ -1,7 +1,7 @@
 import XCTest
 
 /// Apple Intelligence on iPhone and iPad, driven by touch. `--ui-demo-intelligence` (Debug only) stands in for
-/// Foundation Models and Image Playground, streaming canned lyrics and drawing procedural covers at a realistic pace.
+/// Foundation Models, streaming canned lyrics and art-directing covers that Cantis's real press prints.
 @MainActor
 final class IntelligenceTests: XCTestCase {
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -62,7 +62,7 @@ final class IntelligenceTests: XCTestCase {
         snapshot("Apple Intelligence in Models", in: app)
     }
 
-    func testATakesCoverDeskMakesUsesAndRemovesACover() {
+    func testATakesCoverDeskMakesUsesAndRemovesACover() throws {
         let title = "Cover desk \(UUID().uuidString.prefix(6))"
         let app = XCUIApplication()
         app.launchArguments = ["--ui-demo-intelligence", "--ui-demo-render", "--ui-demo-render-seconds", "3",
@@ -79,8 +79,19 @@ final class IntelligenceTests: XCTestCase {
         make.tap()
         let use = app.buttons["Use cover"]
         XCTAssertTrue(use.waitForExistence(timeout: 5), "The desk should open with its crate.")
-        XCTAssertTrue(wait(timeout: 25) { use.isEnabled }, "A drawn cover should be chosen and usable.")
+        XCTAssertTrue(wait(timeout: 25) { use.isEnabled }, "A pressed cover should be chosen and usable.")
         snapshot("Cover crate", in: app)
+
+        // Steer with a finish chip: the set is pressed again in it.
+        let finish = app.buttons["cover-facet-finish"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        finish.tap()
+        let chip = ["halftone", "grain", "riso"].map { app.buttons["cover-finish-\($0)"] }.first { $0.waitForExistence(timeout: 2) && !$0.isSelected }
+        let steered = try XCTUnwrap(chip, "Finish chips should be offered.")
+        steered.tap()
+        XCTAssertTrue(wait(timeout: 10) { steered.isSelected }, "The musician's chip should win over the direction.")
+        XCTAssertTrue(wait(timeout: 25) { use.isEnabled && app.buttons["cover-try-again"].isEnabled }, "The steered set should be pressed.")
+        snapshot("Cover steered", in: app)
         use.tap()
         XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Using a cover closes the desk.")
         XCTAssertTrue(wait(timeout: 5) { make.label == "Replace cover" }, "The take now has a cover: \(make.label)")

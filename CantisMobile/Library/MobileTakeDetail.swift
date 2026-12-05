@@ -47,6 +47,7 @@ struct MobileTakeDetail: View {
     @State private var coversMade = 0
     /// The desk sheet's content height, which its first detent fits so Use cover is always in reach.
     @State private var deskSheetHeight: CGFloat = 460
+    @State private var deskSheetWidth: CGFloat = 350
 
     /// Where an unfolded iPhone Duo's hinge splits the page, as the leading half's width, or nil when no hinge
     /// crosses it with room for a half on either side. Split, the page reads as a spread: the jacket and its
@@ -138,6 +139,19 @@ struct MobileTakeDetail: View {
         }
         .task(id: intelligence?.deskRequest) {
             guard let intelligence, intelligence.deskRequest == run.id else { return }
+            #if DEBUG
+            if let path = MobileIntelligence.Debug.autoCoverTreat {
+                intelligence.deskRequest = nil
+                try? await Task.sleep(for: .milliseconds(450))
+                if let image = TakeCoverFile.load(URL(filePath: path), maxPixelSize: TakeCoverFile.maximumSide) {
+                    await treat(image)
+                    Task { await automateCover() }
+                } else {
+                    MobileIntelligence.Debug.report("cover treat", "couldn't read \(path)")
+                }
+                return
+            }
+            #endif
             guard offersCover else {
                 intelligence.deskRequest = nil
                 return
@@ -214,7 +228,7 @@ struct MobileTakeDetail: View {
                     }
                     coverCrate.frame(height: columns || hingeSplit != nil ? 250 : 270).transition(arrive)
                     if !columns && hingeSplit == nil, let artist = intelligence?.artist {
-                        MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: { use($0.image) })
+                        MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: use)
                             .transition(arrive)
                     }
                 } else if !open && run.status == .complete {
@@ -239,7 +253,7 @@ struct MobileTakeDetail: View {
 
     @ViewBuilder private var coverCrate: some View {
         if let intelligence {
-            MobileCoverCrate(artist: intelligence.artist, selection: $coverSelection, use: { use($0.image) })
+            MobileCoverCrate(artist: intelligence.artist, selection: $coverSelection, use: use)
         }
     }
 
@@ -250,7 +264,7 @@ struct MobileTakeDetail: View {
                 VStack(alignment: .leading, spacing: 14) {
                     MobileCoverHeader(artist: intelligence.artist, close: closeDesk)
                     MobileCoverGuidance(artist: intelligence.artist, selection: coverSelection, arrangement: .column,
-                                        use: { use($0.image) })
+                                        use: use)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -265,14 +279,17 @@ struct MobileTakeDetail: View {
             if let intelligence {
                 VStack(alignment: .leading, spacing: 12) {
                     MobileCoverHeader(artist: intelligence.artist, close: closeDesk)
-                    coverCrate.frame(height: 230)
+                    coverCrate.frame(height: sheetCrateHeight)
                     MobileCoverGuidance(artist: intelligence.artist, selection: coverSelection, arrangement: .row,
-                                        use: { use($0.image) })
+                                        use: use)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .padding(.bottom, 20)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deskSheetHeight = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                    deskSheetHeight = $0.height
+                    deskSheetWidth = $0.width - 40
+                }
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -287,6 +304,13 @@ struct MobileTakeDetail: View {
         .tint(StudioPalette.ink)
         .preferredColorScheme(.dark)
         .sensoryFeedback(.selection, trigger: coverSelection) { old, new in old != nil && new != nil }
+    }
+
+    /// Just tall enough for four sleeves fanned across the sheet's width, with room for the chosen one's lift, so the
+    /// sheet's first detent stays low and the jacket stays in view.
+    private var sheetCrateHeight: CGFloat {
+        let side = deskSheetWidth / (1 + 0.6 * CGFloat(CoverArtist.candidateCount - 1)) * 0.94
+        return min(max(side * 1.42, 150), 230)
     }
 
     private func openDesk() {
@@ -310,7 +334,7 @@ struct MobileTakeDetail: View {
                 coverError = "Cantis couldn’t read that photo."
                 return
             }
-            use(image, actionName: "Choose Cover", afterSheet: true)
+            await treat(image)
         } catch {
             coverError = error.localizedDescription
         }
@@ -323,7 +347,20 @@ struct MobileTakeDetail: View {
             coverError = "Cantis couldn’t read that image."
             return
         }
-        use(image, actionName: "Choose Cover", afterSheet: true)
+        Task { await treat(image) }
+    }
+
+    /// Opens the desk with the musician's own image: the crate shows it as chosen, then pressed in a few of the
+    /// studio's inks, and the plain one is chosen until they pick a treatment.
+    private func treat(_ image: CGImage) async {
+        guard let intelligence else { return }
+        // Let Photos or Files finish sliding away before the desk arrives.
+        try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 420))
+        withAnimation(reduceMotion ? nil : MobileStudioMotion.layout) {
+            intelligence.presentDesk(for: run, chosen: image)
+        }
+        // The image as chosen arrives with the desk, before the crate is there to choose it.
+        coverSelection = intelligence.artist.candidates.first?.id
     }
 
     private static func image(from data: Data) -> CGImage? {
@@ -337,11 +374,15 @@ struct MobileTakeDetail: View {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
-    /// Closes the desk, and once the crate (or a system sheet) has gone the jacket develops into the cover, as one
-    /// change on the scene's undo history.
-    private func use(_ image: CGImage, actionName: String = "Use Cover", afterSheet: Bool = false) {
+    private func use(_ candidate: CoverArtist.Candidate) {
+        use(candidate.image, actionName: candidate.source == .chosen ? "Choose Cover" : "Use Cover")
+    }
+
+    /// Closes the desk, and once the crate (or its sheet) has gone the jacket develops into the cover, as one change
+    /// on the scene's undo history.
+    private func use(_ image: CGImage, actionName: String = "Use Cover") {
         guard let intelligence else { return }
-        let fromSheet = afterSheet || deskSheetBinding.wrappedValue
+        let fromSheet = deskSheetBinding.wrappedValue
         closeDesk()
         Task {
             // The crate drops away, or the sheet slides down, before the develop plays on the jacket in full view.
@@ -370,15 +411,38 @@ struct MobileTakeDetail: View {
         typealias Debug = MobileIntelligence.Debug
         guard let intelligence, Debug.once("cover-desk") else { return }
         let artist = intelligence.artist
-        try? await Task.sleep(for: .milliseconds(300))
-        while artist.isWorking { try? await Task.sleep(for: .milliseconds(100)) }
-        Debug.report("cover finished", "state=\(artist.state) candidates=\(artist.candidates.count) concept=\"\(artist.concept?.summary ?? "")\"")
+        func finished(_ name: String) async {
+            try? await Task.sleep(for: .milliseconds(300))
+            while artist.isWorking { try? await Task.sleep(for: .milliseconds(100)) }
+            let spec = artist.spec.map { "\($0.motif.rawValue)/\($0.composition.rawValue)/\($0.palette.rawValue)/\($0.texture.rawValue)/\($0.mood.rawValue)" } ?? "none"
+            Debug.report(name, "state=\(artist.state) candidates=\(artist.candidates.count) sources=\(artist.candidates.map { "\($0.source)" }) spec=\(spec) caption=\"\(artist.spec?.caption ?? "")\"")
+        }
+        await finished("cover finished")
+        if let steered = Debug.autoCoverSteer(artist.guidance) {
+            try? await Task.sleep(for: .seconds(1.6))
+            artist.steer(steered)
+            await finished("cover steered")
+        }
+        if let words = Debug.autoCoverNudge {
+            try? await Task.sleep(for: .seconds(1.6))
+            var guidance = artist.guidance
+            guidance.nudge = words
+            artist.steer(guidance)
+            await finished("cover nudged")
+        }
+        if Debug.autoCoverRemix, let chosen = artist.candidates.first(where: { $0.id == coverSelection }) ?? artist.candidates.first {
+            try? await Task.sleep(for: .seconds(1.6))
+            if artist.candidates.count > 1 { coverSelection = artist.candidates[1].id }
+            try? await Task.sleep(for: .seconds(1.0))
+            artist.remix(candidate: artist.candidates.first { $0.id == coverSelection } ?? chosen)
+            await finished("cover remixed")
+        }
         guard let wanted = Debug.autoCoverUse, !artist.candidates.isEmpty else { return }
         let candidate = artist.candidates[min(max(wanted, 0), artist.candidates.count - 1)]
         try? await Task.sleep(for: .seconds(1.4))
         coverSelection = candidate.id
         try? await Task.sleep(for: .seconds(1.2))
-        use(candidate.image, actionName: "Use Cover")
+        use(candidate)
         try? await Task.sleep(for: .seconds(0.8))
         Debug.report("cover used", studio.history.first { $0.id == run.id }?.coverFileName ?? "none")
         guard Debug.autoCoverRemove else { return }
@@ -427,7 +491,7 @@ struct MobileTakeDetail: View {
                 VStack(alignment: .leading, spacing: 12) {
                     MobileCoverHeader(artist: artist, close: closeDesk)
                     coverCrate.frame(height: 300)
-                    MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: { use($0.image) })
+                    MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: use)
                 }
             }
             HStack {

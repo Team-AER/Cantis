@@ -2,13 +2,13 @@ import SwiftUI
 
 /// A take page's cover desk, made of pieces each form factor places for itself:
 ///
-/// - `MobileCoverCrate`: Apple Intelligence's candidates rising out of a crate and developing onto their sleeves as
-///   they are drawn, with the idea they came from captioned beneath (`CoverCandidatePicker`).
-/// - `MobileCoverGuidance`: the musician's steering, the style chips today, with room for the mood, palette, motif
-///   and texture chips the guided cover engine brings, then Try again and Use cover. As a `.column` it is an
-///   inspector beside the crate (iPad, an open iPhone Duo's second half); as a `.row` it sits under the crate in a
-///   sheet (iPhone, a closed Duo).
+/// - `MobileCoverCrate`: the candidates rising out of a crate and developing onto their sleeves as Cantis's press
+///   prints them, with Apple Intelligence's caption for the sleeve beneath (`CoverCandidatePicker`).
+/// - `MobileCoverGuidance`: the musician's steering (mood, the studio's inks, motif, finish and "More like…"), then
+///   Try again, Remix and Use cover. As a `.column` it is an inspector beside the crate (iPad, an open iPhone Duo's
+///   second half); as a `.row` it sits under the crate in a sheet (iPhone, a closed Duo).
 ///
+/// An image the musician chooses from Photos or Files comes to the same desk, plain and pressed in a few inks.
 /// Covers are made inside Cantis, in its own visual language; Apple's Image Playground sheet is never shown.
 enum MobileCoverDesk {}
 
@@ -55,8 +55,29 @@ struct MobileCoverHeader: View {
 }
 
 /// How the musician steers the covers, and the way out with one.
+///
+/// Apple Intelligence's art direction prefills the chips: mood, the studio's inks, motif and finish. A chip the
+/// musician sets wins over it and presses the set again at once; "More like…" asks Apple Intelligence to direct again.
+/// One facet shows at a time under a facet bar whose cobalt rule slides to it, and a dot marks the facets the musician
+/// has set. As a `.column` (an inspector) the chips wrap to its width and the actions sit at its foot; as a `.row` (a
+/// sheet) the chips scroll sideways so the sheet stays short enough to keep the jacket in view. With an image of the
+/// musician's own in the crate there's nothing to steer: a line says what the treatments are.
 struct MobileCoverGuidance: View {
     enum Arrangement { case column, row }
+
+    enum Facet: String, CaseIterable, Identifiable {
+        case mood, inks, motif, finish
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .mood: "Mood"
+            case .inks: "Inks"
+            case .motif: "Motif"
+            case .finish: "Finish"
+            }
+        }
+    }
 
     let artist: CoverArtist
     let selection: CoverArtist.Candidate.ID?
@@ -64,89 +85,327 @@ struct MobileCoverGuidance: View {
     let use: (CoverArtist.Candidate) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var facet = Facet.mood
+    @State private var nudge = ""
+    @State private var steers = 0
+    @FocusState private var nudging: Bool
+    @Namespace private var rule
 
     private var selected: CoverArtist.Candidate? { artist.candidates.first { $0.id == selection } }
+    /// The crate holds an image of the musician's own, plain and treated.
+    private var treating: Bool { artist.candidates.first?.source == .chosen }
+    /// What the chips show as chosen: the musician's own choice, or else Apple Intelligence's.
+    private var shown: CoverGuidance { artist.spec?.guidance ?? artist.guidance }
+    private var canSteer: Bool { artist.brief != nil && artist.state != .directing }
 
     var body: some View {
-        switch arrangement {
-        case .column:
-            VStack(alignment: .leading, spacing: 22) {
-                section("Style") { styleChips(vertical: true) }
-                Spacer(minLength: 0)
-                VStack(spacing: 10) { actions(fill: true) }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-        case .row:
-            VStack(alignment: .leading, spacing: 16) {
-                section("Style") { styleChips(vertical: typeSize.isAccessibilitySize) }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { actions(fill: false) }
-                    VStack(spacing: 10) { actions(fill: true) }
+        Group {
+            switch arrangement {
+            case .column:
+                VStack(alignment: .leading, spacing: 16) {
+                    if treating { treatmentNote } else { steering }
+                    Spacer(minLength: 0)
+                    VStack(spacing: 10) { actions(fill: true, compact: false) }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxHeight: .infinity, alignment: .top)
+            case .row:
+                VStack(alignment: .leading, spacing: 14) {
+                    if treating { treatmentNote } else { steering }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { actions(fill: false, compact: false) }
+                        HStack(spacing: 10) { actions(fill: false, compact: true) }
+                        VStack(spacing: 10) { actions(fill: true, compact: false) }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .onAppear { nudge = artist.guidance.nudge }
+        .onChange(of: artist.guidance.nudge) { _, value in if !nudging { nudge = value } }
+        .sensoryFeedback(.selection, trigger: steers)
+        .sensoryFeedback(.selection, trigger: facet)
+    }
+
+    // MARK: Steering
+
+    private var steering: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            facetBar
+            Group {
+                if arrangement == .column || typeSize.isAccessibilitySize {
+                    MobileFlowLayout(spacing: 8) { chips(for: facet) }
+                } else {
+                    // The chosen chip is scrolled into view, so a choice made off the edge (or by Apple Intelligence)
+                    // is never hidden.
+                    ScrollViewReader { reader in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) { chips(for: facet) }.padding(.vertical, 2)
+                        }
+                        .scrollIndicators(.hidden)
+                        .scrollClipDisabled()
+                        .onAppear { reader.scrollTo(chosenChip(in: facet), anchor: .center) }
+                        .onChange(of: chosenChip(in: facet)) { _, chip in
+                            withAnimation(reduceMotion ? nil : MobileStudioMotion.select) { reader.scrollTo(chip, anchor: .center) }
+                        }
+                    }
+                }
+            }
+            .id(facet)
+            .transition(.opacity)
+            .disabled(!canSteer)
+            nudgeField
+                .disabled(artist.brief == nil || artist.state == .directing)
+        }
+        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: facet)
+    }
+
+    private var facetBar: some View {
+        HStack(spacing: 18) {
+            ForEach(Facet.allCases) { item in
+                let current = item == facet
+                Button {
+                    withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.select) { facet = item }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(item.title)
+                        if steered(item) {
+                            Circle().fill(StudioPalette.ink).frame(width: 4, height: 4)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
+                    .tracking(0.8)
+                    .foregroundStyle(current ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .bottom) {
+                        if current {
+                            Capsule().fill(StudioPalette.cobalt).frame(height: 2)
+                                .matchedGeometryEffect(id: "rule", in: rule)
+                        }
+                    }
+                    .frame(minHeight: 36)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(current ? [.isHeader, .isSelected] : [])
+                .accessibilityValue(steered(item) ? "Set by you" : "")
+                .accessibilityIdentifier("cover-facet-\(item.id)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { Rectangle().fill(StudioPalette.rule).frame(height: 0.5).allowsHitTesting(false) }
+    }
+
+    @ViewBuilder private func chips(for facet: Facet) -> some View {
+        switch facet {
+        case .mood:
+            ForEach(CoverSpec.Mood.allCases) { mood in
+                chip(mood.title, selected: shown.mood == mood, id: "mood-\(mood.id)") { $0.mood = mood }
+            }
+        case .inks:
+            ForEach(CoverPalette.allCases) { palette in
+                chip(palette.title, selected: shown.palette == palette, id: "inks-\(palette.id)", palette: palette) {
+                    $0.palette = palette
+                }
+            }
+        case .motif:
+            ForEach(CoverSpec.Motif.allCases) { motif in
+                chip(motif.title, selected: shown.motif == motif, id: "motif-\(motif.id)") { $0.motif = motif }
+            }
+        case .finish:
+            ForEach(CoverSpec.Texture.allCases) { texture in
+                chip(texture.title, selected: shown.texture == texture, id: "finish-\(texture.id)") { $0.texture = texture }
+            }
+            if artist.capability == .pressedAndPainted {
+                // Image Playground paints a couple more, which the press then prints in these inks.
+                Button {
+                    steer { $0.includesPainted.toggle() }
+                } label: {
+                    Label("Painted", systemImage: "paintbrush.pointed")
+                }
+                .buttonStyle(MobileCoverChipStyle(selected: artist.guidance.includesPainted))
+                .accessibilityHint("Adds covers painted by Apple Intelligence, printed in these inks.")
+                .accessibilityAddTraits(artist.guidance.includesPainted ? .isSelected : [])
+                .accessibilityIdentifier("cover-finish-painted")
             }
         }
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .textCase(.uppercase)
-                .tracking(0.8)
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
-    }
-
-    @ViewBuilder private func styleChips(vertical: Bool) -> some View {
-        if vertical {
-            VStack(alignment: .leading, spacing: 8) { styleButtons(fill: true) }
-        } else {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) { styleButtons(fill: false) }.padding(.vertical, 2)
-            }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-        }
-    }
-
-    private func styleButtons(fill: Bool) -> some View {
-        ForEach(artist.styles) { style in
-            let chosen = style == artist.style
-            Button {
-                artist.change(style: style)
-            } label: {
-                Label(style.title, systemImage: style.systemImage)
-                    .frame(maxWidth: fill ? .infinity : nil, alignment: .leading)
-            }
-            .buttonStyle(MobileCoverChipStyle(selected: chosen))
-            .disabled(artist.brief == nil)
-            .accessibilityAddTraits(chosen ? .isSelected : [])
-            .accessibilityIdentifier("cover-style-\(style.id)")
-        }
-    }
-
-    @ViewBuilder private func actions(fill: Bool) -> some View {
+    private func chip(_ title: String, selected: Bool, id: String, palette: CoverPalette? = nil,
+                      change: @escaping (inout CoverGuidance) -> Void) -> some View {
         Button {
-            artist.tryAgain()
+            guard !selected else { return }
+            steer(change)
         } label: {
-            Label("Try again", systemImage: "arrow.clockwise")
-                .frame(maxWidth: fill ? .infinity : nil)
+            HStack(spacing: 7) {
+                if let palette { MobileInkSwatch(palette: palette) }
+                Text(title)
+            }
         }
-        .buttonStyle(MobileStudioButtonStyle(.secondary))
-        .disabled(artist.isWorking || artist.brief == nil)
-        .accessibilityIdentifier("cover-try-again")
+        .buttonStyle(MobileCoverChipStyle(selected: selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("cover-\(id)")
+        .id(id)
+    }
+
+    /// The scroll identity of the chip chosen in `facet`.
+    private func chosenChip(in facet: Facet) -> String? {
+        switch facet {
+        case .mood: shown.mood.map { "mood-\($0.id)" }
+        case .inks: shown.palette.map { "inks-\($0.id)" }
+        case .motif: shown.motif.map { "motif-\($0.id)" }
+        case .finish: shown.texture.map { "finish-\($0.id)" }
+        }
+    }
+
+    private var nudgeField: some View {
+        HStack(spacing: 8) {
+            Text("More like")
+                .font(.system(.subheadline, design: .serif).italic())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            TextField("a postcard from the seaside…", text: $nudge)
+                .font(.subheadline)
+                .submitLabel(.go)
+                .focused($nudging)
+                .onSubmit(sendNudge)
+                .accessibilityLabel("More like")
+                .accessibilityHint("Describe how the cover should change.")
+                .accessibilityIdentifier("cover-nudge")
+            if nudge.trimmingCharacters(in: .whitespacesAndNewlines) != artist.guidance.trimmedNudge {
+                Button("Ask Apple Intelligence", systemImage: "arrow.up.circle.fill", action: sendNudge)
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .foregroundStyle(StudioPalette.ink)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Circle())
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .accessibilityIdentifier("cover-nudge-send")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .frame(minHeight: 44)
+        .background(.white.opacity(0.05), in: Capsule())
+        .overlay { Capsule().strokeBorder(nudging ? StudioPalette.ink.opacity(0.7) : StudioPalette.rule).allowsHitTesting(false) }
+        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: nudge.isEmpty)
+        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: nudging)
+    }
+
+    private var treatmentNote: some View {
+        Label {
+            Text("Your image as you chose it, then pressed in the studio’s inks.")
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "photo.on.rectangle")
+        }
+        .labelStyle(MobileIntelligenceLabelStyle())
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+    }
+
+    private func steered(_ facet: Facet) -> Bool {
+        switch facet {
+        case .mood: artist.guidance.mood != nil
+        case .inks: artist.guidance.palette != nil
+        case .motif: artist.guidance.motif != nil
+        case .finish: artist.guidance.texture != nil || artist.guidance.includesPainted
+        }
+    }
+
+    private func steer(_ change: (inout CoverGuidance) -> Void) {
+        var guidance = artist.guidance
+        change(&guidance)
+        guidance.nudge = artist.guidance.nudge
+        artist.steer(guidance)
+        steers += 1
+    }
+
+    private func sendNudge() {
+        nudging = false
+        let words = nudge.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard words != artist.guidance.trimmedNudge else { return }
+        var guidance = artist.guidance
+        guidance.nudge = words
+        artist.steer(guidance)
+        steers += 1
+    }
+
+    // MARK: Actions
+
+    @ViewBuilder private func actions(fill: Bool, compact: Bool) -> some View {
+        if !treating {
+            Button {
+                artist.tryAgain()
+            } label: {
+                Label("Try again", systemImage: "arrow.clockwise")
+                    .labelStyle(CompactLabelStyle(compact: compact))
+                    .frame(maxWidth: fill ? .infinity : nil)
+            }
+            .buttonStyle(MobileStudioButtonStyle(.secondary))
+            .disabled(artist.isWorking || artist.spec == nil)
+            .accessibilityHint("Presses a fresh set in the same direction.")
+            .accessibilityIdentifier("cover-try-again")
+            Button {
+                if let selected { artist.remix(candidate: selected) }
+            } label: {
+                Label("Remix", systemImage: "circle.hexagongrid")
+                    .labelStyle(CompactLabelStyle(compact: compact))
+                    .frame(maxWidth: fill ? .infinity : nil)
+            }
+            .buttonStyle(MobileStudioButtonStyle(.secondary))
+            .disabled(artist.isWorking || selected?.source != .pressed)
+            .accessibilityHint("Keeps this cover’s composition and varies its details.")
+            .accessibilityIdentifier("cover-remix")
+        }
         Button {
             if let selected { use(selected) }
         } label: {
             Label("Use cover", systemImage: "checkmark")
-                .frame(maxWidth: fill ? .infinity : nil)
+                .frame(maxWidth: fill || treating ? .infinity : nil)
         }
         .buttonStyle(MobileStudioButtonStyle(.primary))
         .disabled(selected == nil)
         .accessibilityIdentifier("cover-use")
+    }
+}
+
+/// Icon only when room is short, keeping the title for accessibility.
+private struct CompactLabelStyle: LabelStyle {
+    let compact: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if compact {
+            configuration.icon
+        } else {
+            Label(configuration)
+        }
+    }
+}
+
+/// A palette's three inks in a disc.
+private struct MobileInkSwatch: View {
+    let palette: CoverPalette
+    @ScaledMetric(relativeTo: .footnote) private var side = 16.0
+
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            for (index, ink) in palette.swatch.enumerated() {
+                var wedge = Path()
+                wedge.move(to: center)
+                wedge.addArc(center: center, radius: size.width / 2, startAngle: .degrees(-90 + Double(index) * 120),
+                             endAngle: .degrees(30 + Double(index) * 120), clockwise: false)
+                wedge.closeSubpath()
+                context.fill(wedge, with: .color(Color(cgColor: ink.cgColor)))
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(Circle())
+        .overlay { Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.5) }
+        .accessibilityHidden(true)
     }
 }
 
