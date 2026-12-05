@@ -48,6 +48,9 @@ final class MobileStudio {
     private(set) var importingAudio = false
     private(set) var cancelling = false
     var message: String?
+    /// Text typed in the style tag field that has not become a chip yet. It counts toward
+    /// validation and joins the draft's tags before a render starts.
+    var pendingTag = ""
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -82,7 +85,19 @@ final class MobileStudio {
     var validationIssue: String? {
         // A recording might be removed in Library while this draft still references it.
         _ = recordingsRevision
-        return draft.validationIssue
+        guard !pendingTag.isEmpty else { return draft.validationIssue }
+        var composition = draft
+        composition.addTags(from: pendingTag)
+        return composition.validationIssue
+    }
+
+    func commitPendingTag() {
+        guard !pendingTag.isEmpty else { return }
+        let text = pendingTag
+        pendingTag = ""
+        var composition = draft
+        composition.addTags(from: text)
+        if composition.tagsText != draft.tagsText { draft = composition }
     }
 
     func open() {
@@ -145,8 +160,16 @@ final class MobileStudio {
     }
 
     func loadPreset(_ preset: MobileNamedPreset) {
-        draft = preset.composition
+        adopt(preset.composition)
         message = nil
+    }
+
+    /// Replace the draft, keeping the brief of the mode family the new composition does not use.
+    private func adopt(_ composition: MobileComposition) {
+        var next = composition
+        next.inactiveBrief = next.mode.usesAudio ? draft.wordsBrief : draft.audioBrief
+        pendingTag = ""
+        draft = next
     }
 
     func reuse(_ run: RenderMeasurement) {
@@ -164,7 +187,7 @@ final class MobileStudio {
         }
         brief.seedText = String(run.seed)
         if !MobileRenderProfile.selectable.contains(brief.profile) { brief.profile = .sft }
-        draft = brief
+        adopt(brief)
         message = nil
     }
 
@@ -174,6 +197,19 @@ final class MobileStudio {
         guard reference.isAvailable else { throw AudioSelectionError.missing }
         draft.reference = reference
         draft.mode = .extract
+        message = nil
+    }
+
+    /// Put a recording that is already in Library into one of the draft's audio slots without copying it again.
+    func useRecording(_ recording: MobilePersonalRecording, in slot: MobileComposeAudioSlot) throws {
+        try checkAudioSelection()
+        let input = MobileAudioInput(recording: recording, url: libraryStore.recordingURL(recording))
+        guard input.isAvailable else { throw AudioSelectionError.missing }
+        switch slot {
+        case .source: setSource(input)
+        case .reference: draft.reference = input
+        case .coverReference: draft.coverReference = input
+        }
         message = nil
     }
 

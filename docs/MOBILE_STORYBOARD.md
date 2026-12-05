@@ -4,7 +4,7 @@
 
 ![iPhone simulator screens showing Compose, an active render, browsing, playback, the track inspector and a saved brief after a failed take](mobile-storyboard/session/iphone-storyboard.jpg)
 
-1. **Write.** Start with a brief or tap a printed jacket. Neon Drive fills the field and selects 30 seconds. All presets opens the full browser. A missing model sends the musician to setup with the draft saved.
+1. **Write.** Start with a brief or tap a printed jacket. Neon Drive fills the field and selects 30 seconds. All presets opens the full browser. The tab bar holds Compose, Library and Mix. The model status beside *Compose studio.* opens Models, and a missing model sends the musician to setup with the draft saved. Once the masthead scrolls away a compact title replaces it under the status bar. With Style & lyrics or Advanced open, a dock above the tabs keeps the length, model and Generate in reach.
 2. **Render.** The pressing sits above the brief. Its length, current stage, measured percentage and Cancel stay together. The activity above the tabs returns to the take.
 3. **Browse.** Takes appear as a two-column sleeve collection. An empty Library offers Open Compose. Recordings can be imported from Files and used as references.
 4. **Listen.** The chosen sleeve opens into the player above the recorded waveform. Drag the pink cursor to seek. Back returns to the collection.
@@ -14,7 +14,7 @@
 
 ![iPad simulator screens showing the writing desk, render progress beside the record, browsing, listening, a two-track timeline and the mixer](mobile-storyboard/session/ipad-storyboard.jpg)
 
-1. **Write.** Keep the brief and length controls on the left. The right column offers the three starter jackets at the point where the musician is choosing a direction.
+1. **Write.** Keep the brief and length controls on the left. The right column offers the three starter jackets as full prints when the window is tall enough, and as rows otherwise. Models stays at the foot of the sidebar. With a keyboard, ⌘1–⌘3 switch destinations, ⌘↩ runs the Compose action and ⌘, opens Models.
 2. **Render.** The pressing and brief sit side by side. While browsing, the activity sits below the collection. A finished take opens in the listening pane.
 3. **Audition.** The collection and player share the landscape window. At a narrower width the selected take opens in its own player. A paused take stays at the same position through both rotations.
 4. **Arrange.** The waveform lanes occupy the left of the wide editor and the selected track controls occupy the right. In an empty mix, the Files import and the bundled piano recording provide two ways to make the first lane.
@@ -22,7 +22,7 @@
 
 ## Motion and capture conditions
 
-The title sleeve settles on entry. Phone takes use the native zoom transition. On a wide iPad the selected print moves from the collection into the listening pane over 280 ms. The compact track inspector opens over 160 ms. Reduce Motion uses standard phone navigation and updates the wide selection and inspector in place.
+The title sleeve settles on entry. Phone takes use the native zoom transition. On a wide iPad the selected print moves from the collection into the listening pane over 280 ms. The compact track inspector opens over 160 ms. Reduce Motion uses standard phone navigation and updates the wide selection and inspector in place. Choosing a preset cross-fades the brief over 240 ms with a selection haptic; Reduce Motion swaps it at once. Starting a render, a finished take and a validation error each have their own haptic.
 
 The build 7 frames above come from the iPhone 17 and iPad Air 11-inch (M4) simulators on OS 27.2. A simulator fixture supplies model readiness and render events. The player and editor use sample audio. The on-device renderer uses 60 SFT steps for 15- and 30-second takes.
 
@@ -45,7 +45,7 @@ A musician writes a 15-second felt-piano brief, listens to the take and places i
 
 ![Three proposed phone screens showing a selected four-second repaint range, a personal recording selected as a reference, and the prepared SFT folder import](mobile-storyboard/concept/iphone-audio-recordings-models.png)
 
-- **Audio studio.** Choose Change part of a clip. Shade 0:04 to 0:08 on the source waveform and give both endpoints an editable value. Redraw uses the selected range. Reimagine a clip and Match a clip’s sound use the same layout with their respective source and reference selectors.
+- **Audio studio.** Choose Change part of a clip. Take the source from Library or Files. Each mode family keeps its own brief, so the music brief does not reappear under Describe the change, and only one next step shows at a time: the recording first, then the model. Shade 0:04 to 0:08 on the source waveform and give both endpoints an editable value. Redraw uses the selected range. Reimagine a clip and Match a clip’s sound use the same layout with their respective source and reference selectors.
 - **Sound library.** Switch from Takes to Recordings. Import Room tone.wav from Files. Use as reference takes the recording into Compose, while Add to Mix makes a lane. In an empty collection, keep the import action under the same title. A search with zero matches offers Clear search.
 - **Studio models.** Show the SFT pack first, with the supported 15s/30s lengths and its approximate 9.5 GB disk requirement. Import, validation, cancellation and retry stay in that row. Optional Turbo comes after SFT. Playback and editing remain accessible during initial setup.
 

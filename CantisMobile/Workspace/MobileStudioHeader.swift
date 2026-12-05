@@ -16,21 +16,24 @@ struct MobileStudioHeader<Details: View, Artwork: View>: View {
     var body: some View {
         Group {
             if type.isAccessibilitySize {
-                heading
+                heading()
             } else {
                 ViewThatFits(in: .horizontal) {
                     masthead(artWidth: wide ? 206 : 126, artHeight: wide ? 116 : 88)
                     masthead(artWidth: wide ? 122 : 104, artHeight: wide ? 85 : 78)
-                    heading
+                    // The sleeve is the studio's signature: a long title gives up a few points first.
+                    masthead(artWidth: wide ? 122 : 96, artHeight: wide ? 85 : 72, titleScale: 0.88)
+                    masthead(artWidth: wide ? 122 : 88, artHeight: wide ? 85 : 66, titleScale: 0.8)
+                    heading()
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var heading: some View {
+    private func heading(titleScale: CGFloat = 1) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            StudioTitle(lead: lead, accent: accent, size: wide ? regularTitle : compactTitle)
+            StudioTitle(lead: lead, accent: accent, size: (wide ? regularTitle : compactTitle) * titleScale)
                 .accessibilityLabel("\(lead) \(accent)")
                 .accessibilityIdentifier("\(lead)-\(accent)heading")
             details
@@ -38,9 +41,9 @@ struct MobileStudioHeader<Details: View, Artwork: View>: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func masthead(artWidth: CGFloat, artHeight: CGFloat) -> some View {
+    private func masthead(artWidth: CGFloat, artHeight: CGFloat, titleScale: CGFloat = 1) -> some View {
         HStack(spacing: 8) {
-            heading.fixedSize(horizontal: true, vertical: false)
+            heading(titleScale: titleScale).fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 0)
             artwork.frame(width: artWidth, height: artHeight).accessibilityHidden(true)
         }

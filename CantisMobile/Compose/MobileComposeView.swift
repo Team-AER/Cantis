@@ -1,9 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum MobileComposeField: Hashable { case prompt, tags, lyrics, seed, start, end }
+
 struct MobileComposeView: View {
     @Bindable var studio: MobileStudio
     let waveforms: MobileComposeWaveforms
+    /// True while Compose shows a sheet, importer or alert, so workspace shortcuts stand aside.
+    @Binding var presenting: Bool
     let openModels: () -> Void
 
     @Environment(\.horizontalSizeClass) private var width
@@ -17,13 +21,26 @@ struct MobileComposeView: View {
     @State private var saveAfterPresets = false
     @State private var presetName = ""
     @State private var choosingAudio = false
+    @State private var pickingRecording = false
+    @State private var filesAfterLibrary = false
     @State private var audioSlot: MobileComposeAudioSlot = .source
     @State private var showCoverReference = false
+    @State private var mastheadHeight: CGFloat = 120
+    @State private var inlineActionVisible = true
+    @State private var briefToken = 0
+    @State private var presetChoices = 0
 
-    private enum Field: Hashable { case prompt, tags, lyrics, seed, start, end }
+    private typealias Field = MobileComposeField
+    private static let viewport = "compose-viewport"
     private var compact: Bool { width != .regular }
     private var isAudio: Bool { studio.draft.mode != .text2music }
     private var rendering: Bool { studio.active != nil }
+    private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
+    private var topPadding: CGFloat { compact ? 6 : 10 }
+    /// One rule: the dock shows unless the inline button is fully visible, and while it shows the
+    /// inline button is inert. It also stands aside while a field is being edited.
+    private var showsDock: Bool { !rendering && !inlineActionVisible && editing == nil }
+    private var isPresenting: Bool { showingPresets || namingPreset || choosingAudio || pickingRecording }
 
     var body: some View {
         GeometryReader { geometry in
@@ -44,46 +61,62 @@ struct MobileComposeView: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     if !studio.starterPresets.isEmpty {
-                                        presetShelf(sidebar: true)
+                                        // Full jackets when the window is tall enough to show them beside the desk.
+                                        presetShelf(sidebar: true, jackets: geometry.size.height >= 680)
                                             .frame(width: min(geometry.size.width * 0.33, 340))
                                     }
                                 }
                             } else {
                                 writingDesk
-                                if !studio.starterPresets.isEmpty { presetShelf(sidebar: false) }
+                                if !studio.starterPresets.isEmpty { presetShelf(sidebar: false, jackets: true) }
                                 disclosureControls.disabled(rendering)
                             }
                         }
                     }
-                    .padding(.top, compact ? 18 : 24)
+                    .padding(.top, topPadding)
                     .padding(.bottom, 32)
                     .padding(.horizontal, compact ? 20 : 28)
                     .frame(maxWidth: 1080)
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .studioScrollEdge("Compose", revealAfter: topPadding + mastheadHeight * 0.8)
                 .onAppear {
                     if let id = studio.active?.id { scroll.scrollTo(id, anchor: .top) }
                 }
                 .onChange(of: studio.active?.id) { _, id in
+                    inlineActionVisible = true
                     if let id { scroll.scrollTo(id, anchor: .top) }
                 }
             }
         }
+        .coordinateSpace(.named(Self.viewport))
         .background(StudioPalette.backdrop)
         .onDisappear { editing = nil }
         .navigationTitle("Compose")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-            if editing != nil {
-                Button("Done") { editing = nil }
-                    .buttonStyle(MobileStudioButtonStyle(.secondary))
-                    .padding(.horizontal, compact ? 20 : 28)
-                    .background(StudioPalette.backdrop, in: Capsule())
+            VStack(alignment: .trailing, spacing: 6) {
+                if editing != nil {
+                    Button("Done") { editing = nil }
+                        .buttonStyle(MobileStudioButtonStyle(.secondary))
+                        .padding(.horizontal, compact ? 20 : 28)
+                        .background(StudioPalette.backdrop, in: Capsule())
+                }
+                if showsDock {
+                    MobileComposeDock(action: action, duration: studio.draft.duration, run: performPrimaryAction)
+                        .transition(.opacity)
+                }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsDock)
         }
         .ignoresSafeArea(.keyboard, edges: editing == nil ? .bottom : [])
+        .background { primaryShortcut }
+        .onChange(of: isPresenting, initial: true) { _, value in presenting = value }
+        .onDisappear { presenting = false }
+        .sensoryFeedback(.selection, trigger: presetChoices)
+        .sensoryFeedback(.error, trigger: studio.message) { _, message in message != nil }
         .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio]) { result in
             switch result {
             case .success(let url):
@@ -96,6 +129,22 @@ struct MobileComposeView: View {
             case .failure(let error):
                 studio.message = error.localizedDescription
             }
+        }
+        .sheet(isPresented: $pickingRecording, onDismiss: {
+            // Files opens only after the Library sheet has gone, so the two presentations never overlap.
+            if filesAfterLibrary {
+                filesAfterLibrary = false
+                choosingAudio = true
+            }
+        }) {
+            MobileRecordingPicker(store: studio.libraryStore, revision: studio.recordingsRevision,
+                                  role: audioSlot == .source ? "source" : "reference") { recording in
+                do { try studio.useRecording(recording, in: audioSlot) }
+                catch { studio.message = error.localizedDescription }
+            } chooseFromFiles: {
+                filesAfterLibrary = true
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showingPresets, onDismiss: {
             if saveAfterPresets {
@@ -111,10 +160,27 @@ struct MobileComposeView: View {
         }
     }
 
+    private func performPrimaryAction() {
+        editing = nil
+        action.perform(openModels: openModels)
+    }
+
+    /// ⌘↩ belongs to Compose so it cannot start a render behind one of its own sheets.
+    private var primaryShortcut: some View {
+        Button(action.title, action: performPrimaryAction)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(isPresenting || rendering || !action.isEnabled)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var introduction: some View {
-        MobileStudioHeader(lead: isAudio ? "Audio" : "Music", accent: "studio.") {
-            if isAudio || studio.starterPresets.isEmpty {
-                presetBrowser
+        MobileStudioHeader(lead: isAudio ? "Audio" : "Compose", accent: "studio.") {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { mastheadDetails }
+                VStack(alignment: .leading, spacing: 0) { mastheadDetails }
             }
         } artwork: {
             if isAudio {
@@ -123,6 +189,47 @@ struct MobileComposeView: View {
                 StudioPressing(mode: studio.draft.mode, tags: studio.draft.tags, expanded: advanced)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mastheadHeight = $0 }
+    }
+
+    @ViewBuilder private var mastheadDetails: some View {
+        // When the primary button reads "Set up model" it is the path to Models, so the status stays out of its way.
+        if !action.needsSetup { modelStatus }
+        if isAudio || studio.starterPresets.isEmpty {
+            presetBrowser
+        }
+    }
+
+    /// Model readiness in the masthead. Models lives here rather than in the tab bar on a phone.
+    private var modelStatus: some View {
+        let ready = studio.installed
+        let name = action.modelName
+        return Button {
+            editing = nil
+            openModels()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: ready ? "checkmark.circle.fill" : "shippingbox")
+                    .foregroundStyle(ready ? StudioPalette.ink : .secondary)
+                Text(ready ? "\(name) · ready" : "\(name) · not set up")
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.white.opacity(0.08), in: Capsule())
+            .overlay { Capsule().strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(ready ? "Model, \(name), ready" : "Model, \(name), not set up")
+        .accessibilityHint("Opens Models.")
+        .accessibilityIdentifier("compose-model-status")
     }
 
     private var presetBrowser: some View {
@@ -140,6 +247,7 @@ struct MobileComposeView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(StudioPalette.ink)
+        .hoverEffect(.highlight)
         .accessibilityLabel("Choose a preset")
         .disabled(rendering)
     }
@@ -151,16 +259,16 @@ struct MobileComposeView: View {
 
     private var musicEditor: some View {
         VStack(alignment: .leading, spacing: 14) {
-            promptField
+            briefCard
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     durationGroup
                     Spacer(minLength: 0)
-                    primaryAction
+                    primaryAction(fullWidth: false)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     durationGroup
-                    primaryAction
+                    primaryAction(fullWidth: false)
                 }
             }
         }
@@ -205,8 +313,8 @@ struct MobileComposeView: View {
                 RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule)
                     .allowsHitTesting(false)
             }
-            promptField
-            primaryAction
+            briefCard
+            primaryAction(fullWidth: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(rendering)
@@ -238,9 +346,20 @@ struct MobileComposeView: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .background(.white.opacity(0.08), in: Capsule())
+            .contentShape(.hoverEffect, Capsule())
+            .hoverEffect(.highlight)
         }
         .accessibilityLabel("Music task")
         .accessibilityValue(studio.draft.mode.taskName)
+    }
+
+    /// Choosing a preset cross-fades the old brief into the new one.
+    private var briefCard: some View {
+        ZStack(alignment: .topLeading) {
+            promptField
+                .id(briefToken)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
+        }
     }
 
     private var promptField: some View {
@@ -260,6 +379,8 @@ struct MobileComposeView: View {
                 }
             }
             .font(.subheadline.weight(.semibold))
+            // The mode menu gives the music card a 44 pt label row. The audio card's label keeps the same height.
+            .frame(minHeight: 44, alignment: .leading)
             .padding(.vertical, 3)
             Divider().overlay(ink.opacity(0.25))
             TextField(label, text: $studio.draft.prompt,
@@ -316,27 +437,12 @@ struct MobileComposeView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private var actionTitle: String {
-        switch studio.draft.mode {
-        case .repaint: "Redraw"
-        case .cover: "Reimagine"
-        case .extract: "Match sound"
-        default: "Generate"
-        }
-    }
-
-    private var primaryAction: some View {
-        Button {
-            editing = nil
-            if studio.installed { studio.start() } else { openModels() }
-        } label: {
-            Label(studio.installed ? actionTitle : "Set up model", systemImage: studio.installed ? (studio.draft.mode == .repaint ? "arrow.clockwise" : "waveform.badge.plus") : "shippingbox")
-                .frame(maxWidth: isAudio ? .infinity : nil)
-        }
-        .buttonStyle(MobileStudioButtonStyle(.primary))
-        .disabled(studio.importingAudio || (studio.installed && !studio.canGenerate))
-        .accessibilityLabel(studio.installed ? (isAudio ? actionTitle : "Generate music") : "Set up model")
-        .accessibilityHint(studio.installed ? "" : "Opens Models to install the required pack. Your draft is saved.")
+    private func primaryAction(fullWidth: Bool) -> some View {
+        MobileComposeActionButton(action: action, fullWidth: fullWidth, run: performPrimaryAction)
+            .modifier(InlineActionTracker(viewport: Self.viewport, visible: $inlineActionVisible))
+            // Never two live primary buttons: while the dock shows, the inline one is inert.
+            .allowsHitTesting(!showsDock)
+            .accessibilityHidden(showsDock)
     }
 
     @ViewBuilder private func recording(_ input: MobileAudioInput?, slot: MobileComposeAudioSlot,
@@ -379,23 +485,45 @@ struct MobileComposeView: View {
                     .foregroundStyle(.secondary)
             }
         } else {
-            Button { chooseAudio(slot) } label: {
-                Label("Choose \(name) from Files", systemImage: "folder")
-                    .frame(minHeight: 44)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Choose a \(name) recording")
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityHidden(true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { audioRoutes(slot: slot, name: name) }
+                    VStack(alignment: .leading, spacing: 8) { audioRoutes(slot: slot, name: name) }
+                }
             }
-            .tint(StudioPalette.ink)
             .disabled(studio.importingAudio)
         }
     }
 
+    /// A recording can come from Library, without importing it again, or from Files.
+    @ViewBuilder private func audioRoutes(slot: MobileComposeAudioSlot, name: String) -> some View {
+        Button { chooseFromLibrary(slot) } label: {
+            Label("From Library", systemImage: "square.stack")
+        }
+        .buttonStyle(MobileStudioButtonStyle(.secondary))
+        .accessibilityLabel("Choose \(name) from Library")
+        Button { chooseAudio(slot) } label: {
+            Label("From Files", systemImage: "folder")
+        }
+        .buttonStyle(MobileStudioButtonStyle(.secondary))
+        .accessibilityLabel("Choose \(name) from Files")
+    }
+
     private func recordingActions(slot: MobileComposeAudioSlot, name: String) -> some View {
         HStack(spacing: 0) {
-            Button { chooseAudio(slot) } label: {
-                Label("Replace \(name)", systemImage: "folder")
+            Menu {
+                Button("From Library", systemImage: "square.stack") { chooseFromLibrary(slot) }
+                Button("From Files", systemImage: "folder") { chooseAudio(slot) }
+            } label: {
+                Label("Replace \(name)", systemImage: "arrow.triangle.2.circlepath")
                     .labelStyle(.iconOnly)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
+            .accessibilityLabel("Replace \(name)")
             Button { clearAudio(slot) } label: {
                 Label("Clear \(name)", systemImage: "xmark")
                     .labelStyle(.iconOnly)
@@ -412,6 +540,12 @@ struct MobileComposeView: View {
         editing = nil
         audioSlot = slot
         choosingAudio = true
+    }
+
+    private func chooseFromLibrary(_ slot: MobileComposeAudioSlot) {
+        editing = nil
+        audioSlot = slot
+        pickingRecording = true
     }
 
     private func clearAudio(_ slot: MobileComposeAudioSlot) {
@@ -454,11 +588,9 @@ struct MobileComposeView: View {
             rule
             disclosure("Style & lyrics", icon: "square.3.layers.3d", expanded: $styleExpanded) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Style tags").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
-                    TextField("Style tags", text: $studio.draft.tagsText, prompt: Text("Separate tags with commas"), axis: .vertical)
-                        .lineLimit(1...3)
-                        .focused($editing, equals: .tags)
-                        .composeField()
+                    Text("Style tags").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    MobileStyleTagEditor(tags: $studio.draft.tags, pending: $studio.pendingTag,
+                                         focus: $editing, commit: studio.commitPendingTag)
                     Text("Lyrics").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
                     TextField("Lyrics (optional)", text: $studio.draft.lyrics, axis: .vertical)
                         .lineLimit(2...8)
@@ -468,7 +600,7 @@ struct MobileComposeView: View {
             }
             rule
             disclosure("Advanced", icon: "slider.horizontal.3", expanded: $advanced) {
-                VStack(alignment: .leading, spacing: 13) { advancedControls }
+                MobileAdvancedPanel { advancedControls }
             }
             rule
         }
@@ -479,6 +611,7 @@ struct MobileComposeView: View {
         VStack(alignment: .leading, spacing: 1) {
             Button {
                 if expanded.wrappedValue { editing = nil }
+                if expanded.wrappedValue { studio.commitPendingTag() }
                 expanded.wrappedValue.toggle()
             } label: {
                 HStack(spacing: 12) {
@@ -492,6 +625,7 @@ struct MobileComposeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .hoverEffect(.highlight)
             .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
             if expanded.wrappedValue {
                 content()
@@ -502,7 +636,7 @@ struct MobileComposeView: View {
     }
 
     @ViewBuilder private var advancedControls: some View {
-        LabeledContent("Model") {
+        MobileAdvancedRow(title: "Model", helper: "Which installed model makes the take.") {
             Picker("Model", selection: $studio.draft.profile) {
                 Text(MobileRenderProfile.sft.label).tag(MobileRenderProfile.sft)
                 if studio.turboInstalled || studio.profile == .turbo {
@@ -511,58 +645,65 @@ struct MobileComposeView: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .frame(minHeight: 44)
         }
-        LabeledContent("Denoiser") {
-            Picker("Denoiser", selection: $studio.draft.compute) {
+        MobileAdvancedRow(title: "Compute", helper: "Where the audio decoder runs.") {
+            Picker("Compute", selection: $studio.draft.compute) {
                 ForEach(MobileDecoderCompute.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .frame(minHeight: 44)
         }
-        LabeledContent("Seed") {
+        MobileAdvancedRow(title: "Seed", helper: "Leave blank for a new variation each time.") {
             TextField("Random", text: $studio.draft.seedText)
                 .keyboardType(.numbersAndPunctuation)
                 .multilineTextAlignment(.trailing)
+                .monospacedDigit()
                 .focused($editing, equals: .seed)
                 .accessibilityLabel("Seed")
-                .frame(minHeight: 44)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 96, maxWidth: 160, minHeight: 44)
+                .background(.white.opacity(0.07), in: .rect(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(editing == .seed ? StudioPalette.ink : StudioPalette.rule)
+                        .allowsHitTesting(false)
+                }
         }
-        LabeledContent("Schedule shift") {
+        MobileAdvancedRow(title: "Schedule shift", helper: "Higher values spend more of the steps on the overall shape.") {
             Picker("Schedule shift", selection: $studio.draft.scheduleShift) {
                 ForEach(1...3, id: \.self) { Text("\($0)").tag($0) }
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .frame(minHeight: 44)
         }
         if studio.profile.variant.respectsCFG {
-            VStack(alignment: .leading) {
-                LabeledContent("Guidance", value: MobileComposition.display(studio.draft.guidance))
+            MobileAdvancedRow(title: "Guidance", helper: "How closely to follow the brief.",
+                              value: MobileComposition.display(studio.draft.guidance), placement: .below) {
                 Slider(value: $studio.draft.guidance, in: 1...20, step: 0.5)
-                    .frame(minHeight: 44)
+                    .tint(StudioPalette.cobalt)
                     .accessibilityLabel("Guidance")
             }
         }
         if studio.draft.mode == .repaint {
-            Stepper(value: $studio.draft.repaintFadeFrames, in: 1...25) {
-                LabeledContent("Crossfade", value: "\(MobileComposition.display(Double(studio.draft.repaintFadeFrames) / 25)) sec")
+            MobileAdvancedRow(title: "Crossfade", helper: "How gently the redrawn part blends into the clip.",
+                              value: "\(MobileComposition.display(Double(studio.draft.repaintFadeFrames) / 25)) sec") {
+                Stepper("Crossfade", value: $studio.draft.repaintFadeFrames, in: 1...25)
+                    .labelsHidden()
             }
-            .frame(minHeight: 44)
-            VStack(alignment: .leading) {
-                LabeledContent("Source preservation", value: studio.draft.repaintInjectionRatio.formatted(.percent))
+            MobileAdvancedRow(title: "Source preservation", helper: "How much of the original part to keep.",
+                              value: studio.draft.repaintInjectionRatio.formatted(.percent), placement: .below) {
                 Slider(value: $studio.draft.repaintInjectionRatio, in: 0...1, step: 0.05)
-                    .frame(minHeight: 44)
+                    .tint(StudioPalette.cobalt)
                     .accessibilityLabel("Source preservation")
             }
         }
     }
 
+    /// One next step at a time: a missing recording first, then a missing model, which the button itself offers.
     @ViewBuilder private var validation: some View {
         if let message = studio.message {
             Text(message).font(.footnote).foregroundStyle(.red)
-        } else if let issue = studio.validationIssue, studio.installed || isAudio {
+        } else if let issue = studio.validationIssue, studio.installed || action.missingAudio {
             Text(issue).font(.footnote).foregroundStyle(.secondary)
         } else if studio.installed && !MobileStudio.supportsInference {
             Text("Generate on a physical iPhone or iPad.")
@@ -576,11 +717,12 @@ struct MobileComposeView: View {
         let twoColumns = !compact && viewport.width >= 686 && !slim
         let cover = ListeningJacket(name: run.libraryTitle, tags: run.libraryTags, wide: twoColumns)
         return VStack(alignment: .leading, spacing: compact ? 20 : 26) {
-            MobileStudioHeader(lead: run.mode == .text2music ? "Music" : "Audio", accent: "studio.") {
+            MobileStudioHeader(lead: run.mode == .text2music ? "Compose" : "Audio", accent: "studio.") {
                 EmptyView()
             } artwork: {
                 EmptyView()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mastheadHeight = $0 }
             rule
             if twoColumns {
                 HStack(alignment: .center, spacing: 30) {
@@ -636,7 +778,7 @@ struct MobileComposeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func presetShelf(sidebar: Bool) -> some View {
+    private func presetShelf(sidebar: Bool, jackets: Bool) -> some View {
         VStack(alignment: .leading, spacing: 13) {
             let heading = Text("Start with a preset")
                 .font(.system(.title2, design: .serif).italic())
@@ -656,12 +798,27 @@ struct MobileComposeView: View {
                     }
                 }
             }
-            if sidebar {
-                ForEach(Array(studio.starterPresets.reversed())) { preset in
-                    Button {
-                        editing = nil
-                        studio.loadPreset(preset)
-                    } label: {
+            let presets = Array(studio.starterPresets.reversed())
+            if sidebar && jackets {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 16, alignment: .topLeading)],
+                          alignment: .leading, spacing: 18) {
+                    ForEach(presets) { preset in
+                        Button { choosePreset(preset) } label: {
+                            VStack(alignment: .leading, spacing: 9) {
+                                RecordSleeve(name: preset.name, tags: preset.composition.tags)
+                                    .aspectRatio(1, contentMode: .fit)
+                                presetCaption(preset)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(MobileJacketButtonStyle())
+                    }
+                }
+            } else if sidebar {
+                ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
+                    if index > 0 { rule }
+                    Button { choosePreset(preset) } label: {
                         HStack(spacing: 15) {
                             RecordSleeve(name: preset.name, tags: preset.composition.tags)
                                 .frame(width: 84, height: 84)
@@ -670,17 +827,13 @@ struct MobileComposeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    rule
+                    .buttonStyle(MobileJacketButtonStyle())
                 }
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 14) {
-                        ForEach(Array(studio.starterPresets.reversed())) { preset in
-                            Button {
-                                editing = nil
-                                studio.loadPreset(preset)
-                            } label: {
+                        ForEach(presets) { preset in
+                            Button { choosePreset(preset) } label: {
                                 VStack(alignment: .leading, spacing: 9) {
                                     RecordSleeve(name: preset.name, tags: preset.composition.tags)
                                     presetCaption(preset)
@@ -688,7 +841,7 @@ struct MobileComposeView: View {
                                 .frame(width: typeSize.isAccessibilitySize ? 190 : 132, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(MobileJacketButtonStyle())
                         }
                     }
                 }
@@ -696,6 +849,15 @@ struct MobileComposeView: View {
             }
         }
         .disabled(rendering)
+    }
+
+    private func choosePreset(_ preset: MobileNamedPreset) {
+        editing = nil
+        presetChoices &+= 1
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+            studio.loadPreset(preset)
+            briefToken &+= 1
+        }
     }
 
     private func presetCaption(_ preset: MobileNamedPreset) -> some View {
@@ -749,8 +911,7 @@ struct MobileComposeView: View {
 
     private func presetRow(_ preset: MobileNamedPreset, sleeveSize: CGFloat, showsDetails: Bool) -> some View {
         Button {
-            editing = nil
-            studio.loadPreset(preset)
+            choosePreset(preset)
             showingPresets = false
         } label: {
             HStack(spacing: 11) {
@@ -779,6 +940,37 @@ struct MobileComposeView: View {
         Rectangle().fill(StudioPalette.rule)
             .frame(height: 1 / 2)
             .accessibilityHidden(true)
+    }
+}
+
+/// Printed jackets press in slightly under a finger and lift under a pointer.
+private struct MobileJacketButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .hoverEffect(.lift)
+    }
+}
+
+/// Reports whether the inline primary button is fully inside the visible page,
+/// below the scroll-edge bar and above the tab bar, status pills and keyboard.
+private struct InlineActionTracker: ViewModifier {
+    let viewport: String
+    @Binding var visible: Bool
+    @Environment(\.studioScrollEdgeInset) private var topInset
+
+    func body(content: Content) -> some View {
+        let inset = topInset
+        let viewport = viewport
+        return content.onGeometryChange(for: Bool.self) { proxy in
+            guard let page = proxy.bounds(of: .named(viewport)) else { return true }
+            let row = CGRect(origin: .zero, size: proxy.size)
+            return row.minY >= page.minY + inset - 1 && row.maxY <= page.maxY + 1
+        } action: { visible = $0 }
     }
 }
 
