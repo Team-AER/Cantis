@@ -48,6 +48,14 @@
             <key>UTTypeConformsTo</key>
             <array><string>public.data</string></array>
         </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>app.aer.cantis.library-item</string>
+            <key>UTTypeDescription</key>
+            <string>Cantis library item</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.data</string></array>
+        </dict>
     </array>
 
     <!-- Versioning -->

@@ -91,10 +91,9 @@ struct SoundRecordingsList: View {
             }
         }
         .overlay { if dropTargeted && !locked { RoundedRectangle(cornerRadius: 9).strokeBorder(StudioPalette.ink, lineWidth: 2).allowsHitTesting(false) } }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard !locked, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-            importRecordings(urls)
-            return true
-        } isTargeted: { dropTargeted = $0 }
+        // Library's takes and recordings arrive through the same delegate as files from Finder.
+        .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(enabled: !locked, targeted: { dropTargeted = $0 }) { audio, _ in
+            importRecordings(audio)
+        })
     }
 }

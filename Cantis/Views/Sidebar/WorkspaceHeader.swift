@@ -136,7 +136,7 @@ private struct WorkspaceHeader: View {
         if section == .musicEditor {
             tab
                 .help(section.title + " (⌘" + String(shortcut.character) + ") · Drop audio here to add it to the mix")
-                .onDrop(of: [.url], delegate: AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) })
+                .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(targeted: { mixTargeted = $0 }) { audio, _ in addToMix(audio) })
         } else {
             tab.help(section.title + " (⌘" + String(shortcut.character) + ")")
         }
