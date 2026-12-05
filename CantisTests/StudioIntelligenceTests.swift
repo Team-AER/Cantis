@@ -1,4 +1,7 @@
 import CoreGraphics
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 import SwiftData
 import XCTest
 @testable import Cantis
@@ -278,6 +281,109 @@ final class StudioIntelligenceTests: XCTestCase {
         XCTAssertNotNil(track.coverURL, "Removing can be undone too")
     }
 
+    private func addTake(_ name: String, to context: ModelContext) throws -> GeneratedTrack {
+        let audio = folder.appending(path: "generated-\(name).wav")
+        try Data("RIFF".utf8).write(to: audio)
+        let track = GeneratedTrack(title: name, prompt: "glassy pads", lyrics: "", tags: ["ambient"], duration: 30,
+                                   variance: 0.5, seed: nil, generationID: UUID().uuidString, audioFilePath: audio.path)
+        try HistoryService(context: context).insert(track)
+        return track
+    }
+
+    private var coverFiles: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter(TakeCoverFile.isCover(named:))
+    }
+
+    private let renderBrief = CoverBrief(description: "glassy pads drifting", tags: ["ambient"])
+
+    func testANewTakesCoverLandsOnItOnceThePressingSettles() async throws {
+        let (track, context) = try take()
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: coverEngine)
+        await studio.refresh()
+        studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, in: context)
+        studio.followRender(state: .generating, take: nil, brief: renderBrief, enabled: true, in: context)
+        XCTAssertNotNil(studio.autoCover, "A cover starts with the render")
+        studio.followRender(state: .completed, take: track, brief: renderBrief, enabled: true, in: context)
+        XCTAssertNil(track.coverURL, "Not before the pressing settles")
+        await until { track.coverURL != nil }
+        XCTAssertNotNil(track.coverURL)
+        XCTAssertNil(studio.autoCover)
+        XCTAssertGreaterThan(studio.developRemaining(for: track), .zero, "The take waits for the develop")
+
+        // Off, nothing starts.
+        let quiet = try addTake("quiet", to: context)
+        studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: false, in: context)
+        XCTAssertNil(studio.autoCover)
+        studio.followRender(state: .completed, take: quiet, brief: renderBrief, enabled: false, in: context)
+        try await Task.sleep(for: .milliseconds(1_200))
+        XCTAssertNil(quiet.coverURL)
+    }
+
+    func testASecondRenderBeforeTheImageIsReadyNeverPutsItOnTheWrongTake() async throws {
+        let (first, context) = try take()
+        let second = try addTake("second", to: context)
+        let slow = CoverEngine(prepare: { .pressed },
+                               direct: { brief, _ in
+                                   try await Task.sleep(for: .milliseconds(600))
+                                   return CoverSpec.fallback(for: brief)
+                               },
+                               paint: { _, _ in AsyncThrowingStream { $0.finish() } })
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: slow)
+        await studio.refresh()
+        studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, in: context)
+        studio.followRender(state: .completed, take: first, brief: renderBrief, enabled: true, in: context)
+        // The next render starts at once, before the first take's image is drawn.
+        studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, in: context)
+        studio.followRender(state: .generating, take: nil, brief: renderBrief, enabled: true, in: context)
+        studio.followRender(state: .completed, take: second, brief: renderBrief, enabled: true, in: context)
+        await until { second.coverURL != nil }
+        XCTAssertNotNil(second.coverURL, "The second take gets its own cover")
+        try await Task.sleep(for: .milliseconds(1_200))
+        XCTAssertNil(first.coverURL, "The first take's run was let go; it never gets the second's cover")
+        XCTAssertEqual(coverFiles.count, 1)
+    }
+
+    func testATakeDeletedWhileThePressingSettlesGetsNoCover() async throws {
+        let (track, context) = try take()
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: coverEngine)
+        await studio.refresh()
+        studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, in: context)
+        studio.followRender(state: .completed, take: track, brief: renderBrief, enabled: true, in: context)
+        try HistoryService(context: context).delete(track)
+        try await Task.sleep(for: .milliseconds(1_600))
+        XCTAssertNil(studio.autoCover)
+        XCTAssertTrue(coverFiles.isEmpty, "Nothing is written for a take that's gone")
+    }
+
+    func testCoverUndoKeepsTheBytesAndDoesNothingOnceTheTakeIsGone() async throws {
+        let (track, context) = try take()
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: coverEngine)
+        await studio.refresh()
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        studio.makeCover(for: track, in: context, undoManager: undo)
+        await until { !studio.artist.isWorking }
+        undo.beginUndoGrouping()
+        studio.use(studio.artist.candidates[0])
+        studio.use(studio.artist.candidates[1])
+        undo.endUndoGrouping()
+        XCTAssertEqual(coverFiles.count, 1, "A second Use while the first develops is ignored")
+        let original = try Data(contentsOf: XCTUnwrap(track.coverURL))
+
+        for round in 1...3 {
+            undo.undo()
+            XCTAssertNil(track.coverURL, "round \(round): undo takes it off")
+            undo.redo()
+            let restored = try Data(contentsOf: XCTUnwrap(track.coverURL))
+            XCTAssertEqual(restored, original, "round \(round): redo puts back the same bytes, never re-encoded")
+        }
+
+        try HistoryService(context: context).delete(track)
+        undo.undo()
+        XCTAssertFalse(undo.canRedo, "A step that couldn't happen registers no redo")
+        XCTAssertTrue(coverFiles.isEmpty, "and writes nothing")
+    }
+
     func testCoverEachTakeIsRemembered() throws {
         // Named by absolute path, so the suite's file stays in the test's temporary folder.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "Preferences").path))
@@ -287,7 +393,205 @@ final class StudioIntelligenceTests: XCTestCase {
     }
 }
 
+/// A lyric engine the test feeds by hand, one stream per request.
+private final class HandFedLyrics: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [AsyncThrowingStream<LyricSheet, Error>.Continuation] = []
+    private var warmed = 0
+
+    var requests: Int { lock.withLock { continuations.count } }
+    var prewarms: Int { lock.withLock { warmed } }
+
+    var engine: LyricEngine {
+        LyricEngine(availability: { .available },
+                    stream: { [self] _, _ in
+                        let (stream, continuation) = AsyncThrowingStream<LyricSheet, Error>.makeStream()
+                        lock.withLock { continuations.append(continuation) }
+                        return stream
+                    },
+                    prewarm: { [self] in lock.withLock { warmed += 1 } })
+    }
+
+    func feed(_ sheet: LyricSheet, request index: Int, finish: Bool) {
+        let continuation = lock.withLock { continuations[index] }
+        continuation.yield(sheet)
+        if finish { continuation.finish() }
+    }
+}
+
+@MainActor
+final class LyricDeskTests: XCTestCase {
+    private let sheet = LyricSheet(sections: [.init(kind: .verse, lines: ["Rain draws maps along the glass", "The kettle sings"])])
+
+    private func draft(_ lyrics: String = "") -> GenerationViewModel {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.prompt = "a rainy Sunday"
+        draft.lyrics = lyrics
+        return draft
+    }
+
+    private func until(_ condition: () -> Bool) async {
+        for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    func testAFieldAlreadyOnScreenGetsTheHandOff() async {
+        let fed = HandFedLyrics()
+        let desk = LyricDesk(writer: LyricWriter(engine: fed.engine))
+        let compose = draft()
+        desk.fieldShown(true, for: compose)  // On screen before anything was written for it.
+        desk.write(for: compose)
+        XCTAssertEqual(desk.inkPhase, .writing)
+        fed.feed(sheet, request: 0, finish: true)
+        await until { !desk.isWriting }
+        XCTAssertEqual(compose.lyrics, sheet.rendered)
+        XCTAssertEqual(desk.inkPhase, .finished, "The ink rests, returns to the top and dissolves into the field")
+        desk.handedOff()
+        XCTAssertNil(desk.inkPhase)
+
+        desk.fieldShown(false, for: compose)
+        desk.write(for: compose)
+        fed.feed(sheet, request: 1, finish: true)
+        await until { !desk.isWriting }
+        XCTAssertNil(desk.inkPhase, "With no field on screen the lyrics land without the hand-off")
+    }
+
+    func testAnotherDraftWaitsAndEachRequestLandsOnce() async {
+        let fed = HandFedLyrics()
+        let desk = LyricDesk(writer: LyricWriter(engine: fed.engine))
+        let compose = draft("[verse]\nmine")
+        let mix = draft("[verse]\nmix words")
+        desk.fieldShown(true, for: mix)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        desk.write(for: compose, undoManager: undo)
+        XCTAssertFalse(desk.canStart(for: mix))
+        XCTAssertTrue(desk.canStart(for: compose))
+        desk.write(for: mix, undoManager: undo)
+        desk.refine(.simpler, for: mix, undoManager: undo)
+        XCTAssertEqual(fed.requests, 1, "The Mix sheet's pen waits; Compose keeps writing")
+        XCTAssertTrue(desk.serves(compose))
+
+        // Asking again for the same draft replaces the request: the first stream's chain stops.
+        desk.write(for: compose, undoManager: undo)
+        XCTAssertEqual(fed.requests, 2)
+        fed.feed(sheet, request: 1, finish: true)
+        await until { !desk.isWriting }
+        fed.feed(LyricSheet(sections: [.init(kind: .verse, lines: ["a stale line", "and another"])]), request: 0, finish: true)
+        try? await Task.sleep(for: .milliseconds(80))
+        undo.endUndoGrouping()
+        XCTAssertEqual(compose.lyrics, sheet.rendered, "Only the latest request lands")
+        XCTAssertEqual(mix.lyrics, "[verse]\nmix words")
+        XCTAssertTrue(desk.canUndo(in: compose), "Landed once, so the bar's Undo still offers the step")
+        XCTAssertEqual(undo.undoActionName, "Rewrite Lyrics")
+        undo.undo()
+        XCTAssertEqual(compose.lyrics, "[verse]\nmine")
+        XCTAssertTrue(desk.canStart(for: mix), "and the Mix sheet's pen is free again")
+    }
+
+    func testStopKeepsTheLinesWrittenSoFar() async {
+        let fed = HandFedLyrics()
+        let desk = LyricDesk(writer: LyricWriter(engine: fed.engine))
+        let compose = draft()
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        desk.write(for: compose, undoManager: undo)
+        fed.feed(LyricSheet(sections: [.init(kind: .verse, lines: ["One line done", "Two lines done", "Three li"])]),
+                 request: 0, finish: false)
+        await until { desk.writer.sheet.lineCount == 2 }
+        desk.stop()
+        await until { desk.inkPhase == nil }
+        undo.endUndoGrouping()
+        let kept = LyricSheet(sections: [.init(kind: .verse, lines: ["One line done", "Two lines done"])]).rendered
+        XCTAssertEqual(compose.lyrics, kept, "The finished lines stay; the line still being written goes")
+        undo.undo()
+        XCTAssertEqual(compose.lyrics, "")
+    }
+
+    func testANewBriefStopsTheWritingForTheOldOne() async {
+        let fed = HandFedLyrics()
+        let desk = LyricDesk(writer: LyricWriter(engine: fed.engine))
+        let compose = draft()
+        desk.write(for: compose)
+        desk.briefReplaced(in: compose)
+        compose.lyrics = "[verse]\npreset template"
+        fed.feed(sheet, request: 0, finish: true)
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(compose.lyrics, "[verse]\npreset template", "The preset's lyrics stand")
+        XCTAssertFalse(desk.isWriting)
+        XCTAssertNil(desk.inkPhase)
+        XCTAssertFalse(desk.canUndo(in: compose))
+    }
+
+    func testRefiningLyricsTooLongToReadIsDeclinedNotCut() async {
+        let fed = HandFedLyrics()
+        let desk = LyricDesk(writer: LyricWriter(engine: fed.engine))
+        let long = "[verse]\n" + String(repeating: "a line that goes on and on and on\n", count: 150)
+        let compose = draft(long)
+        desk.refine(.simpler, for: compose)
+        await until { !desk.isWriting }
+        XCTAssertEqual(desk.issue?.kind, .tooLong)
+        XCTAssertEqual(compose.lyrics, long)
+        XCTAssertEqual(fed.requests, 0, "Nothing is sent to the model")
+    }
+
+    func testPrewarmWaitsForTheMusiciansReachAndStaysOutOfTheRendersWay() {
+        let fed = HandFedLyrics()
+        let desk = LyricDesk(writer: LyricWriter(engine: fed.engine))
+        let compose = draft()
+        desk.prewarm(for: compose, lowMemory: true)
+        XCTAssertEqual(fed.prewarms, 0, "Not in low-memory mode")
+        compose.state = .generating
+        desk.prewarm(for: compose, lowMemory: false)
+        XCTAssertEqual(fed.prewarms, 0, "Not while the take renders")
+        compose.state = .idle
+        desk.prewarm(for: compose, lowMemory: false)
+        XCTAssertEqual(fed.prewarms, 1)
+    }
+}
+
+final class IntelligenceIssueMappingTests: XCTestCase {
+    #if canImport(FoundationModels)
+    func testLanguageModelErrorsBecomeIssues() {
+        func kind(_ error: any Error) -> IntelligenceIssue.Kind? { IntelligenceIssue.from(languageModelError: error)?.kind }
+        if #available(macOS 27.0, *) {
+            XCTAssertEqual(kind(LanguageModelError.contextSizeExceeded(.init(contextSize: 4096, tokenCount: 5000, debugDescription: "long"))), .tooLong)
+            XCTAssertEqual(kind(LanguageModelError.guardrailViolation(.init(debugDescription: "unsafe"))), .guardrail)
+            XCTAssertEqual(kind(LanguageModelError.refusal(.init(explanation: "no", debugDescription: "refused"))), .refusal)
+            XCTAssertEqual(kind(LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "slow down"))), .busy)
+            XCTAssertEqual(kind(LanguageModelError.unsupportedLanguageOrLocale(.init(languageCode: .init("tlh"), debugDescription: "?"))),
+                           .unsupportedLanguage)
+            XCTAssertEqual(kind(LanguageModelError.timeout(.init(debugDescription: "late"))), .busy)
+        }
+        let context = LanguageModelSession.GenerationError.Context(debugDescription: "test")
+        XCTAssertEqual(kind(LanguageModelSession.GenerationError.exceededContextWindowSize(context)), .tooLong)
+        XCTAssertEqual(kind(LanguageModelSession.GenerationError.guardrailViolation(context)), .guardrail)
+        XCTAssertEqual(kind(LanguageModelSession.GenerationError.rateLimited(context)), .busy)
+        XCTAssertEqual(kind(LanguageModelSession.GenerationError.concurrentRequests(context)), .busy)
+        XCTAssertEqual(kind(LanguageModelSession.GenerationError.assetsUnavailable(context)), .modelNotReady)
+        XCTAssertEqual(kind(LanguageModelSession.GenerationError.unsupportedLanguageOrLocale(context)), .unsupportedLanguage)
+        XCTAssertNil(IntelligenceIssue.from(languageModelError: CancellationError()), "Stopping isn't an issue")
+        XCTAssertEqual(kind(URLError(.cannotConnectToHost)), .failed)
+        XCTAssertEqual(kind(IntelligenceIssue(.instrumental)), .instrumental)
+    }
+    #endif
+
+    func testAnUnsupportedLanguageSaysWhatCanBeDone() {
+        let issue = IntelligenceIssue(.unsupportedLanguage)
+        XCTAssertFalse(issue.recovery?.localizedCaseInsensitiveContains("choose") ?? true, "There's no language picker to choose from")
+        XCTAssertTrue(issue.recovery?.contains("language Apple Intelligence supports") ?? false)
+    }
+}
+
 final class WriteLyricsIntentTests: XCTestCase {
+    func testSiriSaysAShortLineAndTheShortcutGetsTheSheet() {
+        XCTAssertEqual(String(localized: IntentLyrics.summary(of: "[verse]\na\n\n[chorus]\nb\n\n[verse]\nc")),
+                       "Wrote a verse and a chorus.")
+        XCTAssertEqual(String(localized: IntentLyrics.summary(of: "[outro]\nfade")), "Wrote an outro.")
+        XCTAssertEqual(String(localized: IntentLyrics.summary(of: "just words")), "Your lyrics are ready.")
+    }
+
     func testWritesTheBracketedLyricsOrSaysWhyNot() async throws {
         let sheet = LyricSheet(sections: [.init(kind: .hook, lines: ["We run where the wires glow"])])
         let engine = LyricEngine(availability: { .available }, stream: { _, _ in

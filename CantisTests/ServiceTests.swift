@@ -195,7 +195,11 @@ final class ServiceTests: XCTestCase {
         let kept = tmpDir.appendingPathComponent("generated-kept.wav")
         let keptCover = tmpDir.appendingPathComponent("generated-kept.cover-0a1b2c3d.jpg")
         let orphanCover = tmpDir.appendingPathComponent("generated-gone.cover-ffffffff.jpg")
-        for file in [orphan, kept, keptCover, orphanCover] { try Data("RIFF".utf8).write(to: file) }
+        for file in [orphan, kept, keptCover, orphanCover] {
+            try Data("RIFF".utf8).write(to: file)
+            // Written well before the sweep, as files left by a crash would be.
+            try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-3600)], ofItemAtPath: file.path)
+        }
 
         // Sweeps a temporary folder, never the musician's Generated folder.
         let container = try makeInMemoryContainer()
@@ -210,6 +214,58 @@ final class ServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphanCover.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: keptCover.path), "A take's cover is not an orphan")
+    }
+
+    @MainActor
+    func testReconcileOrphansKeepsAbsolutePathsAndFilesWrittenDuringTheSweep() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        // An older take stores absolute paths for its audio and its cover.
+        let audio = tmpDir.appendingPathComponent("generated-old.wav")
+        let cover = tmpDir.appendingPathComponent("generated-old.cover-12345678.jpg")
+        let orphan = tmpDir.appendingPathComponent("generated-gone.cover-87654321.jpg")
+        for file in [audio, cover, orphan] {
+            try Data("RIFF".utf8).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-3600)], ofItemAtPath: file.path)
+        }
+        // A cover saved while the sweep runs isn't in its fetch yet, and must survive it.
+        let fresh = tmpDir.appendingPathComponent("generated-new.cover-abcdef12.jpg")
+        try Data("RIFF".utf8).write(to: fresh)
+
+        let container = try makeInMemoryContainer()
+        let service = HistoryService(context: container.mainContext)
+        let track = GeneratedTrack(title: "Old", prompt: "", lyrics: "", tags: [], duration: 30, variance: 0.5,
+                                   seed: nil, generationID: UUID().uuidString, audioFilePath: audio.path)
+        track.coverFilePath = cover.path
+        try service.insert(track)
+        try await service.reconcileOrphans(in: tmpDir)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audio.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cover.path), "An absolute cover path is still referenced")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path), "A file newer than the sweep stays")
+        XCTAssertEqual(track.coverURL?.lastPathComponent, cover.lastPathComponent)
+    }
+
+    @MainActor
+    func testACoverPathOutsideTheTakesFolderIsIgnored() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let elsewhere = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        for dir in [tmpDir, elsewhere] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        defer { for dir in [tmpDir, elsewhere] { try? FileManager.default.removeItem(at: dir) } }
+        let audio = tmpDir.appendingPathComponent("generated-take.wav")
+        let stray = elsewhere.appendingPathComponent("generated-take.cover-11111111.jpg")
+        for file in [audio, stray] { try Data("RIFF".utf8).write(to: file) }
+        let track = GeneratedTrack(title: "Take", prompt: "", lyrics: "", tags: [], duration: 30, variance: 0.5,
+                                   seed: nil, generationID: UUID().uuidString, audioFilePath: audio.path)
+        track.coverFilePath = stray.path
+        XCTAssertNil(track.coverURL, "An absolute path into another folder")
+        track.coverFilePath = tmpDir.path + "/../" + elsewhere.lastPathComponent + "/" + stray.lastPathComponent
+        XCTAssertNil(track.coverURL, "A path that climbs out with ..")
+        track.coverFilePath = audio.path
+        XCTAssertNil(track.coverURL, "Not a cover file")
     }
 
     // MARK: - PresetService

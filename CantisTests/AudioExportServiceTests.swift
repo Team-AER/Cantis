@@ -1,4 +1,6 @@
 import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import Cantis
 
@@ -110,6 +112,28 @@ final class AudioExportServiceTests: XCTestCase {
         let metadata = try await AVURLAsset(url: plain).load(.metadata)
         XCTAssertTrue(AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .iTunesMetadataCoverArt).isEmpty)
         XCTAssertTrue(AudioExportService.metadata(title: nil, artwork: outputDir.appending(path: "missing.jpg")).isEmpty)
+    }
+
+    func testAPNGCoverIsEmbeddedAsIs() async throws {
+        let pixel = try XCTUnwrap(CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        pixel.setFillColor(CGColor(srgbRed: 1, green: 0.36, blue: 0.61, alpha: 1))
+        pixel.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(pixel.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let cover = outputDir.appending(path: "cover.png")
+        try (png as Data).write(to: cover)
+
+        let output = outputDir.appending(path: "take-png.m4a")
+        _ = try await service.export(sourceURL: sourceURL, destinationURL: output, format: .aac, title: "Pink", artwork: cover)
+        let metadata = try await AVURLAsset(url: output).load(.metadata)
+        let artwork = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first
+            ?? AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .iTunesMetadataCoverArt).first
+        let artworkData = try await artwork?.load(.dataValue)
+        XCTAssertEqual(artworkData, png as Data, "The PNG goes in byte for byte")
     }
 
     func testExportMP3IsUnsupported() async {
