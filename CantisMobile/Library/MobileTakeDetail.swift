@@ -202,7 +202,8 @@ struct MobileTakeDetail: View {
 
     /// A phone, or a closed iPhone Duo: the crate rises in a sheet over the page's foot with the guidance under it,
     /// the jacket in view above. Wider pages keep the desk on the page.
-    private var deskAsSheet: Bool { sizeClass != .regular && hingeSplit == nil }
+    /// Image Playground is never shown in a sheet: on its route the desk stays on the page, under the jacket.
+    private var deskAsSheet: Bool { sizeClass != .regular && hingeSplit == nil && !drawsInPlayground }
 
     private var deskSheetBinding: Binding<Bool> {
         Binding(get: { deskOpen && deskAsSheet }, set: { if !$0 && deskOpen { closeDesk() } })
@@ -301,8 +302,16 @@ struct MobileTakeDetail: View {
     /// Image Playground stands in the crate's place: it needs more height than a fan of sleeves.
     private var drawsInPlayground: Bool { intelligence?.artist.route == .playground }
 
-    /// The crate's height on the page, or Image Playground's where it stands in the crate's place.
-    private func crateHeight(_ sleeves: CGFloat) -> CGFloat { drawsInPlayground ? max(sleeves, 460) : sleeves }
+    /// The crate's height on the page, or Image Playground's where it stands in the crate's place, with room for the
+    /// one-line note under the caption when there is one.
+    private func crateHeight(_ sleeves: CGFloat) -> CGFloat {
+        (drawsInPlayground ? max(sleeves, 460) : sleeves) + noteRoom
+    }
+
+    private var noteRoom: CGFloat {
+        guard let artist = intelligence?.artist else { return 0 }
+        return artist.note != nil || artist.state == .inPlayground ? 34 : 0
+    }
 
     /// The musician's steering in an inspector-style column, headed by the desk's title and Close.
     @ViewBuilder private var coverInspector: some View {
@@ -326,7 +335,7 @@ struct MobileTakeDetail: View {
             if let intelligence {
                 VStack(alignment: .leading, spacing: 12) {
                     MobileCoverHeader(artist: intelligence.artist, close: closeDesk)
-                    coverCrate.frame(height: drawsInPlayground ? 440 : sheetCrateHeight)
+                    coverCrate.frame(height: sheetCrateHeight + noteRoom)
                     MobileCoverGuidance(artist: intelligence.artist, selection: coverSelection, arrangement: .row,
                                         use: use)
                 }
