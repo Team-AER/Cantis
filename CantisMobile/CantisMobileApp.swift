@@ -7,6 +7,7 @@ struct CantisMobileApp: App {
     @State private var player: MobilePlayer
     @State private var mix: MobileMixStudio
     @State private var installer = MobilePackInstaller()
+    @State private var storage = StorageCenter(locations: MobileStorageLocations.standard, defaults: .standard)
     private let audio: MobileAudioSession
     @Environment(\.scenePhase) private var phase
 
@@ -25,10 +26,13 @@ struct CantisMobileApp: App {
         WindowGroup {
             MobileWorkspace(studio: studio, player: player, mix: mix, installer: installer)
                 .environment(intelligence)
+                .environment(storage)
                 .preferredColorScheme(.dark)
                 .task { await intelligence.prepare() }
                 .onAppear {
                     studio.open()
+                    // Unfinished work from earlier sessions goes, and caches keep within their limit.
+                    storage.maintainAtLaunch()
                     let store = studio.libraryStore
                     Task { await store.sweepDiscardedTakes(in: RenderMeasurement.renders) }
                     let studio = studio

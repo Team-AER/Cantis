@@ -14,6 +14,7 @@ struct MobileModelsView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.mobileFoldLine) private var foldLine
     @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
+    @Environment(StorageCenter.self) private var storage: StorageCenter?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -197,6 +198,7 @@ struct MobileModelsView: View {
             filesPanel
             turboPanel
             if let intelligence { MobileIntelligencePanel(intelligence: intelligence) }
+            if let storage { MobileStoragePanel(storage: storage) }
         }
     }
 
