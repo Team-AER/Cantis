@@ -97,7 +97,7 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
         case .unsupportedLanguage:
             ("Language not supported",
              "Apple Intelligence can’t write in this language on this device.",
-             "Choose another lyric language.")
+             "Describe the song in a language Apple Intelligence supports on this device.")
         case .busy:
             ("Apple Intelligence is busy",
              "Too many requests arrived at once.",

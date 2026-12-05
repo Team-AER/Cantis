@@ -24,7 +24,8 @@ struct WriteLyricsIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let lyrics = try await IntentLyrics.write(LyricBrief(description: brief, seconds: Double(seconds)))
-        return .result(value: lyrics, dialog: IntentDialog(stringLiteral: lyrics))
+        // Siri says a short line; the bracketed sheet is the value, for the shortcut to pass on.
+        return .result(value: lyrics, dialog: IntentDialog(IntentLyrics.summary(of: lyrics)))
     }
 }
 
@@ -35,6 +36,18 @@ enum IntentLyrics {
         var localizedStringResource: LocalizedStringResource {
             "\(issue.title). \(issue.recovery ?? issue.message)"
         }
+    }
+
+    /// "Wrote a verse and a chorus." for the lyrics' sections.
+    static func summary(of lyrics: String) -> LocalizedStringResource {
+        var kinds: [String] = []
+        for line in lyrics.split(whereSeparator: \.isNewline) where line.hasPrefix("[") && line.hasSuffix("]") {
+            let kind = line.dropFirst().dropLast().lowercased()
+            if !kinds.contains(kind) { kinds.append(kind) }
+        }
+        guard !kinds.isEmpty else { return "Your lyrics are ready." }
+        let named = kinds.map { ["a", "e", "i", "o", "u"].contains($0.first.map(String.init) ?? "") ? "an \($0)" : "a \($0)" }
+        return "Wrote \(named.formatted(.list(type: .and)))."
     }
 
     static func write(_ brief: LyricBrief, engine: LyricEngine = .automatic) async throws -> String {
