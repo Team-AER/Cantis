@@ -1,4 +1,5 @@
 import AppKit
+import PhotosUI
 import SwiftData
 import SwiftUI
 
@@ -15,6 +16,11 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openSettings) private var openSettings
     @Environment(RecordingLibraryViewModel.self) private var recordings
+    @Environment(StudioIntelligence.self) private var intelligence
+    @Environment(\.undoManager) private var undoManager
+    /// The take an image of the musician's own is being chosen for, and the photo picked for it.
+    @State private var imageTarget: GeneratedTrack?
+    @State private var photo: PhotosPickerItem?
     @AppStorage("studio.pianoWelcomeSeen") private var pianoWelcomeSeen = false
     @State private var didBootstrap = false
     @State private var showLowRAMWarning = false
@@ -82,6 +88,35 @@ struct ContentView: View {
         .onChange(of: settings.ditVariant) { _, _ in
             generationViewModel.applySamplingDefaults(from: settings)
         }
+        // A cover for each new take is made alongside its render.
+        .onChange(of: generationViewModel.state) { _, _ in
+            intelligence.followRender(of: generationViewModel, settings: settings, in: modelContext)
+        }
+        .task {
+            // What Apple Intelligence can do here, checked again whenever the musician comes back to Cantis, as
+            // after turning it on in System Settings.
+            await intelligence.refresh()
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                await intelligence.refresh()
+            }
+        }
+        // An image of the musician's own for a take's cover, from Finder or Photos.
+        .onChange(of: intelligence.imageRequest?.id) { _, _ in
+            if let request = intelligence.imageRequest { imageTarget = request.track }
+        }
+        .fileImporter(isPresented: imagePicker(.files), allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            place(TakeCoverFile.load(url, maxPixelSize: 2048))
+        }
+        .photosPicker(isPresented: imagePicker(.photos), selection: $photo, matching: .images)
+        .task(id: photo) {
+            guard let photo else { return }
+            let data = try? await photo.loadTransferable(type: Data.self)
+            self.photo = nil
+            place(data.flatMap { TakeCoverFile.image(from: $0, maxPixelSize: 2048) })
+        }
         .task(id: generationViewModel.lastTrack?.id) {
             guard let take = generationViewModel.lastTrack else { return }
             historyViewModel.refresh(context: modelContext)
@@ -89,6 +124,10 @@ struct ContentView: View {
             // opens in the player as the pressing returns to its resting size.
             if sidebarViewModel.selectedSection == .generate, !reduceMotion {
                 try? await Task.sleep(for: StudioPressing.handoff)
+                guard !Task.isCancelled else { return }
+                // A cover made with the render finishes developing on the pressing before the take moves on.
+                let developing = intelligence.developRemaining(for: take)
+                if developing > .zero { try? await Task.sleep(for: developing) }
                 guard !Task.isCancelled else { return }
             }
             let section = sidebarViewModel.selectedSection
@@ -98,6 +137,8 @@ struct ContentView: View {
             }
         }
         .onChange(of: historyViewModel.selectedTrack?.id) { _, id in
+            // A cover session belongs to the take on the player's stage.
+            if let session = intelligence.session, session.track.id != id { intelligence.cancelCover() }
             guard id != nil else {
                 if let loaded = player.loadedTrack, loaded.isDeleted || loaded.modelContext == nil { player.stop() }
                 return
@@ -107,8 +148,8 @@ struct ContentView: View {
         #if DEBUG
         .task {
             await DemoDriver.drive(draft: generationViewModel, sidebar: sidebarViewModel, history: historyViewModel,
-                                   recordings: recordings, editor: editor, settings: settings, context: modelContext,
-                                   openSettings: openSettings)
+                                   recordings: recordings, editor: editor, settings: settings, intelligence: intelligence,
+                                   context: modelContext, openSettings: openSettings)
             await DemoMouse.run(.init(sidebar: sidebarViewModel, history: historyViewModel, recordings: recordings,
                                       editor: editor, player: player, draft: generationViewModel))
         }
@@ -145,6 +186,20 @@ struct ContentView: View {
                 "Cantis works best on Macs with 32 GB or more RAM. On this machine generation may swap heavily or fail under load. “Use less memory” is on by default — you can change it in Settings."
             )
         }
+    }
+
+    private func imagePicker(_ source: TakeImageRequest.Source) -> Binding<Bool> {
+        Binding(get: { intelligence.imageRequest?.source == source }, set: { shown in
+            if !shown, intelligence.imageRequest?.source == source { intelligence.imageRequest = nil }
+        })
+    }
+
+    /// Offers a chosen image for the take it was chosen for, plain and in the press's treatment.
+    private func place(_ image: CGImage?) {
+        guard let image, let take = imageTarget, !take.isDeleted, take.modelContext != nil else { return }
+        imageTarget = nil
+        if historyViewModel.selectedTrack?.id != take.id { historyViewModel.selectedTrack = take }
+        intelligence.present(image, on: take, in: modelContext, undoManager: undoManager)
     }
 
     private func presentLowMemoryWarningIfNeeded() {

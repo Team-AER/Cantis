@@ -1,18 +1,248 @@
 import SwiftUI
 
+/// The lyric sheet: the musician's own field, with a pen beneath it that writes or reworks the words with Apple
+/// Intelligence. Written lyrics ink into the field line by line and dissolve into editable text in the bracketed form
+/// the music model reads.
 struct LyricEditorView: View {
     @Binding var lyrics: String
     @Environment(SettingsViewModel.self) private var settings
+    @Environment(GenerationViewModel.self) private var draft
+    @Environment(StudioIntelligence.self) private var intelligence
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var desk: LyricDesk { intelligence.lyricDesk }
+
+    /// The sheet grows with the song, so a written verse and chorus are seen whole while they ink and after.
+    private var height: CGFloat {
+        let writing = desk.serves(draft) && desk.inkPhase != nil
+        let rows = writing
+            ? LyricDesk.brief(for: draft).plan.maximumLines + LyricDesk.brief(for: draft).plan.parts.count
+            : lyrics.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
+        return LyricEditorView.fieldHeight(rows: rows)
+    }
+
+    static func fieldHeight(rows: Int) -> CGFloat {
+        min(330, max(155, 26 + CGFloat(rows) * 21))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             StudioWritingField(label: "Lyrics", placeholder: "[Verse]\nWrite your lyrics here…",
-                               text: $lyrics, height: 155)
+                               text: $lyrics, height: height)
+                .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: height)
+                .lyricInk(desk.writer.sheet, phase: desk.serves(draft) ? desk.inkPhase : nil) { desk.handedOff() }
+                .onAppear {
+                    desk.fieldShown(true, for: draft)
+                    desk.prewarm()
+                }
+                .onDisappear { desk.fieldShown(false, for: draft) }
+            LyricPenBar()
             if settings.ditVariant.usesCFGDistillation && !lyrics.isEmpty {
                 Text("For longer lyrics, the SFT model follows verses more closely.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+/// The pen under the lyric field: Write lyrics, Refine and Undo on the left in the studio's ink, and on the right a
+/// quiet line in the serif italic saying what the pen will do, what it is writing or why it can't write. One row
+/// whatever it shows, so the page below never moves. Hidden entirely on a Mac that can't run Apple Intelligence.
+struct LyricPenBar: View {
+    @Environment(GenerationViewModel.self) private var draft
+    @Environment(StudioIntelligence.self) private var intelligence
+    @Environment(\.undoManager) private var undoManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var desk: LyricDesk { intelligence.lyricDesk }
+    private var serving: Bool { desk.serves(draft) }
+    private var writing: Bool { serving && desk.isWriting }
+
+    private var tools: LyricToolState {
+        LyricToolState.make(availability: intelligence.lyricAvailability, brief: LyricDesk.brief(for: draft))
+    }
+
+    /// Identifies what the bar shows, so it cross-fades rather than snaps.
+    private var face: String {
+        if writing { return "writing" }
+        switch tools {
+        case .hidden: return "hidden"
+        case .unavailable(let issue): return "unavailable." + issue.kind.rawValue
+        case .instrumental: return "instrumental"
+        case .ready: return serving && desk.issue != nil ? "issue" : "ready"
+        }
+    }
+
+    var body: some View {
+        if tools != .hidden {
+            HStack(alignment: .center, spacing: 14) {
+                actions
+                Spacer(minLength: 12)
+                note
+            }
+            .frame(minHeight: 26)
+            .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: face)
+            .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: desk.canUndo(in: draft))
+            .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: draft.lyrics.isEmpty)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    // MARK: Actions
+
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: 16) {
+            if writing {
+                Button {
+                    desk.stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                .buttonStyle(LyricPenButtonStyle())
+                .help("Stop writing and keep the lines so far")
+                .transition(.opacity)
+            } else if tools.canWrite {
+                Button {
+                    desk.write(for: draft, undoManager: undoManager)
+                } label: {
+                    Label { Text(draft.lyrics.isEmpty ? "Write lyrics" : "Rewrite") } icon: { LyricPenNib() }
+                }
+                .buttonStyle(LyricPenButtonStyle())
+                .help("Write lyrics from your description, style and length with Apple Intelligence")
+                .accessibilityIdentifier("write-lyrics")
+                .transition(.opacity)
+                if !draft.lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Menu {
+                        ForEach(LyricRefinement.allCases) { refinement in
+                            Button(refinement.title, systemImage: refinement.systemImage) {
+                                desk.refine(refinement, for: draft, undoManager: undoManager)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Refine")
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                        }
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(LyricPenButtonStyle())
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Rework these lyrics with Apple Intelligence")
+                    .accessibilityLabel("Refine lyrics")
+                    .transition(.opacity)
+                }
+            }
+            if !writing && desk.canUndo(in: draft) {
+                Button {
+                    desk.revert()
+                } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(LyricPenButtonStyle(quiet: true))
+                .help("Put back the lyrics from before (⌘Z)")
+                .accessibilityLabel("Undo written lyrics")
+                .transition(.opacity)
+            }
+        }
+    }
+
+    // MARK: Note
+
+    @ViewBuilder private var note: some View {
+        Group {
+            if writing {
+                Text(LyricDeskCopy.progress(desk.writer.sheet))
+                    .foregroundStyle(StudioPalette.ink)
+                    .contentTransition(.opacity)
+            } else {
+                switch tools {
+                case .hidden:
+                    EmptyView()
+                case .unavailable(let issue), .instrumental(let issue):
+                    quiet(issue)
+                case .ready:
+                    if serving, let issue = desk.issue {
+                        HStack(spacing: 8) {
+                            quiet(issue)
+                            Button("Dismiss") { desk.dismissIssue() }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(StudioPalette.ink)
+                        }
+                    } else {
+                        Text(LyricDeskCopy.shape(for: draft.trackLength ?? draft.duration))
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                    }
+                }
+            }
+        }
+        .font(.system(size: 13, design: .serif).italic())
+        .lineLimit(2)
+        .multilineTextAlignment(.trailing)
+        .transition(.opacity)
+    }
+
+    /// An issue in a calm voice: its title, then what to do.
+    private func quiet(_ issue: IntelligenceIssue) -> some View {
+        Text("\(Text(issue.title).foregroundStyle(issue.isRefusal ? Color.primary.opacity(0.82) : StudioPalette.pink)). \(issue.recovery ?? issue.message)")
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("\(issue.title). \(issue.message) \(issue.recovery ?? "")")
+    }
+}
+
+/// The lyric ink's nib, small, as the Write action's mark.
+struct LyricPenNib: View {
+    var body: some View {
+        InkNib()
+            .frame(width: 7, height: 13)
+            .rotationEffect(.degrees(-32))
+            // The tilted nib's own bounds, so it never hangs past the margin and gets clipped.
+            .frame(width: 13, height: 15)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Text buttons in the studio's ink, as a pen's marks in the margin rather than a filled control. Hover brightens the
+/// ink and underlines the word.
+struct LyricPenButtonStyle: ButtonStyle {
+    var quiet = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        LyricPenButton(configuration: configuration, quiet: quiet)
+    }
+}
+
+private struct LyricPenButton: View {
+    let configuration: ButtonStyleConfiguration
+    let quiet: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    var body: some View {
+        configuration.label
+            .labelStyle(PenLabelStyle())
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(quiet ? Color.secondary : StudioPalette.ink)
+            .brightness(hovered && isEnabled ? 0.12 : 0)
+            .underline(hovered && isEnabled, color: (quiet ? Color.secondary : StudioPalette.ink).opacity(0.6))
+            .frame(minHeight: 24)
+            .contentShape(.rect)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : StudioMotion.hover, value: hovered)
+    }
+}
+
+private struct PenLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.font(.system(size: 10, weight: .bold))
+            configuration.title
         }
     }
 }

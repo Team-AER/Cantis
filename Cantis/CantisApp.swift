@@ -55,6 +55,7 @@ struct CantisApp: App {
     private let soundLibrary: SoundLibraryStore
     @State private var recordings: RecordingLibraryViewModel
     @State private var engine: NativeInferenceEngine
+    @State private var intelligence = StudioIntelligence()
 
     private let modelContainer: ModelContainer?
     private let modelContainerError: Error?
@@ -203,6 +204,9 @@ struct CantisApp: App {
                     .environment(editor)
                     .environment(settingsViewModel)
                     .environment(engine)
+                    .environment(intelligence)
+                    // Removing a take's cover runs its develop backwards.
+                    .environment(\.coverRemoval, .undevelop)
                     .environment(soundTraining)
                     .environment(\.soundLibrary, soundLibrary)
                     .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
@@ -248,6 +252,7 @@ struct CantisApp: App {
             SettingsView()
                 .environment(settingsViewModel)
                 .environment(engine)
+                .environment(intelligence)
                 .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                 .studioDemoEnvironment()
                 .studioDemoWindowGuard()

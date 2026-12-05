@@ -35,6 +35,7 @@ private struct GeneralSettingsPane: View {
     let showModels: () -> Void
     @Environment(SettingsViewModel.self) private var viewModel
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(StudioIntelligence.self) private var intelligence
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
 
@@ -57,6 +58,26 @@ private struct GeneralSettingsPane: View {
                 }
                 SettingsRow("Studio controls") { StudioModePicker() }
             }
+            SettingsSection("Apple Intelligence", systemImage: "apple.intelligence") {
+                SettingsRow("Lyrics") {
+                    IntelligenceStatusView(feature: .lyrics, status: .lyrics(intelligence.lyricAvailability))
+                }
+                SettingsRow("Covers") {
+                    IntelligenceStatusView(feature: .covers, status: .covers(intelligence.coverCapability))
+                }
+                if intelligence.coverCapability.canMake {
+                    SettingsRow("New takes") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle("Make a cover for each new take", isOn: Bindable(viewModel).coverEachTake)
+                                .toggleStyle(.checkbox)
+                            Text("Pressed while the take renders, then printed onto its jacket.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .task { await intelligence.refresh() }
             SettingsSection("Export", systemImage: "square.and.arrow.up") {
                 SettingsRow("Default format") {
                     Picker("Default format", selection: Bindable(viewModel).defaultExportFormat) {
@@ -67,6 +88,13 @@ private struct GeneralSettingsPane: View {
                     .labelsHidden()
                     .tint(StudioPalette.ink)
                     .fixedSize()
+                }
+                if viewModel.defaultExportFormat.fileExtension == "m4a" {
+                    SettingsRow(nil) {
+                        Text("Takes with a cover carry it as their artwork.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             SettingsSection("Performance", systemImage: "gauge.with.dots.needle.50percent") {

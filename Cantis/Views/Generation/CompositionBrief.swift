@@ -127,6 +127,8 @@ struct StudioWritingField: View {
         TextEditor(text: $text)
             .font(.system(size: 16))
             .scrollContentBackground(.hidden)
+            // Apple's Writing Tools proofread and rewrite the brief and the lyrics; the lyric pen adds music's own.
+            .writingToolsBehavior(.complete)
             .lyricInkConceals()
             .focused($focused)
             .accessibilityLabel(label)
