@@ -10,6 +10,10 @@ import SwiftUI
 ///
 /// `arrival` chooses how a change shows: `.develop` for a cover that has just been made or chosen, `.fade` for one
 /// loaded from disk, `.instant` for none. Reduce Motion always cross-fades in place.
+///
+/// A cover taken away fades back to the stock by default. Where the environment's `coverRemoval` is `.undevelop`
+/// (the Mac sets it), it runs its develop backwards instead: the colour drains into the cobalt halftone from right to
+/// left and the dots shrink away, uncovering the stock.
 struct DevelopingCover<Stock: View>: View {
     enum Arrival { case develop, fade, instant }
 
@@ -24,6 +28,7 @@ struct DevelopingCover<Stock: View>: View {
     @ViewBuilder var stock: () -> Stock
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.coverRemoval) private var removal
     @State private var layers: [Layer] = []
     @State private var appeared = false
 
@@ -83,6 +88,10 @@ struct DevelopingCover<Stock: View>: View {
             layers = [Layer(key: key, image: incoming, developed: 1)].filter { $0.image != nil }
             return
         }
+        if incoming == nil, removal == .undevelop, arrival == .develop, let top = layers.indices.last, layers[top].image != nil {
+            undevelop(top, animation: animation)
+            return
+        }
         var fresh = layer
         fresh.fades = arrival == .fade
         layers.append(fresh)
@@ -101,6 +110,32 @@ struct DevelopingCover<Stock: View>: View {
             }
         }
     }
+
+    /// Runs the top cover's develop backwards, then lets it go, leaving the stock.
+    private func undevelop(_ index: Int, animation: Animation) {
+        let id = layers[index].id
+        // A cover that faded in from disk still leaves through the halftone, unless motion is reduced.
+        layers[index].fades = false
+        withAnimation(animation) {
+            layers[index].developed = 0
+        } completion: {
+            guard let gone = layers.firstIndex(where: { $0.id == id }), layers[gone].developed == 0 else { return }
+            layers.removeSubrange(0...gone)
+        }
+    }
+}
+
+/// How a jacket lets a cover go when it is taken away.
+enum CoverRemoval: Sendable {
+    /// The stock fades back in over the cover.
+    case fade
+    /// The cover's develop runs backwards.
+    case undevelop
+}
+
+extension EnvironmentValues {
+    /// How `DevelopingCover` lets a cover go. `.fade` unless a platform chooses otherwise.
+    @Entry var coverRemoval = CoverRemoval.fade
 }
 
 /// One cover at a stage of its develop, from 0 (blank) to 1 (full colour). Animatable, so a develop is one smooth,
