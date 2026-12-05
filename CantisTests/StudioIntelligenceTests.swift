@@ -81,19 +81,19 @@ final class CoverPressTests: XCTestCase {
 
     func testGuidanceWinsOverTheDirection() {
         let spec = CoverSpec(motif: .city, composition: .horizon, palette: .neonDusk, texture: .grain, mood: .nocturnal)
-        let steered = spec.applying(CoverGuidance(mood: .golden, palette: .moss, motif: .bloom))
+        let steered = spec.applying(CoverSteering(mood: .golden, palette: .moss, motif: .bloom))
         XCTAssertEqual(steered.mood, .golden)
         XCTAssertEqual(steered.palette, .moss)
         XCTAssertEqual(steered.motif, .bloom)
         XCTAssertEqual(steered.composition, .radial, "A motif chosen by hand brings a composition that suits it")
-        XCTAssertEqual(spec.applying(CoverGuidance(motif: .bloom, composition: .grid)).composition, .grid)
+        XCTAssertEqual(spec.applying(CoverSteering(motif: .bloom, composition: .grid)).composition, .grid)
         XCTAssertEqual(spec.applying(.none), spec)
         XCTAssertEqual(steered.caption, CoverSpec.Motif.bloom.caption, "A new motif brings a caption that describes it")
         let captioned = CoverSpec(motif: .city, composition: .horizon, palette: .neonDusk, texture: .grain,
                                   mood: .nocturnal, caption: "neon over wet streets")
-        XCTAssertEqual(captioned.applying(CoverGuidance(palette: .rust, motif: .city)).caption, "neon over wet streets",
+        XCTAssertEqual(captioned.applying(CoverSteering(palette: .rust, motif: .city)).caption, "neon over wet streets",
                        "The same motif keeps Apple Intelligence's caption")
-        XCTAssertEqual(spec.guidance.palette, .neonDusk, "The chips start from the direction")
+        XCTAssertEqual(spec.steering.palette, .neonDusk, "The chips start from the direction")
     }
 
     func testFallbackDirectionFollowsTheStyle() {
@@ -109,8 +109,9 @@ final class CoverPressTests: XCTestCase {
 
     func testDirectionPromptCarriesTheBriefChipsAndNudge() {
         let brief = CoverBrief(description: "night bus", tags: ["lofi"], lyrics: "[verse]\nRain on glass", title: "Bus")
-        let prompt = CoverSpecPrompt.make(brief, guidance: CoverGuidance(palette: .tide, nudge: "  more like a postcard  "))
+        let prompt = CoverSpecPrompt.make(brief, steering: CoverSteering(palette: .tide, nudge: "  more like a postcard  "))
         XCTAssertTrue(prompt.contains("Song description: night bus"))
+        XCTAssertTrue(prompt.contains("Title: Bus"), "The title is an input")
         XCTAssertTrue(prompt.contains("Style: lofi"))
         XCTAssertTrue(prompt.contains("Rain on glass"))
         XCTAssertTrue(prompt.contains("palette tide"))
@@ -159,7 +160,7 @@ final class StudioIntelligenceTests: XCTestCase {
 
     private let coverEngine = CoverEngine(prepare: { .pressed },
                                           direct: { brief, _ in CoverSpec.fallback(for: brief) },
-                                          paint: { _, _ in AsyncThrowingStream { $0.finish() } })
+                                          generate: { _, _, _ in AsyncThrowingStream { $0.finish() } })
 
     private func until(_ condition: () -> Bool) async {
         for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
@@ -230,7 +231,8 @@ final class StudioIntelligenceTests: XCTestCase {
 
     func testOnlyCoverActionsThatCanWorkAreOffered() {
         XCTAssertEqual(TakeCoverAction.offered(for: .pressed, hasCover: false), [.make, .chooseImage, .choosePhoto])
-        XCTAssertEqual(TakeCoverAction.offered(for: .pressedAndPainted, hasCover: true), [.replace, .chooseImage, .choosePhoto, .remove])
+        XCTAssertEqual(TakeCoverAction.offered(for: .automatic, hasCover: true), [.replace, .chooseImage, .choosePhoto, .remove])
+        XCTAssertEqual(TakeCoverAction.offered(for: .playground, hasCover: false), [.make, .chooseImage, .choosePhoto])
         XCTAssertEqual(TakeCoverAction.offered(for: .unavailable(IntelligenceIssue(.appleIntelligenceOff)), hasCover: true),
                        [.chooseImage, .choosePhoto, .remove], "Your own image works without Apple Intelligence")
         XCTAssertEqual(TakeCoverAction.offered(for: .unknown, hasCover: false), [.chooseImage, .choosePhoto])
@@ -240,6 +242,10 @@ final class StudioIntelligenceTests: XCTestCase {
         XCTAssertTrue(AutoCoverRun.shouldStart(enabled: true, capability: .pressed))
         XCTAssertFalse(AutoCoverRun.shouldStart(enabled: false, capability: .pressed))
         XCTAssertFalse(AutoCoverRun.shouldStart(enabled: true, capability: .unavailable(IntelligenceIssue(.appleIntelligenceOff))))
+        XCTAssertTrue(AutoCoverRun.shouldStart(enabled: true, capability: .playground), "Image Playground's Macs still get a print")
+        XCTAssertEqual(AutoCoverRun.route(for: .automatic), .generated, "Drawn unattended where Image Playground can")
+        XCTAssertEqual(AutoCoverRun.route(for: .playground), .pressed, "Image Playground's view controller needs the musician")
+        XCTAssertEqual(AutoCoverRun.route(for: .pressed), .pressed)
         var run = AutoCoverRun()
         run.imageReady = true
         XCTAssertFalse(run.shouldApply)
@@ -327,7 +333,7 @@ final class StudioIntelligenceTests: XCTestCase {
                                    try await Task.sleep(for: .milliseconds(600))
                                    return CoverSpec.fallback(for: brief)
                                },
-                               paint: { _, _ in AsyncThrowingStream { $0.finish() } })
+                               generate: { _, _, _ in AsyncThrowingStream { $0.finish() } })
         let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: slow)
         await studio.refresh()
         studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, in: context)

@@ -9,6 +9,9 @@ import SwiftUI
 /// away, every other jacket for the take develops the cover, and the jacket settles back into the header wearing it.
 /// Escape or the close button leaves the take as it was.
 ///
+/// Where Image Playground draws the cover by hand (`CoverArtist.Route.playground`) it stands inline where the crate
+/// would, in the same stage, under the same caption and steering; its Done develops the drawing onto the jacket.
+///
 /// Reduce Motion keeps the jacket in place: the stage cross-fades in and out and covers fade rather than develop.
 struct TakeCoverStage: View {
     let track: GeneratedTrack
@@ -27,15 +30,20 @@ struct TakeCoverStage: View {
         artist.candidates.first { $0.id == session.selection }
     }
 
-    /// The jacket's side, leaving room on the right for the record standing out of it.
-    private var side: CGFloat { max(120, min(196, (width - 32) / 1.32)) }
+    /// The jacket's side, leaving room on the right for the record standing out of it. Smaller while Image
+    /// Playground needs the stage's height.
+    private var side: CGFloat {
+        let largest: CGFloat = artist.route == .playground && choosing ? 132 : 196
+        return max(110, min(largest, (width - 32) / 1.32))
+    }
 
     var body: some View {
         VStack(spacing: 14) {
             heading
             hero
             if choosing {
-                CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, onUse: intelligence.use)
+                CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, onUse: intelligence.use,
+                                     onCancel: intelligence.cancelCover)
                     // The sleeves drop back into the crate as the chosen cover goes onto the take.
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 18)),
                                                                       removal: .opacity.combined(with: .offset(y: 30))))

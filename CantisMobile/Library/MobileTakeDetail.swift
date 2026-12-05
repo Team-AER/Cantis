@@ -233,7 +233,7 @@ struct MobileTakeDetail: View {
                     jacket(wide: wide)
                         .frame(width: three ? 300 : nil)
                     if three {
-                        coverCrate.frame(height: 300)
+                        coverCrate.frame(height: crateHeight(300))
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 24)))
                     }
                 }
@@ -241,13 +241,14 @@ struct MobileTakeDetail: View {
                     if !columns && hingeSplit == nil, let artist = intelligence?.artist {
                         MobileCoverHeader(artist: artist, close: closeDesk).transition(arrive)
                     }
-                    coverCrate.frame(height: columns || hingeSplit != nil ? 250 : 270).transition(arrive)
+                    coverCrate.frame(height: crateHeight(columns || hingeSplit != nil ? 250 : 270)).transition(arrive)
                     if !columns && hingeSplit == nil, let artist = intelligence?.artist {
                         MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: use)
                             .transition(arrive)
                     }
                 } else if !open && run.status == .complete {
                     coverActions.transition(.opacity)
+                    drawnCoverSuggestion
                 }
             }
             if columns {
@@ -260,6 +261,31 @@ struct MobileTakeDetail: View {
         .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: three)
     }
 
+    /// A quiet offer on a new take that got a studio print while it rendered, because Image Playground can't draw
+    /// unattended here: it says so, and opens the desk with Image Playground in it.
+    @ViewBuilder private var drawnCoverSuggestion: some View {
+        if let intelligence, intelligence.suggestsDrawnCover(run.id) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Printed while it rendered. Image Playground can draw this take a cover with you.")
+                    .font(.system(.footnote, design: .serif).italic())
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    Button(action: openDesk) {
+                        Label("Make an Apple Intelligence cover", systemImage: "apple.intelligence")
+                    }
+                    .buttonStyle(MobileIntelligenceChipStyle(emphasis: true))
+                    .accessibilityIdentifier("cover-drawn-suggestion")
+                    Button("Not now") { intelligence.dismissDrawnCoverSuggestion(run.id) }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(minHeight: 44)
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
     private var coverActions: some View {
         MobileCoverActions(offersIntelligence: offersCover, cover: run.coverURL, title: run.libraryTitle,
                            make: openDesk, choosePhoto: { choosingPhoto = true }, chooseFile: { choosingFile = true },
@@ -268,9 +294,15 @@ struct MobileTakeDetail: View {
 
     @ViewBuilder private var coverCrate: some View {
         if let intelligence {
-            MobileCoverCrate(artist: intelligence.artist, selection: coverSelectionBinding, use: use)
+            MobileCoverCrate(artist: intelligence.artist, selection: coverSelectionBinding, use: use, cancel: closeDesk)
         }
     }
+
+    /// Image Playground stands in the crate's place: it needs more height than a fan of sleeves.
+    private var drawsInPlayground: Bool { intelligence?.artist.route == .playground }
+
+    /// The crate's height on the page, or Image Playground's where it stands in the crate's place.
+    private func crateHeight(_ sleeves: CGFloat) -> CGFloat { drawsInPlayground ? max(sleeves, 460) : sleeves }
 
     /// The musician's steering in an inspector-style column, headed by the desk's title and Close.
     @ViewBuilder private var coverInspector: some View {
@@ -294,7 +326,7 @@ struct MobileTakeDetail: View {
             if let intelligence {
                 VStack(alignment: .leading, spacing: 12) {
                     MobileCoverHeader(artist: intelligence.artist, close: closeDesk)
-                    coverCrate.frame(height: sheetCrateHeight)
+                    coverCrate.frame(height: drawsInPlayground ? 440 : sheetCrateHeight)
                     MobileCoverGuidance(artist: intelligence.artist, selection: coverSelection, arrangement: .row,
                                         use: use)
                 }
@@ -441,14 +473,14 @@ struct MobileTakeDetail: View {
             Debug.report(name, "state=\(artist.state) candidates=\(artist.candidates.count) sources=\(artist.candidates.map { "\($0.source)" }) spec=\(spec) caption=\"\(artist.spec?.caption ?? "")\"")
         }
         await finished("cover finished")
-        if let steered = Debug.autoCoverSteer(artist.guidance) {
+        if let steered = Debug.autoCoverSteer(artist.steering) {
             try? await Task.sleep(for: .seconds(1.6))
             artist.steer(steered)
             await finished("cover steered")
         }
         if let words = Debug.autoCoverNudge {
             try? await Task.sleep(for: .seconds(1.6))
-            var guidance = artist.guidance
+            var guidance = artist.steering
             guidance.nudge = words
             artist.steer(guidance)
             await finished("cover nudged")
@@ -513,7 +545,7 @@ struct MobileTakeDetail: View {
                 // At accessibility sizes the page has no jacket; the desk's crate shows the covers.
                 VStack(alignment: .leading, spacing: 12) {
                     MobileCoverHeader(artist: artist, close: closeDesk)
-                    coverCrate.frame(height: 300)
+                    coverCrate.frame(height: crateHeight(300))
                     MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: use)
                 }
             }

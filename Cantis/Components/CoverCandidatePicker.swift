@@ -3,20 +3,28 @@ import SwiftUI
 /// A `CoverArtist`'s candidates fanned out like sleeves pulled from a record crate, with the controls that steer them,
 /// for the Mac and iPhone and iPad.
 ///
+/// On the Image Playground route the crate's place is taken by Image Playground itself (`ImagePlaygroundSurface`),
+/// embedded inline in the same frame and seeded from the take: blank stock glints while the sleeve is directed, then
+/// Image Playground draws in place. Its Done hands the image back, and it develops onto the jacket like a chosen
+/// sleeve.
+///
 /// While Apple Intelligence art-directs and the press prints, blank sleeves stand in the crate behind its front edge.
 /// Each candidate pulls its sleeve up into the fan and develops onto it (`DevelopingCover`). The chosen sleeve lifts
 /// forward and its neighbours lean aside. Steering, trying again or remixing drops the sleeves back into the crate and
 /// pulls a fresh set. Pointer hover lifts a sleeve slightly; arrow keys move the choice and Return uses it. Reduce
 /// Motion keeps the sleeves in place: candidates fade in, and the choice is marked with a cobalt rule instead of a lift.
 ///
-/// `showsControls` adds the guidance (mood, a palette of studio inks, motif and finish chips prefilled from the art
-/// direction, and a "more like…" nudge), then Try again, Remix and Use cover. Integrators that place their own controls
+/// `showsControls` adds the steering (mood, a palette of studio inks, motif and finish chips prefilled from the art
+/// direction, the Studio print finish for generated covers, and a "more like…" nudge), then Try again, Remix and Use
+/// cover, each only where the session's route can use it (`CoverControl`). Integrators that place their own controls
 /// can hide them and call the artist.
 struct CoverCandidatePicker: View {
     let artist: CoverArtist
     @Binding var selection: CoverArtist.Candidate.ID?
     var showsControls = true
     var onUse: (CoverArtist.Candidate) -> Void
+    /// Image Playground's Cancel: leaves the take as it was.
+    var onCancel: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: Int?
@@ -25,7 +33,7 @@ struct CoverCandidatePicker: View {
 
     private var slotCount: Int {
         switch artist.state {
-        case .directing, .pressing, .painting: max(CoverArtist.candidateCount, artist.candidates.count)
+        case .directing, .pressing, .generating: max(CoverArtist.candidateCount, artist.candidates.count)
         // With nothing drawn the crate still holds a few blank sleeves, so it never reads as a hole in the page.
         default: artist.candidates.isEmpty ? 3 : artist.candidates.count
         }
@@ -41,6 +49,57 @@ struct CoverCandidatePicker: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            if artist.route == .playground {
+                playground
+            } else {
+                keyboardCrate
+            }
+            caption
+            if showsControls { controls }
+        }
+        .onAppear { nudge = artist.steering.nudge }
+        .onChange(of: artist.candidates.first?.id) { _, first in
+            // The first candidate to arrive is chosen until the musician picks another.
+            if selection == nil || !artist.candidates.contains(where: { $0.id == selection }) { selection = first }
+        }
+    }
+
+    // MARK: Image Playground
+
+    /// Image Playground in the crate's frame: blank stock while the sleeve is directed and its source pressed, then
+    /// Image Playground itself.
+    @ViewBuilder private var playground: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14).fill(StudioPalette.backdrop)
+            if artist.state == .inPlayground || (artist.state == .finished && artist.plan != nil), let plan = artist.plan {
+                ImagePlaygroundSurface(plan: plan, source: artist.source, revision: artist.revision, onImage: adopt,
+                                       onCancel: onCancel)
+                    .transition(.opacity)
+            } else {
+                CandidateSleeve(image: nil, id: nil, chosen: false, index: 0, waiting: artist.isWorking)
+                    .aspectRatio(1, contentMode: .fit)
+                    .padding(28)
+                    .transition(.opacity)
+            }
+        }
+        .clipShape(.rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
+        .frame(minHeight: 420)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: artist.state == .inPlayground)
+        .accessibilityIdentifier("cover-playground")
+    }
+
+    private func adopt(_ image: CGImage) {
+        Task {
+            guard let candidate = await artist.adopt(playgroundImage: image) else { return }
+            selection = candidate.id
+            onUse(candidate)
+        }
+    }
+
+    // MARK: Crate
+
+    private var keyboardCrate: some View {
             crate
                 .focusable()
                 .focused($focused)
@@ -52,17 +111,7 @@ struct CoverCandidatePicker: View {
                     onUse(selected)
                     return .handled
                 }
-            caption
-            if showsControls { controls }
-        }
-        .onAppear { nudge = artist.guidance.nudge }
-        .onChange(of: artist.candidates.first?.id) { _, first in
-            // The first candidate to arrive is chosen until the musician picks another.
-            if selection == nil || !artist.candidates.contains(where: { $0.id == selection }) { selection = first }
-        }
     }
-
-    // MARK: Crate
 
     private var crate: some View {
         GeometryReader { proxy in
@@ -132,7 +181,7 @@ struct CoverCandidatePicker: View {
             #endif
             .accessibilityElement()
             .accessibilityLabel(arrived ? "Cover \(index + 1) of \(artist.candidates.count)" : "Cover \(index + 1), pressing")
-            .accessibilityValue(candidate.map { [$0.source == .painted ? "Painted" : $0.source == .chosen ? "Your image" : "Pressed",
+            .accessibilityValue(candidate.map { [$0.source == .generated ? "Drawn by Apple Intelligence" : $0.source == .chosen ? "Your image" : "Pressed",
                                                  $0.spec.palette.title, $0.spec.texture.title].joined(separator: ", ") } ?? "")
             .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : arrived ? .isButton : [])
             .accessibilityAction { if let candidate { selection = candidate.id } }
@@ -172,7 +221,7 @@ struct CoverCandidatePicker: View {
             case .failed(let issue):
                 Text("\(Text(issue.title).foregroundStyle(issue.isRefusal ? Color.primary : StudioPalette.pink)). \(issue.recovery ?? issue.message)")
             default:
-                if let caption = artist.spec?.caption, !caption.isEmpty { Text(caption) }
+                if let caption = artist.plan?.caption ?? artist.spec?.caption, !caption.isEmpty { Text(caption) }
             }
         }
         .font(.system(size: 15, design: .serif).italic())
@@ -183,11 +232,31 @@ struct CoverCandidatePicker: View {
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.state)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec?.caption)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) { note.offset(y: 22) }
+        .padding(.bottom, artist.note == nil && artist.route != .playground ? 0 : 18)
     }
+
+    /// One quiet line under the caption: why these are studio prints, or how Image Playground's Done finishes.
+    @ViewBuilder private var note: some View {
+        Group {
+            if let note = artist.note {
+                Text(note)
+            } else if artist.route == .playground && artist.state == .inPlayground {
+                Text("Choose Done in Image Playground to develop it onto the jacket.")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.tertiary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .transition(.opacity)
+    }
+
+    private func offers(_ control: CoverControl) -> Bool { artist.controls.contains(control) }
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if artist.spec != nil || artist.guidance != .none {
+            if offers(.mood), artist.spec != nil || artist.steering != .none {
                 guidance
                     .disabled(artist.state == .directing)
                     .transition(.opacity)
@@ -200,10 +269,10 @@ struct CoverCandidatePicker: View {
     // MARK: Guidance
 
     /// What the chips show as chosen: the musician's own choice, or Apple Intelligence's.
-    private var shown: CoverGuidance { artist.spec?.guidance ?? artist.guidance }
+    private var shown: CoverSteering { artist.spec?.steering ?? artist.steering }
 
-    private func steer(_ change: (inout CoverGuidance) -> Void) {
-        var guidance = artist.guidance
+    private func steer(_ change: (inout CoverSteering) -> Void) {
+        var guidance = artist.steering
         change(&guidance)
         artist.steer(guidance)
     }
@@ -237,9 +306,9 @@ struct CoverCandidatePicker: View {
                     chip(texture.title, selected: shown.texture == texture) { steer { $0.texture = texture } }
                         .id(texture)
                 }
-                if artist.capability == .pressedAndPainted {
-                    chip("Painted", selected: artist.guidance.includesPainted) { steer { $0.includesPainted.toggle() } }
-                        .help("Add covers painted by Image Playground, printed in these inks")
+                if offers(.studioPrint) {
+                    chip("Studio print", selected: artist.steering.studioPrint) { steer { $0.studioPrint.toggle() } }
+                        .help("Print Apple Intelligence’s cover in these inks and this finish")
                 }
             }
             HStack(spacing: 8) {
@@ -252,7 +321,7 @@ struct CoverCandidatePicker: View {
                     .onSubmit { steer { $0.nudge = nudge } }
                     .accessibilityLabel("More like")
                     .accessibilityHint("Describe how the cover should change, then press Return")
-                if nudge.trimmingCharacters(in: .whitespaces) != artist.guidance.trimmedNudge {
+                if nudge.trimmingCharacters(in: .whitespaces) != artist.steering.trimmedNudge {
                     Button("Press", systemImage: "return") { steer { $0.nudge = nudge } }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
@@ -280,17 +349,23 @@ struct CoverCandidatePicker: View {
     private var actions: some View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
-            Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
-                .buttonStyle(CoverActionStyle(primary: false))
-                .disabled(artist.isWorking || artist.spec == nil)
-                .help("Press a fresh set in the same direction")
-            Button("Remix", systemImage: "circle.hexagongrid") { if let selected { artist.remix(candidate: selected) } }
-                .buttonStyle(CoverActionStyle(primary: false))
-                .disabled(artist.isWorking || selected?.source != .pressed)
-                .help("Keep this cover’s composition and vary its details")
-            Button("Use cover", systemImage: "checkmark") { if let selected { onUse(selected) } }
-                .buttonStyle(CoverActionStyle(primary: true))
-                .disabled(selected == nil)
+            if offers(.tryAgain) {
+                Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
+                    .buttonStyle(CoverActionStyle(primary: false))
+                    .disabled(artist.isWorking || artist.spec == nil)
+                    .help(artist.route == .playground ? "Start Image Playground again from a fresh sleeve" : "Make a fresh set in the same direction")
+            }
+            if offers(.remix) {
+                Button("Remix", systemImage: "circle.hexagongrid") { if let selected { artist.remix(candidate: selected) } }
+                    .buttonStyle(CoverActionStyle(primary: false))
+                    .disabled(artist.isWorking || selected?.source != .pressed)
+                    .help("Keep this cover’s composition and vary its details")
+            }
+            if offers(.useCover) {
+                Button("Use cover", systemImage: "checkmark") { if let selected { onUse(selected) } }
+                    .buttonStyle(CoverActionStyle(primary: true))
+                    .disabled(selected == nil)
+            }
         }
     }
 

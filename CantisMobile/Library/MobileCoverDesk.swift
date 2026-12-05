@@ -8,8 +8,10 @@ import SwiftUI
 ///   Try again, Remix and Use cover. As a `.column` it is an inspector beside the crate (iPad, an open iPhone Duo's
 ///   second half); as a `.row` it sits under the crate in a sheet (iPhone, a closed Duo).
 ///
-/// An image the musician chooses from Photos or Files comes to the same desk, plain and pressed in a few inks.
-/// Covers are made inside Cantis, in its own visual language; Apple's Image Playground sheet is never shown.
+/// Where Image Playground draws by hand, it stands inline in the crate's place (`ImagePlaygroundSurface` inside
+/// `CoverCandidatePicker`), seeded from the take; its Done develops the drawing onto the jacket. It is never shown
+/// as a sheet of its own. An image the musician chooses from Photos or Files comes to the same desk, plain and pressed
+/// in a few inks.
 enum MobileCoverDesk {}
 
 /// The crate and its caption.
@@ -17,9 +19,11 @@ struct MobileCoverCrate: View {
     let artist: CoverArtist
     @Binding var selection: CoverArtist.Candidate.ID?
     let use: (CoverArtist.Candidate) -> Void
+    /// Image Playground's Cancel closes the desk.
+    var cancel: () -> Void = {}
 
     var body: some View {
-        CoverCandidatePicker(artist: artist, selection: $selection, showsControls: false, onUse: use)
+        CoverCandidatePicker(artist: artist, selection: $selection, showsControls: false, onUse: use, onCancel: cancel)
             .accessibilityIdentifier("cover-crate")
     }
 }
@@ -102,9 +106,9 @@ struct MobileCoverGuidance: View {
 
     private var selected: CoverArtist.Candidate? { artist.candidates.first { $0.id == selection } }
     /// The crate holds an image of the musician's own, plain and treated.
-    private var treating: Bool { artist.candidates.first?.source == .chosen }
+    private var treating: Bool { artist.route == .treating }
     /// What the chips show as chosen: the musician's own choice, or else Apple Intelligence's.
-    private var shown: CoverGuidance { artist.spec?.guidance ?? artist.guidance }
+    private var shown: CoverSteering { artist.spec?.steering ?? artist.steering }
     private var canSteer: Bool { artist.brief != nil && artist.state != .directing }
 
     var body: some View {
@@ -129,8 +133,8 @@ struct MobileCoverGuidance: View {
                 }
             }
         }
-        .onAppear { nudge = artist.guidance.nudge }
-        .onChange(of: artist.guidance.nudge) { _, value in if !nudging { nudge = value } }
+        .onAppear { nudge = artist.steering.nudge }
+        .onChange(of: artist.steering.nudge) { _, value in if !nudging { nudge = value } }
         .sensoryFeedback(.selection, trigger: steers)
         .sensoryFeedback(.selection, trigger: facet)
     }
@@ -239,23 +243,23 @@ struct MobileCoverGuidance: View {
             ForEach(CoverSpec.Texture.allCases) { texture in
                 chip(texture.title, selected: shown.texture == texture, id: "finish-\(texture.id)") { $0.texture = texture }
             }
-            if artist.capability == .pressedAndPainted {
-                // Image Playground paints a couple more, which the press then prints in these inks.
+            if artist.controls.contains(.studioPrint) {
+                // The press's ink treatment over Apple Intelligence's drawing. Off by default.
                 Button {
-                    steer { $0.includesPainted.toggle() }
+                    steer { $0.studioPrint.toggle() }
                 } label: {
-                    Label("Painted", systemImage: "paintbrush.pointed")
+                    Label("Studio print", systemImage: "circle.hexagongrid")
                 }
-                .buttonStyle(MobileCoverChipStyle(selected: artist.guidance.includesPainted))
-                .accessibilityHint("Adds covers painted by Apple Intelligence, printed in these inks.")
-                .accessibilityAddTraits(artist.guidance.includesPainted ? .isSelected : [])
-                .accessibilityIdentifier("cover-finish-painted")
+                .buttonStyle(MobileCoverChipStyle(selected: artist.steering.studioPrint))
+                .accessibilityHint("Prints Apple Intelligence’s cover in these inks and this finish.")
+                .accessibilityAddTraits(artist.steering.studioPrint ? .isSelected : [])
+                .accessibilityIdentifier("cover-finish-studio-print")
             }
         }
     }
 
     private func chip(_ title: String, selected: Bool, id: String, palette: CoverPalette? = nil,
-                      change: @escaping (inout CoverGuidance) -> Void) -> some View {
+                      change: @escaping (inout CoverSteering) -> Void) -> some View {
         Button {
             guard !selected else { return }
             steer(change)
@@ -295,7 +299,7 @@ struct MobileCoverGuidance: View {
                 .accessibilityLabel("More like")
                 .accessibilityHint("Describe how the cover should change.")
                 .accessibilityIdentifier("cover-nudge")
-            if nudge.trimmingCharacters(in: .whitespacesAndNewlines) != artist.guidance.trimmedNudge {
+            if nudge.trimmingCharacters(in: .whitespacesAndNewlines) != artist.steering.trimmedNudge {
                 Button("Ask Apple Intelligence", systemImage: "arrow.up.circle.fill", action: sendNudge)
                     .labelStyle(.iconOnly)
                     .font(.title3)
@@ -329,17 +333,17 @@ struct MobileCoverGuidance: View {
 
     private func steered(_ facet: Facet) -> Bool {
         switch facet {
-        case .mood: artist.guidance.mood != nil
-        case .inks: artist.guidance.palette != nil
-        case .motif: artist.guidance.motif != nil
-        case .finish: artist.guidance.texture != nil || artist.guidance.includesPainted
+        case .mood: artist.steering.mood != nil
+        case .inks: artist.steering.palette != nil
+        case .motif: artist.steering.motif != nil
+        case .finish: artist.steering.texture != nil || artist.steering.studioPrint
         }
     }
 
-    private func steer(_ change: (inout CoverGuidance) -> Void) {
-        var guidance = artist.guidance
+    private func steer(_ change: (inout CoverSteering) -> Void) {
+        var guidance = artist.steering
         change(&guidance)
-        guidance.nudge = artist.guidance.nudge
+        guidance.nudge = artist.steering.nudge
         artist.steer(guidance)
         steers += 1
     }
@@ -347,8 +351,8 @@ struct MobileCoverGuidance: View {
     private func sendNudge() {
         nudging = false
         let words = nudge.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard words != artist.guidance.trimmedNudge else { return }
-        var guidance = artist.guidance
+        guard words != artist.steering.trimmedNudge else { return }
+        var guidance = artist.steering
         guidance.nudge = words
         artist.steer(guidance)
         steers += 1
@@ -357,7 +361,7 @@ struct MobileCoverGuidance: View {
     // MARK: Actions
 
     @ViewBuilder private func actions(fill: Bool, compact: Bool) -> some View {
-        if !treating {
+        if artist.controls.contains(.tryAgain) {
             Button {
                 artist.tryAgain()
             } label: {
@@ -369,8 +373,10 @@ struct MobileCoverGuidance: View {
             .disabled(artist.isWorking || artist.spec == nil)
             // Compact shows only the glyph, so the name is given outright.
             .accessibilityLabel("Try again")
-            .accessibilityHint("Presses a fresh set in the same direction.")
+            .accessibilityHint(artist.route == .playground ? "Starts Image Playground again from a fresh sleeve." : "Makes a fresh set in the same direction.")
             .accessibilityIdentifier("cover-try-again")
+        }
+        if artist.controls.contains(.remix) {
             Button {
                 if let selected { artist.remix(candidate: selected) }
             } label: {
@@ -384,15 +390,17 @@ struct MobileCoverGuidance: View {
             .accessibilityHint("Keeps this cover’s composition and varies its details.")
             .accessibilityIdentifier("cover-remix")
         }
-        Button {
-            if let selected { use(selected) }
-        } label: {
-            Label("Use cover", systemImage: "checkmark")
-                .frame(maxWidth: fill || treating ? .infinity : nil)
+        if artist.controls.contains(.useCover) {
+            Button {
+                if let selected { use(selected) }
+            } label: {
+                Label("Use cover", systemImage: "checkmark")
+                    .frame(maxWidth: fill || treating ? .infinity : nil)
+            }
+            .buttonStyle(MobileStudioButtonStyle(.primary))
+            .disabled(selected == nil)
+            .accessibilityIdentifier("cover-use")
         }
-        .buttonStyle(MobileStudioButtonStyle(.primary))
-        .disabled(selected == nil)
-        .accessibilityIdentifier("cover-use")
     }
 }
 

@@ -107,7 +107,7 @@ struct CoverSpec: Equatable, Hashable, Sendable {
     }
 
     /// The spec with the musician's steering applied over what Apple Intelligence chose.
-    func applying(_ guidance: CoverGuidance) -> CoverSpec {
+    func applying(_ guidance: CoverSteering) -> CoverSpec {
         var spec = self
         if let mood = guidance.mood { spec.mood = mood }
         if let palette = guidance.palette { spec.palette = palette }
@@ -124,9 +124,9 @@ struct CoverSpec: Equatable, Hashable, Sendable {
         return spec
     }
 
-    /// The guidance chips as Apple Intelligence filled them, for the crate to start from.
-    var guidance: CoverGuidance {
-        CoverGuidance(mood: mood, palette: palette, motif: motif, composition: composition, texture: texture)
+    /// The steering chips as Apple Intelligence filled them, for the crate to start from.
+    var steering: CoverSteering {
+        CoverSteering(mood: mood, palette: palette, motif: motif, composition: composition, texture: texture)
     }
 
     /// A spec from the tags and description alone: for the Debug stand-in, for tests and wherever the language model
@@ -345,8 +345,9 @@ struct CoverInk: Equatable, Hashable, Sendable {
 }
 
 /// The musician's steering over the art direction: any chip they set wins over what Apple Intelligence chose, and
-/// `nudge` ("more like…") asks it to think again.
-struct CoverGuidance: Equatable, Hashable, Sendable {
+/// `nudge` ("more like…") asks it to think again. `CoverGuidance` turns each choice into a concept for Image
+/// Playground as well.
+struct CoverSteering: Equatable, Hashable, Sendable {
     var mood: CoverSpec.Mood?
     var palette: CoverPalette?
     var motif: CoverSpec.Motif?
@@ -354,22 +355,23 @@ struct CoverGuidance: Equatable, Hashable, Sendable {
     var texture: CoverSpec.Texture?
     /// Free words such as "more like a postcard from the seaside". Empty for none.
     var nudge: String
-    /// Ask Image Playground for painted candidates too, where it can draw.
-    var includesPainted: Bool
+    /// The "Studio print" finish: the press's ink treatment over an image Apple Intelligence drew. Off by default, so
+    /// generated covers arrive as drawn.
+    var studioPrint: Bool
 
     init(mood: CoverSpec.Mood? = nil, palette: CoverPalette? = nil, motif: CoverSpec.Motif? = nil,
          composition: CoverSpec.Composition? = nil, texture: CoverSpec.Texture? = nil, nudge: String = "",
-         includesPainted: Bool = false) {
+         studioPrint: Bool = false) {
         self.mood = mood
         self.palette = palette
         self.motif = motif
         self.composition = composition
         self.texture = texture
         self.nudge = nudge
-        self.includesPainted = includesPainted
+        self.studioPrint = studioPrint
     }
 
-    static let none = CoverGuidance()
+    static let none = CoverSteering()
 
     var trimmedNudge: String { nudge.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
@@ -395,17 +397,31 @@ enum CoverSpecPrompt {
         colour, rain on a window or stars. grid is a Swiss grid of modules.
         Textures: halftone is printed dots, for lofi and retro. grain is film grain. riso is two-ink offset print, \
         for punk and indie. clean is smooth, for ambient and electronic.
+        The subject and phrases are concrete visual concepts an image generator will draw: short noun phrases of 2 to \
+        6 words naming things that can be seen, such as objects, places, weather, light and colour. When the song has \
+        lyrics, take one or two of their most vivid images.
         Never describe people, faces, hands or bodies, and never ask for text, lettering, titles, signs or logos.
         """
 
-    static func make(_ brief: CoverBrief, guidance: CoverGuidance) -> String {
+    static func make(_ brief: CoverBrief, steering guidance: CoverSteering) -> String {
         var lines = ["Art-direct the sleeve for this song."]
+        let title = brief.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let description = brief.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty, title != description { lines.append("Title: \(title.prefix(120))") }
         if !description.isEmpty { lines.append("Song description: \(description.prefix(500))") }
         let tags = brief.tags.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !tags.isEmpty { lines.append("Style: \(tags.prefix(10).joined(separator: ", "))") }
+        switch CoverGuidance.tempo(tags: brief.tags, description: brief.description) {
+        case .fast?: lines.append("Tempo: fast and driving")
+        case .slow?: lines.append("Tempo: slow and unhurried")
+        case nil: break
+        }
+        let sound = brief.sound.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sound.isEmpty { lines.append("Rendered with the musician's own sound \"\(sound.prefix(60))\"; let its name colour the mood, never draw it.") }
         let lyrics = CoverConceptPrompt.lyricExcerpt(brief.lyrics)
         if !lyrics.isEmpty { lines.append("Lyrics (excerpt):\n\(lyrics)") }
+        let images = CoverGuidance.lyricImages(in: brief.lyrics)
+        if !images.isEmpty { lines.append("Vivid images in the lyrics: \(images.joined(separator: "; "))") }
         var wishes: [String] = []
         if let mood = guidance.mood { wishes.append("mood \(mood.rawValue)") }
         if let palette = guidance.palette { wishes.append("palette \(palette.rawValue)") }
@@ -438,7 +454,7 @@ struct GeneratedCoverSpec {
     var mood: String
     @Guide(description: "One evocative lowercase line of 4 to 9 words describing the image")
     var caption: String
-    @Guide(description: "Short visual phrases of 2 to 7 words: subject, setting, light, colours", .count(3...4))
+    @Guide(description: "Concrete visual concepts for an image generator: noun phrases of 2 to 6 words for the setting, details, light and colours, with no people and no text", .count(3...4))
     var phrases: [String]
 }
 

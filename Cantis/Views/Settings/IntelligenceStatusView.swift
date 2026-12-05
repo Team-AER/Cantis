@@ -89,12 +89,15 @@ struct IntelligenceStatus: Equatable {
         switch capability {
         case .unknown:
             IntelligenceStatus(lamp: .checking, title: "Checking…", detail: "Finding out what this Mac can draw.")
+        case .automatic:
+            IntelligenceStatus(lamp: .ready, title: "Automatic",
+                               detail: "Apple Intelligence draws covers from each take’s lyrics, brief and style, and new takes can get one as they render.")
+        case .playground:
+            IntelligenceStatus(lamp: .ready, title: "Image Playground",
+                               detail: "Covers are drawn in Image Playground inside the cover desk, seeded from the take. It needs you there, so new takes get a studio print you can redraw.")
         case .pressed:
-            IntelligenceStatus(lamp: .ready, title: "Ready",
-                               detail: "Apple Intelligence art-directs each sleeve and Cantis presses it in the studio’s inks.")
-        case .pressedAndPainted:
-            IntelligenceStatus(lamp: .ready, title: "Ready, with painted covers",
-                               detail: "Sleeves are pressed in the studio’s inks, and Image Playground can paint them too.")
+            IntelligenceStatus(lamp: .partial, title: "Studio prints only",
+                               detail: "Image Playground isn’t available on this Mac, so Apple Intelligence art-directs and Cantis presses each cover. To draw covers, turn on Apple Intelligence in System Settings and let Image Playground finish downloading.")
         case .unavailable(let issue):
             IntelligenceStatus(lamp: issue.kind == .modelNotReady ? .checking : .off, title: issue.title,
                                detail: issue.recovery ?? issue.message)

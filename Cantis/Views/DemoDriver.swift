@@ -53,7 +53,10 @@ import UniformTypeIdentifiers
 ///   the next.
 ///   `--ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:<words>` then steers the crate,
 ///   `--ui-demo-cover-use <m>` chooses the mth candidate (default 1), `--ui-demo-cover-remix` remixes it first, and
-///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover.
+///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover. On the Image Playground route the desk
+///   holds Image Playground seeded (steering gives it a new revision; `print:on` turns on the studio print finish);
+///   `--ui-demo-cover-playground-done <image path>` hands it an image as its Done would. Add
+///   `--ui-cover-capability <automatic|playground|pressed>` to choose the route (see `IntelligenceDemo`).
 /// - `--ui-demo-cover-gallery`: presses four candidates for each of nine briefs (with the real art direction unless
 ///   `--ui-demo-intelligence`) into a temporary folder and prints its path.
 /// - `--ui-demo-remove-cover <n>`: after everything above, removes the nth take's cover.
@@ -247,12 +250,19 @@ enum DemoDriver {
         guard let session = intelligence.session else { return reportIntelligence("cover", "no session") }
         _ = await waitFor(90) { !intelligence.artist.isWorking }
         let artist = intelligence.artist
-        reportIntelligence("cover direction", describeSpec(artist.spec) + " state=\(artist.state) candidates=\(artist.candidates.count)")
+        reportIntelligence("cover direction", describeSpec(artist.spec) + " route=\(artist.route) state=\(artist.state) candidates=\(artist.candidates.count) note=\(artist.note ?? "none")")
+        if let plan = artist.plan {
+            reportIntelligence("cover plan", "genre=\(plan.genre.rawValue) style=\(plan.style.rawValue) caption=\"\(plan.caption)\" source=\(artist.source.map { "\($0.width)px" } ?? "none") concepts=\(plan.concepts)")
+        }
+        if artist.route == .playground {
+            await playground(intelligence, session: session, take: take, index: index)
+            return
+        }
         guard artist.candidates.count > 0 else { return }
         // --ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:a postcard from the seaside
         if let steering = value(after: "--ui-demo-cover-steer") {
             try? await Task.sleep(for: .seconds(1.6))
-            var guidance = artist.guidance
+            var guidance = artist.steering
             for item in steering.split(separator: ",") {
                 let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { continue }
@@ -288,6 +298,47 @@ enum DemoDriver {
         reportIntelligence("cover used", "on take \(index): \(take.coverURL?.lastPathComponent ?? "not saved")")
         _ = await waitFor(8) { intelligence.session == nil }
         try? await Task.sleep(for: .seconds(1))
+    }
+
+    /// The Image Playground route: steers once if asked (which gives the embedded controller a new revision), then
+    /// either holds the seeded desk for a capture, or, with `--ui-demo-cover-playground-done <image path>`, hands that
+    /// image to the desk the way Image Playground's Done does, so the develop and save can be seen without a click.
+    @MainActor private static func playground(_ intelligence: StudioIntelligence, session: TakeCoverSession, take: GeneratedTrack,
+                                              index: Int) async {
+        let artist = intelligence.artist
+        if let steering = value(after: "--ui-demo-cover-steer") {
+            try? await Task.sleep(for: .seconds(1.6))
+            var steered = artist.steering
+            for item in steering.split(separator: ",") {
+                let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                switch parts[0] {
+                case "mood": steered.mood = CoverSpec.Mood(rawValue: parts[1])
+                case "palette": steered.palette = CoverPalette(rawValue: parts[1])
+                case "motif": steered.motif = CoverSpec.Motif(rawValue: parts[1])
+                case "texture": steered.texture = CoverSpec.Texture(rawValue: parts[1])
+                case "print": steered.studioPrint = parts[1] == "on"
+                case "nudge": steered.nudge = parts[1]
+                default: break
+                }
+            }
+            let before = artist.revision
+            artist.steer(steered)
+            _ = await waitFor(60) { artist.state == .inPlayground && artist.revision != before }
+            reportIntelligence("cover playground steered", "revision \(before) → \(artist.revision) concepts=\(artist.plan?.concepts ?? [])")
+        }
+        guard let path = value(after: "--ui-demo-cover-playground-done") else {
+            return reportIntelligence("cover playground", "seeded, revision \(artist.revision); waiting for Done in Image Playground")
+        }
+        try? await Task.sleep(for: .seconds(6))
+        guard let image = TakeCoverFile.load(URL(filePath: path), maxPixelSize: TakeCoverFile.maximumSide),
+              let candidate = await artist.adopt(playgroundImage: image) else {
+            return reportIntelligence("cover playground", "couldn't read \(path)")
+        }
+        session.selection = candidate.id
+        intelligence.use(candidate)
+        reportIntelligence("cover used", "on take \(index) from Image Playground: \(take.coverURL?.lastPathComponent ?? "not saved")")
+        _ = await waitFor(8) { intelligence.session == nil }
     }
 
     /// Briefs across styles for `--ui-demo-cover-gallery`.
@@ -345,8 +396,9 @@ enum DemoDriver {
     private static func describe(_ capability: CoverArtist.Capability) -> String {
         switch capability {
         case .unknown: "unknown"
+        case .automatic: "automatic"
+        case .playground: "playground"
         case .pressed: "pressed"
-        case .pressedAndPainted: "pressedAndPainted"
         case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
         }
     }

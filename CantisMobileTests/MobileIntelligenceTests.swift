@@ -118,7 +118,7 @@ final class MobileIntelligenceTests: XCTestCase {
         XCTAssertEqual(intelligence.artist.candidates.count, CoverArtist.candidateCount)
         XCTAssertTrue(intelligence.artist.candidates.allSatisfy { $0.source == .pressed })
 
-        var guidance = intelligence.artist.guidance
+        var guidance = intelligence.artist.steering
         guidance.palette = .neonDusk
         intelligence.artist.steer(guidance)
         try await waitUntil(timeout: 20) { intelligence.artist.state == .finished }
@@ -461,7 +461,7 @@ final class MobileIntelligenceTests: XCTestCase {
     private static func covers(capability: CoverArtist.Capability = .pressed) -> CoverEngine {
         CoverEngine(prepare: { capability },
                     direct: { brief, _ in CoverSpec.fallback(for: brief) },
-                    paint: { _, _ in AsyncThrowingStream { $0.finish() } })
+                    generate: { _, _, _ in AsyncThrowingStream { $0.finish() } })
     }
 
     nonisolated private static func image(side: Int = 16) -> CGImage {

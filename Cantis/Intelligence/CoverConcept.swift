@@ -1,18 +1,22 @@
 import Foundation
 
-/// What the musician has given the cover artist: the same brief, tags and lyrics the take was made from.
+/// What the musician has given the cover artist: the same brief, tags and lyrics the take was made from, its title
+/// and the personal sound it was rendered with, if any. `CoverGuidance` turns these into Image Playground's concepts.
 struct CoverBrief: Equatable, Sendable {
     var description: String
     var tags: [String]
     var lyrics: String
-    /// The take's title, which seeds the stand-in covers and names the Image Playground sheet's subject.
+    /// The take's title, which seeds the covers so each take keeps its own.
     var title: String
+    /// The personal sound or version the take used, such as "Velvet tape · v2". Empty for none.
+    var sound: String
 
-    init(description: String, tags: [String] = [], lyrics: String = "", title: String = "") {
+    init(description: String, tags: [String] = [], lyrics: String = "", title: String = "", sound: String = "") {
         self.description = description
         self.tags = tags
         self.lyrics = lyrics
         self.title = title
+        self.sound = sound
     }
 }
 

@@ -18,8 +18,9 @@ import FoundationModels
 ///   there. `prewarmLyrics()` loads Apple's model when the lyrics come into view.
 /// - Covers: `artist` serves the one take page whose desk is open (`deskTake`). `openDesk(for:)` and `requestDesk`
 ///   start it; `setCover(_:for:actionName:undoManager:)` changes the take's cover through `MobileStudio`, undoably.
-/// - New takes: with `coverEachTake` on and covers automatic, `renderStarted(_:)` asks `pressArtist` for one cover
-///   while the take renders. A cover ready when the take finishes waits for Compose's pressing to come to rest
+/// - New takes: with `coverEachTake` on, `renderStarted(_:)` asks `pressArtist` for one cover while the take renders:
+///   drawn by Apple Intelligence where it can draw unattended, otherwise a studio print, after which the take page
+///   offers to draw one with Image Playground (`suggestsDrawnCover(_:)`). A cover ready when the take finishes waits for Compose's pressing to come to rest
 ///   (`applyPressedCover(_:)`), so the jacket cross-develops into it before the sleeve is handed to the pill; with
 ///   no pressing on screen it goes straight onto the take.
 @MainActor @Observable
@@ -41,13 +42,26 @@ final class MobileIntelligence {
         return true
     }
 
-    /// Whether Apple Intelligence can make covers on this device: art-directed by Foundation Models and pressed by
-    /// Cantis, wherever Foundation Models works. Covers are always made inside Cantis, guided by the musician; Apple's
-    /// Image Playground sheet is never offered in its place.
+    /// Whether Apple Intelligence can make covers on this device: drawn by Image Playground (automatically, or
+    /// embedded in the take page's desk), or art-directed and pressed by Cantis where image generation isn't here.
+    /// Covers are always made inside the desk; Image Playground is never presented as a sheet of its own.
     var offersCovers: Bool { artist.capability.canMake }
 
-    /// Whether a new take can have a cover made for it while it renders.
+    /// Whether a new take can have a cover made for it while it renders: drawn where Image Playground can draw
+    /// unattended, a studio print otherwise.
     var coversAreAutomatic: Bool { offersCovers }
+
+    /// New takes that got a studio print while they rendered because Image Playground can't draw unattended here.
+    private(set) var printedTakes: Set<UUID> = []
+
+    /// Whether a take's page should offer to draw it an Apple Intelligence cover in Image Playground.
+    func suggestsDrawnCover(_ id: UUID) -> Bool {
+        artist.capability == .playground && printedTakes.contains(id) && deskTake != id
+    }
+
+    func dismissDrawnCoverSuggestion(_ id: UUID) {
+        printedTakes.remove(id)
+    }
 
     // MARK: Lyrics
 
@@ -286,8 +300,9 @@ final class MobileIntelligence {
         CoverBrief(description: take.prompt, tags: take.libraryTags, lyrics: take.lyrics, title: take.libraryTitle)
     }
 
-    /// Opens a take's desk and starts drawing candidates into its crate.
+    /// Opens a take's desk: Image Playground draws into it, or candidates are drawn or pressed into its crate.
     func openDesk(for take: RenderMeasurement) {
+        printedTakes.remove(take.id)
         if deskTake != take.id {
             artist.reset()
         }
@@ -428,6 +443,7 @@ final class MobileIntelligence {
         guard studio.history.first(where: { $0.id == id })?.coverURL == nil else { return }
         try studio.setCover(data: data, forTake: id)
         warm(id)
+        if artist.capability == .playground { printedTakes.insert(id) }
         let title = studio.history.first { $0.id == id }?.libraryTitle ?? "the new take"
         Self.announce("Cover added to \(title).")
     }
@@ -464,7 +480,7 @@ final class MobileIntelligence {
               artist.capability.canMake else { return }
         let id = take.id
         pressTake = id
-        pressArtist.make(coverBrief(for: take))
+        pressArtist.make(coverBrief(for: take), route: artist.capability.unattendedRoute)
         #if DEBUG
         let started = ContinuousClock.now
         #endif
@@ -555,8 +571,9 @@ final class MobileIntelligence {
     static func describe(_ capability: CoverArtist.Capability) -> String {
         switch capability {
         case .unknown: "checking"
-        case .pressed: "pressed"
-        case .pressedAndPainted: "pressed and painted"
+        case .automatic: "automatic"
+        case .playground: "image playground"
+        case .pressed: "studio prints"
         case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
         }
     }
@@ -605,7 +622,7 @@ extension MobileIntelligence {
         static var autoCoverTreat: String? { option("--ui-auto-cover-treat") }
 
         /// `--ui-auto-cover-steer` read onto guidance, or nil when absent.
-        static func autoCoverSteer(_ guidance: CoverGuidance) -> CoverGuidance? {
+        static func autoCoverSteer(_ guidance: CoverSteering) -> CoverSteering? {
             guard let text = option("--ui-auto-cover-steer") else { return nil }
             var guidance = guidance
             for pair in text.split(separator: ",") {

@@ -73,7 +73,9 @@ private struct GeneralSettingsPane: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Make a cover for each new take", isOn: Bindable(viewModel).coverEachTake)
                                 .toggleStyle(.checkbox)
-                            Text("Pressed while the take renders, then printed onto its jacket.")
+                            Text(intelligence.coverCapability.drawsUnattended
+                                 ? "Drawn by Apple Intelligence while the take renders, then developed onto its jacket."
+                                 : "A studio print pressed while the take renders. Image Playground can’t draw unattended, so the take then offers an Apple Intelligence cover.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

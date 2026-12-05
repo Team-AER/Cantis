@@ -10,8 +10,25 @@ import Foundation
 ///
 /// `--ui-demo-intelligence-issue <kind>` makes both report that `IntelligenceIssue.Kind` instead (for example
 /// `appleIntelligenceOff` or `imagesNotSupported`), to check the unavailable states.
+///
+/// `--ui-cover-capability <automatic|playground|pressed>` makes the cover desk take that path, with or without the
+/// stand-ins: `playground` embeds the real Image Playground (where the device has it), `pressed` shows studio prints
+/// with their note, and `automatic` draws stand-in covers into the crate under `--ui-demo-intelligence` (or tries the
+/// real `ImageCreator`, falling back to studio prints where it can't work).
 enum IntelligenceDemo {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-intelligence") }
+
+    /// The cover capability `--ui-cover-capability` asks for.
+    static var forcedCoverCapability: CoverArtist.Capability? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--ui-cover-capability"), index + 1 < arguments.count else { return nil }
+        return switch arguments[index + 1] {
+        case "automatic": .automatic
+        case "playground": .playground
+        case "pressed": .pressed
+        default: nil
+        }
+    }
 
     /// The issue a launch argument asks the stand-ins to report.
     static var forcedIssue: IntelligenceIssue? {
@@ -151,21 +168,38 @@ enum IntelligenceDemo {
     // MARK: Covers
 
     /// The art direction comes from canned specs shaped by the tags (and nudged by the musician's words); the press
-    /// that renders them is Cantis's real one, so the stand-in covers are the real covers.
+    /// that renders them is Cantis's real one. Automatic covers are stand-ins: the source sleeve re-pressed in the
+    /// plan's inks with a clean finish, one every second or so, so the crate fills as it would.
     static let coverEngine = CoverEngine(
         prepare: {
             try? await Task.sleep(for: .milliseconds(300))
             if let issue = forcedIssue {
-                // Image Playground's issues only take painting away; anything else takes covers away.
+                // Image Playground's issues only take image generation away; anything else takes covers away.
                 return [.imagesNotSupported, .imagesUnavailable, .imagesNeedPerson].contains(issue.kind) ? .pressed : .unavailable(issue)
             }
             return .pressed
         },
-        direct: { brief, guidance in
+        direct: { brief, steering in
             try await Task.sleep(for: .milliseconds(1_100))
-            return nudged(CoverSpec.fallback(for: brief), by: guidance.trimmedNudge)
+            return nudged(CoverSpec.fallback(for: brief), by: steering.trimmedNudge)
         },
-        paint: { _, _ in AsyncThrowingStream { $0.finish(throwing: IntelligenceIssue(.imagesNotSupported)) } })
+        generate: { plan, _, limit in
+            let (stream, continuation) = AsyncThrowingStream<CoverEngine.Image, Error>.makeStream()
+            let task = Task.detached {
+                for index in 0..<limit {
+                    try? await Task.sleep(for: .milliseconds(900))
+                    guard !Task.isCancelled else { break }
+                    var spec = plan.source.spec
+                    spec.texture = .clean
+                    if let image = CoverPress.render(spec, seed: plan.source.seed &+ UInt64(index + 1), variant: (index + 1) % CoverPress.variants) {
+                        continuation.yield(CoverEngine.Image(image: image))
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+            return stream
+        })
 
     /// A "more like…" nudge read the simple way: words naming a motif, palette, mood or texture choose it.
     static func nudged(_ spec: CoverSpec, by nudge: String) -> CoverSpec {
