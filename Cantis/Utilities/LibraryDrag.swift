@@ -47,6 +47,16 @@ enum LibraryDrag {
         guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else { return nil }
         return url
     }
+
+    /// The takes and recordings a pasteboard holds from Library, one per pasteboard item that carries the private type.
+    static func items(on pasteboard: NSPasteboard) -> [(url: URL, isRecording: Bool)] {
+        let library = NSPasteboard.PasteboardType(UTType.libraryItem.identifier)
+        let recording = NSPasteboard.PasteboardType(UTType.libraryRecording.identifier)
+        return (pasteboard.pasteboardItems ?? []).compactMap { item in
+            guard let url = item.data(forType: library).flatMap(libraryURL(from:)) else { return nil }
+            return (url, item.types.contains(recording))
+        }
+    }
 }
 
 /// The pasteboard item for one Library drag: a file promise for other apps, plus private types for Cantis.

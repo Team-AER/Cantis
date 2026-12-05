@@ -77,9 +77,8 @@ struct MusicEditorView: View {
                     .padding(8).allowsHitTesting(false)
             }
         }
-        .onDrop(of: AudioDropDelegate.types, delegate: AudioDropDelegate(enabled: !model.busy, targeted: { isTargeted = $0 }) { audio, _ in
-            model.importFiles(audio)
-        })
+        .onDrop(of: AudioDropDelegate.types, delegate: pageDrop)
+        .studioDemoDropTarget("mix-page", pageDrop)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): model.importFiles(urls)
@@ -353,6 +352,13 @@ struct MusicEditorView: View {
             .onDrop(of: AudioDropDelegate.types, delegate: laneDrop)
             .studioDemoDropTarget("mix-lanes", laneDrop)
         }.disabled(model.busy)
+    }
+
+    /// Anywhere on the page, including an empty mix: the audio is added after the last track.
+    private var pageDrop: AudioDropDelegate {
+        AudioDropDelegate(enabled: !model.busy, targeted: { isTargeted = $0 }) { audio, _ in
+            model.importFiles(audio)
+        }
     }
 
     private var laneDrop: AudioDropDelegate {

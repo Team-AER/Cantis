@@ -110,7 +110,7 @@ struct ContentView: View {
                                    recordings: recordings, editor: editor, settings: settings, context: modelContext,
                                    openSettings: openSettings)
             await DemoMouse.run(.init(sidebar: sidebarViewModel, history: historyViewModel, recordings: recordings,
-                                      editor: editor, player: player))
+                                      editor: editor, player: player, draft: generationViewModel))
         }
         #endif
         .task {
