@@ -18,8 +18,9 @@ struct RecentListView: View {
                     Button {
                         if sidebar.selectedSection?.offersPlayer == false { sidebar.selectedSection = .history }
                         didChoose()
+                        history.collection = .takes
                         history.selectedTrack = track
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebar.showPlayer = true }
+                        withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebar.showPlayer = true }
                     } label: {
                         HStack(spacing: 9) {
                             RecordSleeve(name: track.title, tags: track.tags, lifted: selected)

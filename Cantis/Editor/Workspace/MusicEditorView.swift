@@ -70,18 +70,15 @@ struct MusicEditorView: View {
             .studioPageWidth()
         }
         .background(StudioPalette.backdrop)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showingMixer)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: showingMixer)
         .overlay {
             if isTargeted {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.ink, style: .init(lineWidth: 2, dash: [6, 4]))
                     .padding(8).allowsHitTesting(false)
             }
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard !model.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-            model.importFiles(urls)
-            return true
-        } isTargeted: { isTargeted = $0 }
+        .onDrop(of: AudioDropDelegate.types, delegate: pageDrop)
+        .studioDemoDropTarget("mix-page", pageDrop)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): model.importFiles(urls)
@@ -112,7 +109,7 @@ struct MusicEditorView: View {
                 }
             }
         }
-        .alert("Music editor", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+        .alert("Mix editor", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .alert("Move mix to Trash?", isPresented: Binding(
@@ -138,7 +135,7 @@ struct MusicEditorView: View {
     }
 
     private var header: some View {
-        StudioPageIntroduction(lead: "Music", accent: "editor.") {
+        StudioMasthead(lead: "Mix", accent: "editor.") {
             if model.session.tracks.isEmpty {
                 Text("Arrange recordings, stems, and generated tracks.")
                     .foregroundStyle(.secondary)
@@ -199,7 +196,7 @@ struct MusicEditorView: View {
             Button("Generate…", systemImage: "waveform.badge.plus") { generate(nil, false) }
                 .accessibilityIdentifier("editor-generate")
             Menu {
-                Button("Check mix…", systemImage: "waveform.path") {
+                Button("Mix check…", systemImage: "waveform.path") {
                     model.endMixAudition()
                     mixCheck = MixCheckRequest(trackID: model.selectedID, position: model.playback.position)
                 }.accessibilityIdentifier("editor-check-mix")
@@ -219,7 +216,7 @@ struct MusicEditorView: View {
                 .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 Button("Add audio…", systemImage: "folder") { importing = true }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier("editor-import")
+                    .buttonStyle(.studioPrimary).accessibilityIdentifier("editor-import")
                 Button("Generate a track…", systemImage: "waveform.badge.plus") { generate(nil, false) }
                     .accessibilityIdentifier("editor-generate")
             }.controlSize(.large).disabled(model.busy)
@@ -245,6 +242,7 @@ struct MusicEditorView: View {
                     .buttonStyle(.plain).accessibilityLabel("Return to start").help("Return to start")
                 Button(action: model.togglePlayback) {
                     Image(systemName: model.isPlaybackRequested ? "pause.fill" : "play.fill")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 32)
                         .foregroundStyle(.black).background(.white, in: .circle)
                 }.buttonStyle(.plain)
@@ -253,14 +251,13 @@ struct MusicEditorView: View {
                     .keyboardShortcut(.space, modifiers: [])
                 Text(time)
                     .font(.callout.monospacedDigit().weight(.semibold)).frame(minWidth: 31).accessibilityHidden(true)
-                Slider(value: Binding(get: { seekDraft ?? model.playback.position }, set: { value in
+                StudioSlider("Playback position", value: Binding(get: { seekDraft ?? model.playback.position }, set: { value in
                     if isSeeking { seekDraft = value } else { model.seek(value) }
-                }), in: 0...max(0.001, model.session.duration)) { editing in
+                }), in: 0...max(0.001, model.session.duration), style: .time,
+                    valueText: "\(time) of \(PlayerTime.string(model.session.duration))") { editing in
                     isSeeking = editing
                     if !editing, let target = seekDraft { model.seek(target); seekDraft = nil }
                 }
-                .accessibilityLabel("Playback position")
-                .accessibilityValue("\(time) of \(PlayerTime.string(model.session.duration))")
                 Text(PlayerTime.string(model.session.duration)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 EditorOutputMeter(left: model.playback.leftPeak, right: model.playback.rightPeak)
@@ -350,7 +347,31 @@ struct MusicEditorView: View {
             }
             .coordinateSpace(.named(trackReorderSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
+            // Audio dropped on the lanes lands between them: the hovered half of a lane shows the
+            // insertion line, and a drop below the last lane adds to the end.
+            .onDrop(of: AudioDropDelegate.types, delegate: laneDrop)
+            .studioDemoDropTarget("mix-lanes", laneDrop)
         }.disabled(model.busy)
+    }
+
+    /// Anywhere on the page, including an empty mix: the audio is added after the last track.
+    private var pageDrop: AudioDropDelegate {
+        AudioDropDelegate(enabled: !model.busy, targeted: { isTargeted = $0 }) { audio, _ in
+            model.importFiles(audio)
+        }
+    }
+
+    private var laneDrop: AudioDropDelegate {
+        AudioDropDelegate(enabled: !model.busy, hover: { location in
+            let target = location.flatMap { insertion(at: $0, moving: []) }
+            if target != trackInsertion { trackInsertion = target }
+        }) { audio, location in
+            let target = insertion(at: location, moving: [])
+            let index = target.flatMap { target in
+                trackIDs.firstIndex(of: target.trackID).map { $0 + (target.edge == .bottom ? 1 : 0) }
+            }
+            model.importFiles(audio, at: index)
+        }
     }
 
     private func updateTrackDrag(_ drag: EditorTrackDrag, moving ids: Set<UUID>) {
@@ -361,7 +382,7 @@ struct MusicEditorView: View {
         case .dropped(let location):
             trackInsertion = nil
             guard let target = insertion(at: location, moving: ids) else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+            withAnimation(reduceMotion ? nil : StudioMotion.quick) {
                 model.reorderTracks(ids, beside: target.trackID, after: target.edge == .bottom)
             }
         case .cancelled:
@@ -615,13 +636,13 @@ struct MusicEditorView: View {
                 Spacer()
                 Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Slider(value: Binding(get: {
+            StudioSlider("\(track.name) \(label)", value: Binding(get: {
                 let current = model.session.tracks.first { $0.id == track.id } ?? track
                 return pan ? current.pan : current.gainDB
             }, set: { value in
                 model.update(track.id) { edit in if pan { edit.pan = value } else { edit.gainDB = value } }
-            }), in: pan ? -1...1 : min(-60, track.gainDB)...max(12, track.gainDB), onEditingChanged: model.adjusting)
-            .accessibilityLabel("\(track.name) \(label)").accessibilityValue(detail)
+            }), in: pan ? -1...1 : min(-60, track.gainDB)...max(12, track.gainDB), detent: 0, fill: .fromDetent,
+                valueText: detail, onEditingChanged: model.adjusting)
         }
     }
 

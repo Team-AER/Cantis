@@ -26,22 +26,24 @@ struct ParameterControlsView: View {
             if !isLayer { MusicModelPicker() }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 205), spacing: 24, alignment: .leading)],
                       alignment: .leading, spacing: 18) {
-                SliderControl(label: "Variation", value: $draft.variance, range: 0...1, unit: "")
-                SliderControl(label: "Steps", value: Binding(
-                    get: { Double(draft.numSteps) },
-                    set: { draft.numSteps = Int($0.rounded()) }
-                ), range: 1...Double(variant.maxNumSteps), unit: "", step: 1)
-                if variant.respectsCFG {
-                    SliderControl(label: "CFG scale", value: $draft.cfgScale, range: 1...20, unit: "")
+                helped("More steps take longer and add detail.") {
+                    SliderControl(label: "Steps", value: Binding(
+                        get: { Double(draft.numSteps) },
+                        set: { draft.numSteps = Int($0.rounded()) }
+                    ), range: 1...Double(variant.maxNumSteps), unit: "", step: 1)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Shift").font(.callout)
-                    Picker("Schedule shift", selection: $draft.scheduleShift) {
-                        ForEach([1.0, 2.0, 3.0], id: \.self) { shift in
-                            Text(shift, format: .number.precision(.fractionLength(1))).tag(shift)
+                if variant.respectsCFG {
+                    helped("How closely to follow the brief.") {
+                        SliderControl(label: "Guidance", value: $draft.cfgScale, range: 1...20, unit: "")
+                    }
+                }
+                helped("Higher values spend more steps on overall structure.") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Schedule shift").font(.callout)
+                        StudioChips(label: "Schedule shift", options: [1.0, 2.0, 3.0], selection: $draft.scheduleShift) {
+                            $0.formatted(.number.precision(.fractionLength(1)))
                         }
                     }
-                    .pickerStyle(.segmented).labelsHidden()
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Seed").font(.callout)
@@ -62,10 +64,26 @@ struct ParameterControlsView: View {
                         .accessibilityLabel("Choose a random seed")
                         .help("Choose a random seed")
                     }
+                    helper("Same seed and brief give the same take. Leave empty for a new one each time.")
                 }
             }
         }
         .padding(.vertical, 14)
         .overlay(alignment: .top) { Rectangle().fill(StudioPalette.rule).frame(height: 1) }
+    }
+
+    /// One plain-language line under each control, shared with the mobile studio.
+    private func helped<Control: View>(_ text: String, @ViewBuilder control: () -> Control) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            control()
+            helper(text)
+        }
+    }
+
+    private func helper(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

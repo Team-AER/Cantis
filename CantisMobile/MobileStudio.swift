@@ -1,75 +1,180 @@
-import AVFAudio
 import Foundation
 import Observation
 import UIKit
 
+enum MobileComposeAudioSlot {
+    case source, reference, coverReference
+}
+
 @MainActor @Observable
 final class MobileStudio {
     private static let footprintLimit: UInt64 = 2_500_000_000
-    var preset: MobilePreset = .short
-    var profile: MobileRenderProfile = .sft { didSet { refreshModel() } }
-    var compute: MobileDecoderCompute = .gpu
-    var prompt = "A warm plucked bass"
-    var lyrics = ""
-    var seed = 44
+    private static let footprintError = "The render reached the 2.5 GB memory limit."
+    private static let draftKey = "studio.compose.draft"
+    private static let presetsKey = "studio.compose.presets"
+
+    private enum AudioSelectionError: LocalizedError {
+        case rendering, importing, missing
+
+        var errorDescription: String? {
+            switch self {
+            case .rendering: "Finish or cancel the render before choosing a recording."
+            case .importing: "Wait for the current recording to finish importing."
+            case .missing: "This recording is unavailable."
+            }
+        }
+    }
+
+    var draft: MobileComposition {
+        didSet {
+            persist(draft, key: Self.draftKey)
+            if draft.profile != oldValue.profile { refreshModel() }
+        }
+    }
+    var profile: MobileRenderProfile {
+        get { draft.profile }
+        set { draft.profile = newValue }
+    }
+    let starterPresets: [MobileNamedPreset]
+    let libraryStore: MobileLibraryStore
+    private(set) var presets: [MobileNamedPreset]
     private(set) var installed = false
+    private(set) var turboInstalled = false
     private(set) var active: RenderMeasurement?
+    private(set) var renderProgress: GenerationProgress?
+    private(set) var latestResultID: UUID?
     private(set) var history: [RenderMeasurement] = []
+    private(set) var recordingsRevision = 0
+    private(set) var importingAudio = false
+    private(set) var cancelling = false
     var message: String?
-    private var task: Task<Void, Never>?
-    private var timer: Task<Void, Never>?
-    private var started = 0.0
-    private var player: AVAudioPlayer?
-    private var initialized = false
-    private var memoryLimitReached = false
+    /// Text typed in the style tag field that has not become a chip yet. It counts toward
+    /// validation and joins the draft's tags before a render starts.
+    var pendingTag = ""
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var timer: Task<Void, Never>?
+    @ObservationIgnored private var cancellationStatus: RenderMeasurement.Status?
+    @ObservationIgnored private var started = 0.0
+    @ObservationIgnored private var initialized = false
+    @ObservationIgnored private var memoryLimitReached = false
+
+    init(defaults: UserDefaults = .standard, libraryStore: MobileLibraryStore = MobileLibraryStore()) {
+        self.defaults = defaults
+        self.libraryStore = libraryStore
+        draft = defaults.data(forKey: Self.draftKey)
+            .flatMap { try? JSONDecoder().decode(MobileComposition.self, from: $0) } ?? MobileComposition()
+        presets = defaults.data(forKey: Self.presetsKey)
+            .flatMap { try? JSONDecoder().decode([MobileNamedPreset].self, from: $0) } ?? []
+        starterPresets = MobileNamedPreset.starters()
+    }
 
     static var supportsInference: Bool {
-        #if canImport(CoreAI)
+        #if canImport(CoreAI) && !targetEnvironment(simulator)
         true
+        #elseif DEBUG
+        MobileDemoRenderer.isEnabled
         #else
         false
         #endif
+    }
+
+    var canGenerate: Bool {
+        Self.supportsInference && installed && active == nil && !importingAudio && validationIssue == nil
+    }
+
+    var validationIssue: String? {
+        // A recording might be removed in Library while this draft still references it.
+        _ = recordingsRevision
+        guard !pendingTag.isEmpty else { return draft.validationIssue }
+        var composition = draft
+        composition.addTags(from: pendingTag)
+        return composition.validationIssue
+    }
+
+    func commitPendingTag() {
+        guard !pendingTag.isEmpty else { return }
+        let text = pendingTag
+        pendingTag = ""
+        var composition = draft
+        composition.addTags(from: text)
+        if composition.tagsText != draft.tagsText { draft = composition }
     }
 
     func open() {
         guard !initialized else { refreshModel(); return }
         initialized = true
         refreshModel()
-        let fm = FileManager.default
-        let folders = (try? fm.contentsOfDirectory(at: RenderMeasurement.renders, includingPropertiesForKeys: nil)) ?? []
-        history = folders.compactMap { folder in
-            let url = folder.appending(path: "metrics.json")
-            guard let data = try? Data(contentsOf: url),
-                  var run = try? JSONDecoder().decode(RenderMeasurement.self, from: data) else { return nil }
-            if run.status == .running {
-                run.status = .interrupted
-                // Older reports may contain measurements specific to the build that produced them.
-                if var fields = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-                    fields["status"] = run.status.rawValue
-                    try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]).write(to: url, options: .atomic)
-                }
-            }
-            return run
-        }.sorted { $0.started > $1.started }
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "--decoder-compute"), i+1 < args.count,
-           let requested = MobileDecoderCompute(rawValue: args[i+1]) {
-            compute = requested
-        }
-        if let i = args.firstIndex(of: "--render-profile"), i+1 < args.count,
-           let requested = MobileRenderProfile(rawValue: args[i+1]), MobileRenderProfile.selectable.contains(requested) {
-            profile = requested
-        }
-        if let i = args.firstIndex(of: "--render-preset"), i+1 < args.count,
-           let seconds = Int(args[i+1]), let requested = MobilePreset(rawValue: seconds) {
-            preset = requested
-            start()
-        }
+        refreshHistory()
+        startFromLaunchArguments()
     }
 
+    func refreshHistory() {
+        history = RenderMeasurement.loadHistory(in: RenderMeasurement.renders, keeping: history, excluding: active?.id)
+    }
+
+    private func startFromLaunchArguments() {
+        let arguments = ProcessInfo.processInfo.arguments
+        func option(_ flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+            return arguments[index + 1]
+        }
+        let requestedProfile = option("--render-profile").flatMap(MobileRenderProfile.init(rawValue:))
+            .flatMap { MobileRenderProfile.selectable.contains($0) ? $0 : nil }
+        let requestedCompute = option("--decoder-compute").flatMap(MobileDecoderCompute.init(rawValue:))
+        if let duration = option("--render-preset").flatMap(Int.init).flatMap(MobilePreset.init(rawValue:)) {
+            // Benchmark launches retain the original prompt, seed, and model defaults.
+            var benchmark = MobileComposition()
+            benchmark.prompt = "A warm plucked bass"
+            benchmark.seedText = "44"
+            benchmark.duration = duration
+            benchmark.profile = requestedProfile ?? .sft
+            benchmark.compute = requestedCompute ?? .gpu
+            start(benchmark)
+        } else {
+            if let requestedProfile { profile = requestedProfile }
+            if let requestedCompute { draft.compute = requestedCompute }
+        }
+        #if DEBUG
+        if let brief = option(Self.autoGenerateFlag) {
+            // Fills the brief and presses Generate once the studio is on screen: the same action as the button, so
+            // a real render (or the demo renderer, when that is on) runs exactly as a tap would start it.
+            draft.mode = .text2music
+            draft.prompt = brief
+            if let length = option(Self.autoLengthFlag).flatMap(Int.init).flatMap(MobilePreset.init(rawValue:)) {
+                draft.duration = length
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                let action = MobileComposeAction(studio: self)
+                NSLog("Cantis auto-generate: %@", action.needsSetup ? "the model is not installed"
+                      : action.isEnabled ? "starting" : "Generate is unavailable")
+                action.perform(openModels: {})
+            }
+        }
+        #endif
+    }
+
+    #if DEBUG
+    /// Debug launch argument: `--ui-auto-generate "<brief>"` writes the brief and presses Generate shortly after
+    /// launch. `--ui-auto-length 15` or `30` sets the take's length.
+    static let autoGenerateFlag = "--ui-auto-generate"
+    static let autoLengthFlag = "--ui-auto-length"
+    #endif
+
     func refreshModel() {
+        #if DEBUG
+        if MobileDemoRenderer.isEnabled {
+            // The demo renderer stands in for every model.
+            turboInstalled = true
+            installed = true
+            return
+        }
+        #endif
+        turboInstalled = MobileModelFiles(profile: .turbo).isInstalled
         let files = MobileModelFiles(profile: profile)
-        installed = files.isInstalled
+        installed = profile == .turbo ? turboInstalled : files.isInstalled
         if installed {
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
@@ -77,59 +182,235 @@ final class MobileStudio {
         }
     }
 
-    func start() {
-        #if canImport(CoreAI)
-        guard task == nil, installed, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        guard let decoders = Bundle.main.url(forResource: "Decoders", withExtension: nil) else {
-            message = "The app is missing its fixed-duration decoder graphs."; return
-        }
-        player?.stop()
+    func savePreset(named name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        presets.append(MobileNamedPreset(name: name, composition: draft))
+        persist(presets, key: Self.presetsKey)
+    }
+
+    func removePresets(at offsets: IndexSet) {
+        for index in offsets.reversed() { presets.remove(at: index) }
+        persist(presets, key: Self.presetsKey)
+    }
+
+    func loadPreset(_ preset: MobileNamedPreset) {
+        adopt(preset.composition)
         message = nil
-        var run = RenderMeasurement(id: UUID(), started: Date(), preset: preset, prompt: prompt, lyrics: lyrics, seed: seed,
-                                    profile: profile, steps: profile.steps, guidanceScale: profile.variant.defaultCfgScale,
-                                    decoderCompute: compute, pairedGuidance: profile.variant.respectsCFG)
-        do {
-            try FileManager.default.createDirectory(at: run.folder, withIntermediateDirectories: true)
-            started = ProcessInfo.processInfo.systemUptime
-            run.sample(elapsed: 0, checkpoint: true)
-            try run.save()
-        } catch { message = error.localizedDescription; return }
-        active = run
-        memoryLimitReached = false
-        UIApplication.shared.isIdleTimerDisabled = true
-        timer = Task {
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-                self.active?.sample(elapsed: ProcessInfo.processInfo.systemUptime - self.started, checkpoint: false)
-                if let run = self.active, run.peakBytes >= Self.footprintLimit {
-                    self.memoryLimitReached = true
-                    self.task?.cancel()
-                    return
-                }
-            }
+    }
+
+    /// Replace the draft, keeping the brief of the mode family the new composition does not use.
+    private func adopt(_ composition: MobileComposition) {
+        var next = composition
+        next.inactiveBrief = next.mode.usesAudio ? draft.wordsBrief : draft.audioBrief
+        pendingTag = ""
+        draft = next
+    }
+
+    func reuse(_ run: RenderMeasurement) {
+        var brief: MobileComposition
+        if let saved = run.composition {
+            brief = saved
+        } else {
+            brief = MobileComposition()
+            brief.prompt = run.prompt
+            brief.lyrics = run.lyrics
+            brief.duration = run.preset
+            brief.profile = run.renderProfile
+            brief.compute = run.decoderCompute ?? .gpu
+            brief.guidance = run.guidanceScale ?? DiTVariant.sft.defaultCfgScale
         }
-        let request = run
-        let renderer = MobileSFTRenderer(files: MobileModelFiles(profile: profile), profile: profile, compute: compute, decoders: decoders)
-        task = Task.detached(priority: .userInitiated) {
-            do {
-                try await renderer.render(preset: request.preset, prompt: request.prompt, lyrics: request.lyrics, seed: request.seed,
-                                          to: request.audio, onSpecialization: { sample in await self.recordSpecialization(sample) }) {
-                    event in await self.record(event)
-                }
-                await self.finish(.complete)
-            } catch is CancellationError {
-                await self.finish(.cancelled)
-            } catch {
-                let failure = error as NSError
-                let codes = ([failure] + failure.underlyingErrors.map { $0 as NSError }).map { "\($0.domain) \($0.code)" }
-                await self.finish(.failed, error: error.localizedDescription, codes: codes)
+        brief.seedText = String(run.seed)
+        if !MobileRenderProfile.selectable.contains(brief.profile) { brief.profile = .sft }
+        adopt(brief)
+        message = nil
+    }
+
+    func useReference(_ recording: MobilePersonalRecording) throws {
+        try checkAudioSelection()
+        let reference = MobileAudioInput(recording: recording, url: libraryStore.recordingURL(recording))
+        guard reference.isAvailable else { throw AudioSelectionError.missing }
+        draft.reference = reference
+        draft.mode = .extract
+        message = nil
+    }
+
+    /// Put a recording that is already in Library into one of the draft's audio slots without copying it again.
+    func useRecording(_ recording: MobilePersonalRecording, in slot: MobileComposeAudioSlot) throws {
+        try checkAudioSelection()
+        let input = MobileAudioInput(recording: recording, url: libraryStore.recordingURL(recording))
+        guard input.isAvailable else { throw AudioSelectionError.missing }
+        switch slot {
+        case .source: setSource(input)
+        case .reference: draft.reference = input
+        case .coverReference: draft.coverReference = input
+        }
+        message = nil
+    }
+
+    func useSource(_ url: URL) async throws {
+        let source = try await importRecording(from: url)
+        setSource(source)
+        draft.mode = .cover
+        message = nil
+    }
+
+    func importAudio(_ url: URL, into slot: MobileComposeAudioSlot) async {
+        message = nil
+        do {
+            let input = try await importRecording(from: url)
+            switch slot {
+            case .source: setSource(input)
+            case .reference: draft.reference = input
+            case .coverReference: draft.coverReference = input
+            }
+        } catch is CancellationError {
+        } catch let error as CocoaError where error.code == .userCancelled {
+        } catch {
+            message = "Couldn’t import the recording. \(error.localizedDescription)"
+        }
+    }
+
+    private func checkAudioSelection() throws {
+        guard active == nil else { throw AudioSelectionError.rendering }
+        guard !importingAudio else { throw AudioSelectionError.importing }
+    }
+
+    func recordingsDidChange() { recordingsRevision &+= 1 }
+
+    func acknowledgeResult(_ id: UUID) {
+        if latestResultID == id { latestResultID = nil }
+    }
+
+    private func importRecording(from url: URL) async throws -> MobileAudioInput {
+        try checkAudioSelection()
+        try Task.checkCancellation()
+        importingAudio = true
+        defer { importingAudio = false }
+        // A take's audio is a file named `track`; as a recording it keeps the take's title.
+        let title = history.first { $0.audio == url }?.libraryTitle
+        let recording = try await libraryStore.importRecording(from: url, named: title)
+        recordingsDidChange()
+        try Task.checkCancellation()
+        return MobileAudioInput(recording: recording, url: libraryStore.recordingURL(recording))
+    }
+
+    private func setSource(_ source: MobileAudioInput) {
+        draft.source = source
+        if draft.repaintRange == nil {
+            draft.repaintStart = "0"
+            let end = min(5, floor(draft.usableSourceDuration * 100) / 100)
+            draft.repaintEnd = end.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+        }
+    }
+
+    private func persist<T: Encodable>(_ value: T, key: String) {
+        do { defaults.set(try JSONEncoder().encode(value), forKey: key) }
+        catch { message = "Couldn’t save the composition. \(error.localizedDescription)" }
+    }
+
+    func start() { start(draft) }
+
+    private typealias Render = @Sendable (GenerationParameters, URL, MobileStudio) async throws -> Void
+
+    private func start(_ composition: MobileComposition) {
+        guard task == nil, !importingAudio else { return }
+        #if DEBUG
+        if let demo = MobileDemoRenderer.fromLaunchArguments() {
+            if let issue = composition.validationIssue { message = issue; return }
+            launch(composition) { request, destination, studio in
+                try await demo.render(request, preset: composition.duration, to: destination) { await studio.record($0) }
+            }
+            return
+        }
+        #endif
+        #if canImport(CoreAI) && !targetEnvironment(simulator)
+        let files = MobileModelFiles(profile: composition.profile)
+        guard files.isInstalled else {
+            message = "Install the required model in Models before generating."
+            return
+        }
+        if let issue = composition.validationIssue { message = issue; return }
+        guard let decoders = Bundle.main.url(forResource: "Decoders", withExtension: nil) else {
+            message = "The app is missing its fixed-duration decoder graphs."
+            return
+        }
+        let renderer = MobileSFTRenderer(files: files, profile: composition.profile, compute: composition.compute,
+                                         decoders: decoders)
+        launch(composition) { request, destination, studio in
+            try await renderer.render(request, preset: composition.duration, to: destination,
+                                      onSpecialization: { sample in await studio.recordSpecialization(sample) }) { event in
+                await studio.record(event)
             }
         }
         #endif
     }
 
-    private func record(_ progress: GenerationProgress) {
-        guard active != nil else { return }
+    /// Records the take, tracks it while `render` writes its audio, and files the outcome in history.
+    private func launch(_ composition: MobileComposition, render: @escaping Render) {
+        message = nil
+        let seed = composition.seed ?? Int.random(in: .min ... .max)
+        let request = composition.request(seed: seed)
+        let profile = composition.profile
+        let compute = composition.compute
+        var run = RenderMeasurement(id: UUID(), started: Date(), preset: composition.duration,
+                                    prompt: request.prompt, lyrics: request.lyrics, seed: seed,
+                                    profile: profile, steps: request.numSteps, guidanceScale: request.cfgScale,
+                                    decoderCompute: compute, pairedGuidance: profile.variant.respectsCFG,
+                                    composition: composition)
+        let startTime = ProcessInfo.processInfo.systemUptime
+        do {
+            try FileManager.default.createDirectory(at: run.folder, withIntermediateDirectories: true)
+            run.sample(elapsed: 0, checkpoint: true)
+            if run.peakBytes >= Self.footprintLimit {
+                run.status = .failed
+                run.error = Self.footprintError
+                try run.save()
+                history.insert(run, at: 0)
+                latestResultID = run.id
+                message = run.preset == .long ? "Try a 15-second take." : "Your brief is saved. Reopen Cantis to try this take again."
+                return
+            }
+            try run.save()
+        } catch { message = error.localizedDescription; return }
+
+        beginTracking(run, at: startTime)
+        UIApplication.shared.isIdleTimerDisabled = true
+        timer = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                self.sampleActive(checkpoint: false)
+            }
+        }
+        let destination = run.audio
+        task = Task.detached(priority: .userInitiated) {
+            do {
+                try await render(request, destination, self)
+                try Task.checkCancellation()
+                await self.finish(.complete)
+            } catch is CancellationError {
+                await self.finish(.cancelled)
+            } catch {
+                let failure = error as NSError
+                let errors = [failure] + failure.underlyingErrors.map { $0 as NSError }
+                let codes = errors.map { "\($0.domain) \($0.code)" }
+                await self.finish(.failed, error: error.localizedDescription, codes: codes)
+            }
+        }
+    }
+
+    func beginTracking(_ run: RenderMeasurement, at startTime: TimeInterval) {
+        started = startTime
+        latestResultID = nil
+        renderProgress = .preparing(message: run.phase)
+        active = run
+        memoryLimitReached = false
+        cancellationStatus = nil
+        cancelling = false
+    }
+
+    func record(_ progress: GenerationProgress) {
+        guard active != nil, !cancelling else { return }
         switch progress {
         case .preparing(let message): active?.phase = message
         case let .step(current, total): active?.phase = "Denoising \(current)/\(total)"
@@ -137,43 +418,64 @@ final class MobileStudio {
         case .saving: active?.phase = "Writing WAV"
         case .completed: return
         }
-        active?.sample(elapsed: ProcessInfo.processInfo.systemUptime - started, checkpoint: true)
-        do { try active?.save() } catch { message = error.localizedDescription }
+        renderProgress = progress
+        sampleActive(checkpoint: true)
+    }
+
+    private func sampleActive(checkpoint: Bool) {
+        active?.sample(elapsed: ProcessInfo.processInfo.systemUptime - started, checkpoint: checkpoint)
+        if let run = active, run.peakBytes >= Self.footprintLimit {
+            memoryLimitReached = true
+            cancelling = true
+            task?.cancel()
+            timer?.cancel()
+            active?.status = .failed
+            active?.error = Self.footprintError
+        }
+        if checkpoint || memoryLimitReached {
+            do { try active?.save() } catch { message = error.localizedDescription }
+        }
     }
 
     private func recordSpecialization(_ sample: DecoderSpecialization) {
-        var samples = active?.specializations ?? []
-        samples.append(sample)
-        active?.specializations = samples
+        if active?.specializations == nil { active?.specializations = [] }
+        active?.specializations?.append(sample)
     }
 
-    private func finish(_ status: RenderMeasurement.Status, error: String? = nil, codes: [String]? = nil) {
+    func finish(_ status: RenderMeasurement.Status, error: String? = nil, codes: [String]? = nil) {
         timer?.cancel()
         timer = nil
         UIApplication.shared.isIdleTimerDisabled = false
         guard var run = active else { return }
         run.sample(elapsed: ProcessInfo.processInfo.systemUptime - started, checkpoint: true)
         let exceededLimit = memoryLimitReached || run.peakBytes >= Self.footprintLimit
-        run.status = exceededLimit ? .failed : status
-        run.error = exceededLimit ? "The render reached the 2.5 GB memory limit." : error
+        run.status = exceededLimit ? .failed : cancellationStatus ?? status
+        run.error = exceededLimit ? Self.footprintError : error
         run.errorCodes = codes
         do { try run.save() } catch { message = error.localizedDescription }
         history.insert(run, at: 0)
         active = nil
+        renderProgress = nil
+        latestResultID = run.id
         task = nil
+        cancelling = false
+        cancellationStatus = nil
     }
 
-    func cancel() { task?.cancel() }
+    func cancel() {
+        guard task != nil else { return }
+        cancelling = true
+        cancellationStatus = .cancelled
+        task?.cancel()
+    }
 
-    func play(_ run: RenderMeasurement) {
-        do {
-            player?.stop()
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback)
-            try session.setActive(true)
-            let audio = try AVAudioPlayer(contentsOf: run.audio)
-            player = audio
-            audio.play()
-        } catch { message = error.localizedDescription }
+    func cancelForBackground() {
+        guard task != nil else { return }
+        cancelling = true
+        cancellationStatus = .interrupted
+        task?.cancel()
+        // Persist immediately in case the OS suspends the process during cooperative cancellation.
+        if !memoryLimitReached { active?.status = .interrupted }
+        sampleActive(checkpoint: true)
     }
 }

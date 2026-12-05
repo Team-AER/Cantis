@@ -2,8 +2,8 @@ import Darwin
 import Foundation
 import os
 
-struct RenderMeasurement: Codable, Identifiable {
-    struct Sample: Codable {
+struct RenderMeasurement: Codable, Identifiable, Sendable {
+    struct Sample: Codable, Sendable {
         let elapsed: Double
         let phase: String
         let footprint: UInt64
@@ -12,7 +12,7 @@ struct RenderMeasurement: Codable, Identifiable {
         let thermalState: Int
     }
 
-    enum Status: String, Codable { case running, complete, cancelled, failed, interrupted }
+    enum Status: String, Codable, Sendable { case running, complete, cancelled, failed, interrupted }
     let id: UUID
     let started: Date
     let preset: MobilePreset
@@ -25,8 +25,10 @@ struct RenderMeasurement: Codable, Identifiable {
     let guidanceScale: Double?
     let decoderCompute: MobileDecoderCompute?
     let pairedGuidance: Bool?
+    var composition: MobileComposition?
     var specializations: [DecoderSpecialization]?
     var renderProfile: MobileRenderProfile { profile ?? .sft }
+    var mode: GenerationMode { composition?.mode ?? .text2music }
     private(set) var systemVersion = ProcessInfo.processInfo.operatingSystemVersionString
     private(set) var physicalMemory = ProcessInfo.processInfo.physicalMemory
     var status: Status = .running
@@ -39,13 +41,47 @@ struct RenderMeasurement: Codable, Identifiable {
     var checkpoints: [Sample] = []
     var error: String?
     var errorCodes: [String]?
-    var peakIsExact: Bool { processPeak > initialProcessPeak }
+    var peakIsExact: Bool { processPeak > 0 && processPeak > initialProcessPeak }
     var peakBytes: UInt64 { peakIsExact ? UInt64(processPeak) : sampledPeak }
 
     var folder: URL { Self.renders.appending(path: id.uuidString, directoryHint: .isDirectory) }
     var audio: URL { folder.appending(path: "track.wav") }
     var json: URL { folder.appending(path: "metrics.json") }
     static var renders: URL { URL.documentsDirectory.appending(path: "Renders", directoryHint: .isDirectory) }
+
+    static func loadHistory(in directory: URL, keeping cachedRuns: [Self], excluding activeID: UUID?) -> [Self] {
+        let folders: [URL]
+        do {
+            folders = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return []
+        } catch {
+            return cachedRuns
+        }
+
+        let cached = Dictionary(uniqueKeysWithValues: cachedRuns.map { ($0.id, $0) })
+        var seen: Set<UUID> = []
+        return folders.compactMap { folder in
+            guard let id = UUID(uuidString: folder.lastPathComponent), id != activeID,
+                  (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+                  seen.insert(id).inserted else { return nil }
+            if let existing = cached[id] { return existing }
+            let url = folder.appending(path: "metrics.json")
+            guard let data = try? Data(contentsOf: url),
+                  var run = try? JSONDecoder().decode(Self.self, from: data),
+                  run.id == id else { return nil }
+            if run.status == .running {
+                run.status = .interrupted
+                // Preserve build-specific measurements on older reports.
+                if var fields = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                    fields["status"] = run.status.rawValue
+                    try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys])
+                        .write(to: url, options: .atomic)
+                }
+            }
+            return run
+        }.sorted { $0.started > $1.started }
+    }
 
     mutating func sample(elapsed seconds: Double, checkpoint: Bool) {
         elapsed = seconds

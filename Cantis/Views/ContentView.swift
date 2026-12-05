@@ -13,15 +13,21 @@ struct ContentView: View {
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openSettings) private var openSettings
+    @Environment(RecordingLibraryViewModel.self) private var recordings
     @AppStorage("studio.pianoWelcomeSeen") private var pianoWelcomeSeen = false
     @State private var didBootstrap = false
     @State private var showLowRAMWarning = false
 
+    @State private var windowWidth: CGFloat = 1280
     @State private var playerPanelWidth: CGFloat? = nil
     @State private var dragStartWidth: CGFloat = 0
     @State private var showModelSetup = false
     private let minPanelWidth: CGFloat = 280
     private let playerDividerWidth: CGFloat = 12
+    /// Below this width the player docks as a strip under the page instead of beside it.
+    private let playerStripBreakpoint: CGFloat = 900
+    private let playerStripHeight: CGFloat = 232
 
     private static let lowRAMWarningDismissedKey = "warning.lowRAMDismissed"
 
@@ -31,6 +37,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var engine = engine
         mainContent
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onOpenURL { url in
             guard url.isFileURL else { return }
@@ -43,7 +50,8 @@ struct ContentView: View {
             pianoWelcomeSeen = true
             presentLowMemoryWarningIfNeeded()
         }) {
-            SetupView()
+            // Sheets don't shrink with their window, so leave a margin either side.
+            SetupView(width: windowWidth - 40)
         }
         .sheet(item: $mixDraft) { request in
             MixGenerationSheet(request: request, editor: editor) { track, instrument in
@@ -74,13 +82,19 @@ struct ContentView: View {
         .onChange(of: settings.ditVariant) { _, _ in
             generationViewModel.applySamplingDefaults(from: settings)
         }
-        .onChange(of: generationViewModel.lastTrack?.id) { _, id in
-            guard id != nil else { return }
+        .task(id: generationViewModel.lastTrack?.id) {
+            guard let take = generationViewModel.lastTrack else { return }
             historyViewModel.refresh(context: modelContext)
+            // On Compose the pressing finishes first: the record comes home and the print completes, then the take
+            // opens in the player as the pressing returns to its resting size.
+            if sidebarViewModel.selectedSection == .generate, !reduceMotion {
+                try? await Task.sleep(for: StudioPressing.handoff)
+                guard !Task.isCancelled else { return }
+            }
             let section = sidebarViewModel.selectedSection
-            if (section == .generate || section == .audioToAudio),
+            if (section == .generate || section == .audioToAudio), !take.isDeleted, take.modelContext != nil,
                !player.hasActivePlayback, !editor.hasPlaybackSession, player.exportingTrack == nil {
-                historyViewModel.selectedTrack = generationViewModel.lastTrack
+                historyViewModel.selectedTrack = take
             }
         }
         .onChange(of: historyViewModel.selectedTrack?.id) { _, id in
@@ -88,13 +102,27 @@ struct ContentView: View {
                 if let loaded = player.loadedTrack, loaded.isDeleted || loaded.modelContext == nil { player.stop() }
                 return
             }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { sidebarViewModel.showPlayer = true }
+            withAnimation(reduceMotion ? nil : StudioMotion.layout) { sidebarViewModel.showPlayer = true }
         }
+        #if DEBUG
+        .task {
+            await DemoDriver.drive(draft: generationViewModel, sidebar: sidebarViewModel, history: historyViewModel,
+                                   recordings: recordings, editor: editor, settings: settings, context: modelContext,
+                                   openSettings: openSettings)
+            await DemoMouse.run(.init(sidebar: sidebarViewModel, history: historyViewModel, recordings: recordings,
+                                      editor: editor, player: player, draft: generationViewModel))
+        }
+        #endif
         .task {
             guard !didBootstrap else { return }
             didBootstrap = true
-            // Debug UI inspection never downloads weights or loads the engine.
-            guard !CantisApp.isLayoutAudit else { return }
+            #if DEBUG
+            // The render check only needs the engine to find its isolated model.
+            if CantisApp.isRenderCheck { return await engine.checkStatus() }
+            #endif
+            // Debug UI inspection never downloads weights or loads the engine, and never reconciles
+            // the real Generated folder against its temporary track library.
+            guard !CantisApp.usesTemporaryStorage else { return }
 
             let presetService = PresetService(context: modelContext)
             try? presetService.bootstrapFromBundleIfNeeded()
@@ -114,23 +142,23 @@ struct ContentView: View {
             }
         } message: {
             Text(
-                "Cantis works best on Macs with 32 GB or more RAM. On this machine generation may swap heavily or fail under load. Low-memory mode is enabled by default — you can adjust it in Settings."
+                "Cantis works best on Macs with 32 GB or more RAM. On this machine generation may swap heavily or fail under load. “Use less memory” is on by default — you can change it in Settings."
             )
         }
     }
 
     private func presentLowMemoryWarningIfNeeded() {
-        guard !CantisApp.isLayoutAudit, AppConstants.isUnderspecMachine,
+        guard !CantisApp.usesTemporaryStorage, AppConstants.isUnderspecMachine,
               !UserDefaults.standard.bool(forKey: Self.lowRAMWarningDismissedKey) else { return }
         showLowRAMWarning = true
     }
 
     @ViewBuilder
-    private var playerPanel: some View {
+    private func playerPanel(docked: Bool) -> some View {
         if let selectedTrack = historyViewModel.selectedTrack {
-            PlayerView(track: selectedTrack) { addToMix($0) }
+            PlayerView(track: selectedTrack, docked: docked) { addToMix($0) }
         } else {
-            ArrangementStageView()
+            ArrangementStageView(docked: docked)
         }
     }
 
@@ -197,7 +225,8 @@ struct ContentView: View {
 
     private var mainContent: some View {
         WorkspaceActivityHost(openModelSetup: { showModelSetup = true }) {
-            workspace
+            // Below the toolbar, so the Debug mouse driver's window-activation allowance stays out of it.
+            workspace.studioDemoMouseWindow()
         }
         .background(StudioPalette.backdrop)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -223,33 +252,53 @@ struct ContentView: View {
         }
     }
 
+    /// The page on screen. Compose's two starting points share one page.
+    private var page: SidebarSection { (sidebarViewModel.selectedSection ?? .generate).destination }
+
     private var workspace: some View {
         GeometryReader { proxy in
-            HStack(spacing: 0) {
-                Group {
-                    switch sidebarViewModel.selectedSection ?? .generate {
-                    case .generate, .audioToAudio:
-                        GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
-                    case .history:
-                        HistoryBrowserView { addToMix($0) }
-                    case .musicEditor:
-                        MusicEditorView(model: editor) { source, redraw in
-                            mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
-                                                          engine: engine, settings: settings)
+            let docked = proxy.size.width < playerStripBreakpoint
+            let layout = docked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            layout {
+                // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab. The ZStack
+                // holds both pages during the fade: an animation set on the identified view itself never runs
+                // its transition.
+                ZStack {
+                    Group {
+                        switch sidebarViewModel.selectedSection ?? .generate {
+                        case .generate, .audioToAudio:
+                            GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
+                        case .history:
+                            HistoryBrowserView()
+                        case .musicEditor:
+                            MusicEditorView(model: editor) { source, redraw in
+                                mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
+                                                              engine: engine, settings: settings)
+                            }
+                        case .soundLibrary:
+                            SoundLibraryView(store: soundLibrary)
                         }
-                    case .soundLibrary:
-                        SoundLibraryView(store: soundLibrary)
-                    case .settings:
-                        SettingsView()
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(page)
+                    .transition(.opacity)
                 }
-                .frame(maxWidth: .infinity)
+                .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
 
                 if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {
-                    resizeDivider(totalWidth: proxy.size.width)
-                    playerPanel
-                        .frame(width: resolvedPlayerWidth(totalWidth: proxy.size.width))
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    if docked {
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(height: 1)
+                            .accessibilityHidden(true)
+                    } else {
+                        resizeDivider(totalWidth: proxy.size.width)
+                    }
+                    // One call site keeps the player's state when the window crosses the breakpoint.
+                    playerPanel(docked: docked)
+                        .frame(width: docked ? nil : resolvedPlayerWidth(totalWidth: proxy.size.width),
+                               height: docked ? playerStripHeight : nil)
+                        .transition(.move(edge: docked ? .bottom : .trailing).combined(with: .opacity))
                 }
             }
         }

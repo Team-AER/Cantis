@@ -5,7 +5,8 @@ import SwiftUI
 struct OnboardingModelStep: View {
     @Environment(NativeInferenceEngine.self) private var engine
     @Environment(SettingsViewModel.self) private var settings
-    @Environment(SidebarViewModel.self) private var sidebar
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
     @State private var requested = false
     @State private var failure: String?
 
@@ -19,10 +20,7 @@ struct OnboardingModelStep: View {
                 row("The editor is ready", "Music generation needs macOS 27 and Core AI.", icon: "waveform") { EmptyView() }
             } else if engine.selectedCustomModelMissing {
                 row("Choose a music model", "Your selected custom model is unavailable.", icon: "waveform") {
-                    Button("Model settings") {
-                        sidebar.selectedSection = .settings
-                        engine.isOnboarding = false
-                    }
+                    Button("Model settings", action: openModelSettings)
                 }
             } else if let name = request.downloadingName {
                 let percent = engine.downloadProgress.formatted(.percent.precision(.fractionLength(0)))
@@ -48,11 +46,9 @@ struct OnboardingModelStep: View {
                 let name = request.canDownloadTarget ? request.name : "Shared files and Turbo"
                 let size = (request.customModel?.isHFManaged == true ? "about " : "") + request.downloadSize
                 let title = request.customModel == nil ? name + " · " + request.variant.studioRole : name
-                let files = request.needsTurbo ? ", including shared files and Turbo."
-                    : request.includesSharedFiles ? ", including shared audio and text files." : "."
-                let pack = engine.hasCoreAIPack ? "" : " Then add a matching Core AI pack."
                 let cached = request.remainingBytes == 0
-                let note = cached ? "Your files are here. Finish setup to connect them." : "Download " + size + files + pack
+                let note = cached ? "Your files are here. Finish setup to connect them."
+                    : size.prefix(1).uppercased() + size.dropFirst() + " download. Needed to make new music; everything else works now."
                 row(problem == nil ? title : "Download interrupted",
                     problem ?? note, icon: "arrow.down.circle") {
                     Button(problem != nil ? "Retry" : cached ? "Finish setup" : "Download", action: download)
@@ -62,11 +58,7 @@ struct OnboardingModelStep: View {
                 }
             } else {
                 row(request.name + " needs setup", "Manage this model’s files in Settings.", icon: "folder") {
-                    Button("Model settings") {
-                        settings.advancedStudio = true
-                        sidebar.selectedSection = .settings
-                        engine.isOnboarding = false
-                    }
+                    Button("Model settings", action: openModelSettings)
                 }
             }
         }
@@ -75,10 +67,16 @@ struct OnboardingModelStep: View {
         .controlSize(.regular)
     }
 
+    private func openModelSettings() {
+        settingsPane = .models
+        engine.isOnboarding = false
+        openSettings()
+    }
+
     @ViewBuilder
     private var installedContent: some View {
         if !engine.hasCoreAIPack {
-            row("Add the pack for " + request.name, "Your model files are here. Choose the matching Core AI pack folder.", icon: "shippingbox") {
+            row("Add the pack for " + request.name, "Your model files are here. Choose its Core AI pack folder to make new music.", icon: "shippingbox") {
                 CoreAIPackInstallButton(replacing: false)
             }
         } else if let message = engineError {

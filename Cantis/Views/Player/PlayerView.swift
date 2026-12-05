@@ -15,6 +15,8 @@ enum PlayerTime {
 
 struct PlayerView: View {
     let track: GeneratedTrack
+    /// A narrow window docks the player as a strip under the page.
+    var docked = false
     let addToMix: (GeneratedTrack) -> Void
 
     @Environment(PlayerViewModel.self) private var viewModel
@@ -37,74 +39,9 @@ struct PlayerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("Playback", systemImage: "waveform")
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(StudioPalette.ink)
-                        Spacer()
-                        Text(track.format.uppercased())
-                            .font(.caption.monospaced().weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(alignment: .center, spacing: 16) {
-                        RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying)
-                            .frame(width: 55, height: 55)
-                            .padding(.trailing, 3)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(track.title)
-                                .font(.system(size: 27, weight: .medium, design: .serif).italic())
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier("track-title")
-                            Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-
-                if let error = viewModel.errorMessage {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                } else if track.audioFilePath == nil {
-                    Label("Audio file unavailable", systemImage: "waveform.slash")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                if generation.state.isBusy {
-                    ProgressView(value: generation.progress) { Text(generation.progressMessage) }
-                        .progressViewStyle(.linear).font(.caption)
-                        .accessibilityIdentifier("generation-progress")
-                }
-
-                instrument
-                Button("Add to mix", systemImage: "slider.horizontal.3") { addToMix(track) }
-                    .buttonStyle(.bordered)
-                    .disabled(track.audioFilePath == nil)
-                    .accessibilityIdentifier("player-add-to-mix")
-                    .help("Open the music editor and add this recording to the current mix")
-                secondaryControls
-
-                Divider()
-
-                if !track.prompt.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Original brief").font(.callout.weight(.semibold))
-                        Text(track.prompt)
-                            .font(.callout).lineSpacing(3).foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-                if let seed = track.seed {
-                    Text("Seed \(String(seed))")
-                        .font(.caption.monospaced()).foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
+            Group {
+                if docked { strip } else { panel }
             }
-            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(.white)
@@ -116,15 +53,118 @@ struct PlayerView: View {
         }
     }
 
-    private var instrument: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Picker("Signal display", selection: $display) {
-                ForEach(SignalDisplay.allCases, id: \.self) { display in
-                    Text(display.rawValue).tag(display)
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Playback", systemImage: "waveform")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(StudioPalette.ink)
+                    Spacer()
+                    Text(track.format.uppercased())
+                        .font(.caption.monospaced().weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
+                header.padding(.top, 6)
             }
-            .labelsHidden().pickerStyle(.segmented)
-            .controlSize(.small)
+            notices
+            instrument
+            addToMixButton
+            secondaryControls
+            Divider()
+            details
+        }
+        .padding(20)
+    }
+
+    /// The docked strip keeps the transport beside the title and controls, and
+    /// scrolls to the brief.
+    private var strip: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    header
+                    notices
+                    addToMixButton
+                    secondaryControls
+                }
+                .frame(width: 260)
+                instrument
+            }
+            Divider()
+            details
+        }
+        .padding(16)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: docked ? 12 : 16) {
+            RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying)
+                .frame(width: docked ? 44 : 55, height: docked ? 44 : 55)
+                .padding(.trailing, 3)
+            VStack(alignment: .leading, spacing: docked ? 3 : 5) {
+                Text(track.title)
+                    .font(.system(size: docked ? 21 : 27, weight: .medium, design: .serif).italic())
+                    .lineLimit(docked ? 2 : nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("track-title")
+                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var notices: some View {
+        if let error = viewModel.errorMessage {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(StudioPalette.pink)
+                .font(.callout)
+        } else if track.audioFilePath == nil {
+            Label("Audio file unavailable", systemImage: "waveform.slash")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        if generation.state.isBusy {
+            StudioRenderStatus(phase: generation.progressMessage, fraction: generation.progress)
+                .accessibilityIdentifier("generation-progress")
+        }
+    }
+
+    private var addToMixButton: some View {
+        Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(track) }
+            .buttonStyle(.studioSecondary)
+            .fixedSize()
+            .disabled(track.audioFilePath == nil)
+            .accessibilityIdentifier("player-add-to-mix")
+            .help("Open Mix and add this recording to the current mix")
+    }
+
+    @ViewBuilder private var details: some View {
+        if !track.prompt.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Original brief").font(.callout.weight(.semibold))
+                Text(track.prompt)
+                    .font(.callout).lineSpacing(3).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        }
+        if let seed = track.seed {
+            Text("Seed \(String(seed))")
+                .font(.caption.monospaced()).foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+    }
+
+    private var displayPicker: some View {
+        StudioSwitch(label: "Signal display",
+                     options: SignalDisplay.allCases.map { .init(value: $0, title: $0.rawValue) },
+                     selection: $display, fontSize: 11)
+    }
+
+    private var instrument: some View {
+        VStack(alignment: .leading, spacing: docked ? 12 : 18) {
+            if !docked { displayPicker }
 
             ZStack {
                 if display == .waveform {
@@ -139,15 +179,15 @@ struct PlayerView: View {
                         .transition(.opacity)
                 }
             }
-            .frame(height: 106)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: display)
+            .frame(height: docked ? 72 : 106)
+            .animation(reduceMotion ? nil : StudioMotion.quick, value: display)
 
             if display == .spectrum {
-                Slider(value: Binding(get: { isLoaded ? viewModel.progress : 0 },
-                                      set: { viewModel.seek(to: $0) }), in: 0...1)
-                    .controlSize(.small).disabled(!isLoaded)
-                    .accessibilityLabel("Playback position")
-                    .accessibilityValue("\(PlayerTime.string(isLoaded ? viewModel.currentTime : 0)) of \(PlayerTime.string(track.duration))")
+                StudioSlider("Playback position",
+                             value: Binding(get: { isLoaded ? viewModel.progress : 0 }, set: { viewModel.seek(to: $0) }),
+                             in: 0...1, style: .time,
+                             valueText: "\(PlayerTime.string(isLoaded ? viewModel.currentTime : 0)) of \(PlayerTime.string(track.duration))")
+                    .disabled(!isLoaded)
             }
 
             HStack(spacing: 10) {
@@ -165,15 +205,20 @@ struct PlayerView: View {
                 .help(isPlaying ? "Pause" : "Play")
                 .disabled(!isLoaded)
 
-                Text(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
-                    .font(.system(size: 23, weight: .medium)).monospacedDigit()
-                    .accessibilityLabel("Elapsed time")
-                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
-                Spacer(minLength: 0)
-                Text("/ " + PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                    .accessibilityLabel("Total time")
-                    .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                // Elapsed and total share one baseline, as on the take's page on iPhone and iPad.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                        .font(.system(size: 23, weight: .medium)).monospacedDigit()
+                        .accessibilityLabel("Elapsed time")
+                        .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.currentTime : 0))
+                    Spacer(minLength: 0)
+                    Text(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                        .font(.system(size: 15, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Total time")
+                        .accessibilityValue(PlayerTime.string(isLoaded ? viewModel.duration : track.duration))
+                }
+                if docked { displayPicker.padding(.leading, 6) }
             }
         }
         .padding(14)
@@ -185,15 +230,29 @@ struct PlayerView: View {
         @Bindable var player = viewModel
         return VStack(spacing: 14) {
             HStack(spacing: 10) {
-                Toggle(isOn: $player.isLooping) {
-                    Label("Loop", systemImage: "repeat")
+                Button {
+                    player.isLooping.toggle()
+                } label: {
+                    Label {
+                        Text("Loop")
+                    } icon: {
+                        // On, the loop is marked in ink, as the Sounds page marks its active version.
+                        Image(systemName: player.isLooping ? "repeat.circle.fill" : "repeat")
+                            .foregroundStyle(player.isLooping ? StudioPalette.ink : .white)
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    }
                 }
-                .toggleStyle(.button)
+                .buttonStyle(.studioSecondary)
+                .fixedSize()
+                .accessibilityValue(player.isLooping ? "On" : "Off")
+                .accessibilityAddTraits(player.isLooping ? .isSelected : [])
                 .help("Repeat this track")
                 Spacer()
                 Button(action: exportAudio) {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
+                .buttonStyle(.studioSecondary)
+                .fixedSize()
                 .disabled(track.audioFilePath == nil || viewModel.exportingTrack != nil)
                 .help("Export as \(settings.defaultExportFormat.rawValue.uppercased()) (set the format in Settings)")
             }
@@ -215,15 +274,15 @@ struct PlayerView: View {
                     }.font(.caption)
                 case .failure(let error):
                     Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red)
+                        .font(.callout).foregroundStyle(StudioPalette.pink)
                 }
             }
             HStack(spacing: 12) {
                 Image(systemName: volumeIconName).frame(width: 19)
                     .accessibilityHidden(true)
-                Slider(value: $player.volume, in: 0...1)
-                    .accessibilityLabel("Volume")
-                    .accessibilityIdentifier("volume-slider")
+                StudioSlider("Volume", value: Binding(get: { Double(player.volume) }, set: { player.volume = Float($0) }),
+                             in: 0...1, valueText: "\(Int((player.volume * 100).rounded())) percent",
+                             identifier: "volume-slider")
                 Text("\(Int((player.volume * 100).rounded()))%")
                     .monospacedDigit().frame(minWidth: 34, alignment: .trailing)
                     .accessibilityHidden(true)
@@ -271,7 +330,7 @@ private struct TransportButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.93 : 1)
             .brightness(configuration.isPressed ? -0.08 : 0)
-            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.24), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : StudioMotion.tapBounce, value: configuration.isPressed)
     }
 }
 

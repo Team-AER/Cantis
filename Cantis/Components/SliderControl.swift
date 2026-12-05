@@ -19,16 +19,8 @@ struct SliderControl: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(valueLabelStyle)
             }
-            Group {
-                if let step {
-                    Slider(value: $value, in: range, step: step)
-                } else {
-                    Slider(value: $value, in: range)
-                }
-            }
-            .tint(trackColor)
-            .accessibilityLabel(label)
-            .accessibilityValue(valueLabel)
+            StudioSlider(label, value: $value, in: range, step: step, fill: .fromMinimum,
+                         valueText: valueLabel, tint: trackColor)
             if isWarning, let warningMessage {
                 Text(warningMessage)
                     .font(.caption2)
@@ -36,7 +28,7 @@ struct SliderControl: View {
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isWarning)
+        .animation(reduceMotion ? nil : StudioMotion.quick, value: isWarning)
     }
 
     /// True only when this slider is wired to a memory-impacting threshold and
@@ -47,8 +39,8 @@ struct SliderControl: View {
     }
 
     /// Interpolates from blue toward red **only for sliders that affect memory**
-    /// (i.e. those given a `warningThreshold`). All other sliders inherit the
-    /// system accent so they don't visually imply danger.
+    /// (i.e. those given a `warningThreshold`). All other sliders use the studio's
+    /// ink fill so they don't visually imply danger.
     private var trackColor: Color? {
         guard let warningThreshold else { return nil }
         let span = max(range.upperBound - warningThreshold, 0.0001)

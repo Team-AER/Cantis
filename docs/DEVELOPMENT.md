@@ -87,7 +87,7 @@ Most knobs surface via `SettingsViewModel` and persist in `UserDefaults` under `
 | Default generation mode | `settings.defaultMode` | `text2music` etc. |
 | Default num steps | `settings.defaultNumSteps` | Clamped to `DiTVariant.maxNumSteps` |
 | Default schedule shift | `settings.defaultScheduleShift` | One of {1.0, 2.0, 3.0} |
-| Default CFG scale | `settings.defaultCfgScale` | Ignored by CFG-distilled variants |
+| Default guidance (CFG scale) | `settings.defaultCfgScale` | Ignored by CFG-distilled variants |
 | Quantization mode | `settings.quantizationMode` | Currently `fp16` only |
 | Low-memory mode | `settings.lowMemoryMode` | Releases the Core AI renderer after each track and halves the MLX training cache |
 

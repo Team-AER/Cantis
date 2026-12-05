@@ -11,6 +11,13 @@ final class SoundTrainingWorkspace {
         let totalSteps: Int
         let seed: UInt64
         var completedSteps: Int
+        /// Jobs saved before these were recorded used the default learning rate from a fresh adapter.
+        var learningRate: Double?
+        var startingVersionID: UUID?
+        /// Loss for each completed update, so a resumed run keeps its whole curve.
+        var losses: [Float]?
+        /// The name chosen for the version, kept through a pause and a relaunch.
+        var versionName: String?
     }
 
     let root: URL
@@ -40,16 +47,41 @@ final class SoundTrainingWorkspace {
         let file = output.appendingPathComponent("Training/job.json")
         guard let data = try? Data(contentsOf: file), let job = try? JSONDecoder().decode(Job.self, from: data),
               (1...1000).contains(job.totalSteps), (0...job.totalSteps).contains(job.completedSteps) else { return nil }
-        // If the app stopped between publishing the adapter and removing the marker,
-        // the atomic rename already completed the job.
-        let adapter = output.appendingPathComponent("adapter.safetensors")
-        if let header = try? SafetensorsReader(url: adapter), header.metadata["trainingJobID"] == job.id.uuidString {
+        // If the app stopped between publishing the version and removing the marker,
+        // the atomic rename already completed the job. A sound saved before versions
+        // kept its one adapter beside the Versions folder until the library moved it.
+        let published = [publishedVersion(job, output: output), output.appendingPathComponent("adapter.safetensors")]
+        if published.contains(where: { (try? SafetensorsReader(url: $0))?.metadata["trainingJobID"] == job.id.uuidString }) {
+            // Finish the cleanup the stopped process didn't, so the marker can't resurface later.
+            discardJob(publishing: job.id, output: output)
             return nil
         }
         return job
     }
 
-    func begin(output: URL, recipe: String, steps: Int, exampleKeys: Set<String>, resume: Bool) throws -> Job {
+    /// Remove the marker and checkpoints of the job that published `versionID`, if the marker is still
+    /// there. A job's version exists only once its run has published it, so no run still needs them.
+    static func discardJob(publishing versionID: UUID, output: URL) {
+        let training = output.appendingPathComponent("Training")
+        let marker = training.appendingPathComponent("job.json")
+        guard let data = try? Data(contentsOf: marker), let job = try? JSONDecoder().decode(Job.self, from: data),
+              job.id == versionID else { return }
+        try? FileManager.default.removeItem(at: marker)
+        let checkpoints = training.appendingPathComponent("Checkpoints")
+        let saved = (try? FileManager.default.contentsOfDirectory(at: checkpoints, includingPropertiesForKeys: nil)) ?? []
+        for entry in saved where entry.lastPathComponent.hasPrefix(job.id.uuidString + "-") {
+            try? FileManager.default.removeItem(at: entry)
+        }
+    }
+
+    /// Each job publishes a new version named after the job, so finishing never replaces an earlier version.
+    static func publishedVersion(_ job: Job, output: URL) -> URL {
+        output.appendingPathComponent("Versions").appendingPathComponent(job.id.uuidString + ".safetensors")
+    }
+
+    func begin(output: URL, recipe: String, steps: Int, exampleKeys: Set<String>, resume: Bool,
+               learningRate: Double = SoundTrainingRecipe.defaultLearningRate, startingVersionID: UUID? = nil,
+               versionName: String? = nil) throws -> Job {
         if resume {
             guard let job = Self.pending(output: output), job.recipe == recipe, job.totalSteps == steps else {
                 throw AdapterTrainingError.invalid("The recordings, captions, or model have changed. Start a new training run.")
@@ -60,7 +92,9 @@ final class SoundTrainingWorkspace {
             prune(except: job, exampleKeys: exampleKeys)
             return job
         }
-        let job = Job(id: UUID(), recipe: recipe, totalSteps: steps, seed: .random(in: .min ... .max), completedSteps: 0)
+        let job = Job(id: UUID(), recipe: recipe, totalSteps: steps, seed: .random(in: .min ... .max), completedSteps: 0,
+                      learningRate: learningRate, startingVersionID: startingVersionID, losses: [],
+                      versionName: versionName?.isEmpty == false ? versionName : nil)
         try commit(job)
         prune(except: job, exampleKeys: exampleKeys)
         return job
@@ -70,10 +104,11 @@ final class SoundTrainingWorkspace {
         checkpoints.appendingPathComponent("\(job.id.uuidString)-\(job.completedSteps).safetensors")
     }
 
-    func record(_ trainer: TurboLoRATrainer, job: inout Job) throws {
+    func record(_ trainer: TurboLoRATrainer, losses: [Float], job: inout Job) throws {
         guard trainer.completedSteps > job.completedSteps else { return }
         var next = job
         next.completedSteps = trainer.completedSteps
+        next.losses = Array(losses.prefix(trainer.completedSteps))
         try trainer.saveCheckpoint(to: checkpoint(next))
         try commit(next)
         if job.completedSteps > 0 { try? fm.removeItem(at: checkpoint(job)) }

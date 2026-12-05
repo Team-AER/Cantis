@@ -51,6 +51,39 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.tags, ["rock"])
     }
 
+    // MARK: - Preset brief typing
+
+    func testPresetBriefTypesOnAndFinishesWithTheWholeBrief() async throws {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.typeBrief("Warm tape piano", over: .milliseconds(120))
+        XCTAssertEqual(draft.prompt, "W")
+        XCTAssertEqual(draft.typingBrief, "Warm tape piano")
+        XCTAssertNil(draft.missingInput, "The brief being typed counts, so Generate stays available.")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(draft.prompt, "Warm tape piano")
+        XCTAssertNil(draft.typingBrief)
+    }
+
+    func testEditingTheBriefStopsTypingWhereItStands() async throws {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.typeBrief("Warm tape piano", over: .seconds(5))
+        draft.prompt = "My own words"
+        XCTAssertNil(draft.typingBrief)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(draft.prompt, "My own words")
+    }
+
+    func testFinishingOrRestartingTypingLeavesOneWholeBrief() async throws {
+        let draft = GenerationViewModel(engine: NativeInferenceEngine())
+        draft.typeBrief("First brief", over: .seconds(5))
+        draft.typeBrief("Second brief", over: .seconds(5))
+        draft.finishTypingBrief()
+        XCTAssertEqual(draft.prompt, "Second brief")
+        XCTAssertNil(draft.typingBrief)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(draft.prompt, "Second brief")
+    }
+
     func testBlankDraftAndExplicitExample() {
         let draft = GenerationViewModel(engine: NativeInferenceEngine())
         XCTAssertTrue(draft.prompt.isEmpty && draft.lyrics.isEmpty && draft.tags.isEmpty)
@@ -391,10 +424,24 @@ final class ViewModelTests: XCTestCase {
         sidebar.open(.soundLibrary, in: draft)
         sidebar.open(.audioToAudio, in: draft)
         XCTAssertEqual(draft.mode, .repaint)
+        sidebar.open(.history, in: draft)
+        // Compose keeps the starting point chosen in its own menu.
+        sidebar.open(.generate, in: draft)
+        XCTAssertEqual(sidebar.selectedSection, .audioToAudio)
+        XCTAssertEqual(draft.mode, .repaint)
+        draft.mode = .text2music
+        sidebar.open(.history, in: draft)
         sidebar.open(.generate, in: draft)
         XCTAssertEqual(sidebar.selectedSection, .generate)
         XCTAssertEqual(draft.mode, .text2music)
         XCTAssertEqual(draft.prompt, "A quiet waltz")
+    }
+
+    func testToolbarOffersFourDestinationsWithOneNameEach() {
+        XCTAssertEqual(SidebarSection.destinations, [.generate, .soundLibrary, .history, .musicEditor])
+        XCTAssertEqual(SidebarSection.destinations.map(\.title), ["Compose", "Sounds", "Library", "Mix"])
+        XCTAssertEqual(SidebarSection.audioToAudio.destination, .generate)
+        XCTAssertEqual(SidebarSection.audioToAudio.title, "Compose")
     }
 
     func testActiveLibraryPlayerCompactsAcrossScreensAndRestoresAtItsOrigin() {
@@ -404,7 +451,7 @@ final class ViewModelTests: XCTestCase {
         sidebar.hasLibraryActivity = { true }
         sidebar.selectedSection = .soundLibrary
         XCTAssertFalse(sidebar.showPlayer)
-        sidebar.selectedSection = .settings
+        sidebar.selectedSection = .musicEditor
         XCTAssertFalse(sidebar.showPlayer)
         sidebar.selectedSection = .history
         XCTAssertTrue(sidebar.showPlayer)
@@ -415,10 +462,33 @@ final class ViewModelTests: XCTestCase {
         sidebar.selectedSection = .generate
         XCTAssertTrue(sidebar.showPlayer)
 
-        sidebar.selectedSection = .settings
+        sidebar.selectedSection = .musicEditor
         sidebar.hasLibraryActivity = { false }
         sidebar.selectedSection = .generate
         XCTAssertFalse(sidebar.showPlayer)
+    }
+
+    func testComposeModesShareOnePlayerOrigin() {
+        let sidebar = SidebarViewModel()
+        sidebar.hasLibraryActivity = { true }
+        sidebar.selectedSection = .generate
+        sidebar.showPlayer = true
+
+        // Choosing a clip mode stays on Compose, so the player stays open.
+        sidebar.selectedSection = .audioToAudio
+        XCTAssertTrue(sidebar.showPlayer)
+
+        // Leaving from a clip mode and returning in text mode restores it.
+        sidebar.selectedSection = .soundLibrary
+        XCTAssertFalse(sidebar.showPlayer)
+        sidebar.selectedSection = .generate
+        XCTAssertTrue(sidebar.showPlayer)
+
+        // And the other way round: leave in text mode, return in a clip mode.
+        sidebar.selectedSection = .musicEditor
+        XCTAssertFalse(sidebar.showPlayer)
+        sidebar.selectedSection = .audioToAudio
+        XCTAssertTrue(sidebar.showPlayer)
     }
 
     func testIdleLibraryPanelRetainsItsOrdinaryWorkspaceBehavior() {

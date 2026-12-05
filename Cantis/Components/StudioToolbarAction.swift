@@ -8,6 +8,9 @@ enum StudioAction: Equatable {
 
     @MainActor
     init(draft: GenerationViewModel, engine: NativeInferenceEngine, settings: SettingsViewModel) {
+        #if DEBUG
+        if DemoRender.isEnabled { self = draft.state.isBusy ? .cancel : .generate; return }
+        #endif
         if !MusicRenderer.isAvailable { self = .requiresCoreAI; return }
         if draft.mode == .instrumentLayer {
             if draft.state.isBusy { self = .cancel }
@@ -51,8 +54,12 @@ struct StudioToolbarAction: View {
     var generateTitle = "Generate"
     let showSetup: () -> Void
     @State private var choosingModel = false
+    /// Remaining download for the selected model, measured once per setup state
+    /// instead of on every redraw.
+    @State private var downloadSize: String?
     @Environment(GenerationViewModel.self) private var generation
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(SettingsViewModel.self) private var settings
     @Environment(\.modelContext) private var context
 
     var body: some View {
@@ -71,12 +78,16 @@ struct StudioToolbarAction: View {
                 .help("Generation uses Core AI on macOS 27 or later. You can still play tracks and train sounds on this Mac.")
         case .setup:
             Button(action: showSetup) {
-                Label(generation.mode == .instrumentLayer ? "Set up Base…" :
-                      (engine.activeCustomModel == nil ? "Download Model…" : "Set Up Model…"), systemImage: "arrow.down.circle")
+                Label(setupTitle, systemImage: "arrow.down.circle")
             }
             .labelStyle(.titleAndIcon)
             .help("Review the music model and download size")
             .accessibilityIdentifier("model-setup-button")
+            .task(id: SetupForecastKey(variant: settings.ditVariant, model: engine.modelState,
+                                       downloading: engine.activeDownloadID)) {
+                let request = ModelDownloadRequest(variant: settings.ditVariant, customModel: nil, engine: engine)
+                downloadSize = request.canDownloadTarget && request.remainingBytes > 0 ? request.downloadSize : nil
+            }
         case .generate:
             Button {
                 generation.generate(in: context)
@@ -103,7 +114,7 @@ struct StudioToolbarAction: View {
             Button {
                 Task { await engine.loadModels() }
             } label: {
-                Label("Reload Model", systemImage: "arrow.clockwise")
+                Label("Reload model", systemImage: "arrow.clockwise")
             }
             .labelStyle(.titleAndIcon)
         case .downloadProgress(let progress):
@@ -122,4 +133,18 @@ struct StudioToolbarAction: View {
             .accessibilityElement(children: .combine)
         }
     }
+
+    /// The first-run action names what it fetches and how much, using the
+    /// same forecast as the download sheet.
+    private var setupTitle: String {
+        if generation.mode == .instrumentLayer { return "Set up Base…" }
+        guard engine.activeCustomModel == nil else { return "Set up model…" }
+        return downloadSize.map { "Download model · " + $0 } ?? "Download model…"
+    }
+}
+
+private struct SetupForecastKey: Equatable {
+    let variant: DiTVariant
+    let model: ModelState
+    let downloading: ModelID?
 }
