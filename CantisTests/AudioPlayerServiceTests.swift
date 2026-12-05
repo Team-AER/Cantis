@@ -31,6 +31,13 @@ final class AudioPlayerServiceTests: XCTestCase {
         XCTAssertFalse(service.isPlaying)
     }
 
+    func testPlaybackDiagnosticsStayOutOfTheRealLibrary() {
+        let real = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(AppConstants.appName).path
+        XCTAssertFalse(FileUtilities.diagnosticsDirectory.path.hasPrefix(real),
+                       "A failing load in a test must not write a report into the real Diagnostics folder")
+    }
+
     func testLoadMissingFileThrows() {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("nonexistent-\(UUID().uuidString).wav")

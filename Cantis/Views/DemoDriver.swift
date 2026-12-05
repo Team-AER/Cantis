@@ -9,7 +9,8 @@ import UniformTypeIdentifiers
 /// Always pair them with `--ui-layout-audit`, which keeps every store in temporary folders.
 ///
 /// - `--ui-demo-render`: renders come from `DemoRender`, about eight seconds each, instead of the music model.
-/// - `--ui-demo-autorender`: writes a brief and starts a demo render two seconds after launch.
+/// - `--ui-demo-autorender`: writes a brief and starts a demo render two seconds after launch. With
+///   `--ui-render-check` (see `RenderCheck`) it presses one 15-second take with the real model instead.
 /// - `--ui-demo-renders <n>`: presses n takes one after another (with `--ui-demo-autorender`).
 /// - `--ui-demo-autocancel`: cancels the first render partway through.
 /// - `--ui-demo-library`: opens Library before the renders, so takes land on its shelf.
@@ -71,7 +72,8 @@ enum DemoDriver {
             try? await Task.sleep(for: .milliseconds(500))
             openSettings()
         }
-        if DemoRender.isEnabled, has("--ui-demo-autorender") {
+        // The render check presses with the real model; everything else uses the stand-in renderer.
+        if DemoRender.isEnabled || CantisApp.isRenderCheck, has("--ui-demo-autorender") {
             if has("--ui-demo-library") { sidebar.selectedSection = .history }
             let count = max(1, value(after: "--ui-demo-renders").flatMap(Int.init) ?? 1)
             for index in 0..<count {
@@ -79,7 +81,9 @@ enum DemoDriver {
                 let brief = briefs[index % briefs.count]
                 draft.prompt = brief.0
                 draft.tags = brief.1
+                if CantisApp.isRenderCheck { draft.duration = 15 }
                 draft.generate(in: context)
+                if CantisApp.isRenderCheck { await RenderCheck.followPhases(of: draft) }
                 if has("--ui-demo-autocancel") {
                     try? await Task.sleep(for: .seconds(4.5))
                     draft.cancel()

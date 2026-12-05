@@ -76,8 +76,9 @@ struct WorkspaceActivityHost<Content: View>: View {
     private var backgroundTasks: [WorkspaceTaskActivity] {
         var tasks: [WorkspaceTaskActivity] = []
         if draft.state.isBusy {
+            // No fraction while the model loads, so the pill sweeps rather than holding at 0 %.
             tasks.append(.init(id: "generation", title: draft.progressMessage,
-                               progress: draft.progress,
+                               progress: draft.progressIsIndeterminate ? nil : draft.progress,
                                returnLabel: "Return to Compose", open: {
                 sidebar.selectedSection = draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio ? .audioToAudio : .generate
             }, cancel: draft.cancel))

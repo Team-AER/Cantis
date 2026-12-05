@@ -152,6 +152,9 @@ final class GenerationViewModel {
     var progress: Double = 0
     /// What the render is doing, in a word or two. Compose's status row and the toolbar's Activity pill both show it.
     var progressMessage: String = ""
+    /// True until the first composing step: loading the model has no measurable progress, so the bar sweeps
+    /// instead of sitting at 0 %.
+    var progressIsIndeterminate: Bool { state == .preparing && progress == 0 }
     /// The share of `progress` that composing fills.
     static let composingShare = 0.85
     /// The share that finishing the audio fills. Saving holds at the end of it.
@@ -291,9 +294,10 @@ final class GenerationViewModel {
                 for try await event in stream {
                     guard generationJob == job else { return }
                     switch event {
-                    case .preparing:
+                    case .preparing(let message):
                         if state != .generating { state = .preparing }
-                        if progress == 0 { progressMessage = "Preparing" }
+                        // Loading the model can take half a minute on a cold start, so say what is happening.
+                        if progress == 0 { progressMessage = message.hasPrefix("Loading") ? "Loading model" : "Preparing" }
                     case .step(let current, let total):
                         state = .generating
                         progressMessage = "Composing"

@@ -116,6 +116,10 @@ struct ContentView: View {
         .task {
             guard !didBootstrap else { return }
             didBootstrap = true
+            #if DEBUG
+            // The render check only needs the engine to find its isolated model.
+            if CantisApp.isRenderCheck { return await engine.checkStatus() }
+            #endif
             // Debug UI inspection never downloads weights or loads the engine, and never reconciles
             // the real Generated folder against its temporary track library.
             guard !CantisApp.usesTemporaryStorage else { return }
@@ -221,7 +225,8 @@ struct ContentView: View {
 
     private var mainContent: some View {
         WorkspaceActivityHost(openModelSetup: { showModelSetup = true }) {
-            workspace
+            // Below the toolbar, so the Debug mouse driver's window-activation allowance stays out of it.
+            workspace.studioDemoMouseWindow()
         }
         .background(StudioPalette.backdrop)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
