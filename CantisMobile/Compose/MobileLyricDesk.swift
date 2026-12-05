@@ -24,6 +24,7 @@ struct MobileLyricDesk: View {
     var onPen: (CGRect) -> Void = { _ in }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.undoManager) private var undoManager
 
@@ -144,9 +145,14 @@ struct MobileLyricDesk: View {
 
     // MARK: Refine and Undo
 
+    /// On iPhone the chips scroll sideways out to the screen's edges. On iPad, where Compose shares the width with
+    /// the presets column, they wrap within their own column instead of running under the next one.
     @ViewBuilder private var tools: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) { toolButtons }
+        } else if sizeClass == .regular {
+            MobileFlowLayout(spacing: 8) { toolButtons }
+                .padding(.vertical, 2)
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) { toolButtons }
