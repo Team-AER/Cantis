@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum MobileSection: String, CaseIterable, Identifiable {
     case compose = "Compose", library = "Library", mix = "Mix", models = "Models"
@@ -90,6 +91,13 @@ struct MobileWorkspace: View {
     /// The bottom tab bar's width on a phone, which the status pills match.
     @State private var tabBarWidth: CGFloat?
     @State private var hostWindow = MobileHostWindow.Reference()
+    /// The destination a drag of audio is resting on. Held there for the dwell, it opens.
+    @State private var springTarget: MobileSection?
+    /// The phone tab a drag of audio is resting on, in global coordinates, for its mark over the system bar.
+    @State private var springTabFrame: CGRect?
+    /// Counts destinations opened by a resting drag, for the mark's pulse and the haptic.
+    @State private var springOpened = 0
+    @State private var tabBarDrop = MobileTabBarDropTarget()
     /// The sidebar's selection mark, which moves from one destination to the next.
     @Namespace private var navigationMark
 
@@ -150,6 +158,7 @@ struct MobileWorkspace: View {
             // Reduce Motion swaps the rail's width at once and only cross-fades its contents.
             .animation(reduceMotion ? nil : Self.sidebarSpring, value: sidebarCollapsed)
             .overlay(alignment: .topLeading) { flightLayer(in: geometry.frame(in: .global)) }
+            .overlay(alignment: .topLeading) { springTabMark(in: geometry.frame(in: .global)) }
             .onChange(of: geometry.size.width, initial: true) { _, next in width = next }
             .onChange(of: MobileWindowSize(geometry), initial: true) { _, next in windowSize = next.size }
             .onChange(of: wide, initial: true) { was, wide in
@@ -180,7 +189,17 @@ struct MobileWorkspace: View {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             tabBarWidth = sidebarPresented ? nil : hostWindow.bottomTabBarWidth()
+            if !sidebarPresented, let bar = hostWindow.bottomTabBar() { listenForDrags(on: bar) }
         }
+        .task(id: springTarget) {
+            // Spring-loading: a drag of audio that rests on a destination opens it, so it can travel on to a target.
+            guard let target = springTarget, selection != target else { return }
+            try? await Task.sleep(for: MobileSpringLoading.dwell)
+            guard !Task.isCancelled, springTarget == target else { return }
+            springOpened += 1
+            selection = target
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: springOpened)
         .environment(\.mobileTabBarWidth, tabBarWidth)
         .task(id: sleeveSession.opening?.id) {
             // Library flies an opened take's sleeve within a moment. Until then the pill keeps its sleeve hidden.
@@ -319,6 +338,7 @@ struct MobileWorkspace: View {
                         .foregroundStyle(selected ? StudioPalette.ink : .secondary)
                         .frame(width: 48, height: 48)
                         .background { selectionMark(selected, shape: Circle()) }
+                        .background { springMark(section, shape: Circle()) }
                         .help(section.rawValue)
                         .transition(.opacity)
                 } else {
@@ -337,6 +357,7 @@ struct MobileWorkspace: View {
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .background { selectionMark(selected, shape: Capsule()) }
+                    .background { springMark(section, shape: Capsule()) }
                     .transition(.opacity)
                 }
             }
@@ -349,6 +370,49 @@ struct MobileWorkspace: View {
         .accessibilityShowsLargeContentViewer()
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("workspace-nav-\(section.rawValue)")
+        .modifier(MobileSpringDestination(section: section, target: $springTarget, reduceMotion: reduceMotion,
+                                          drop: { section, urls in dropOnDestination(section, urls) }))
+    }
+
+    /// A drag of audio resting on `section`, marked under the destination.
+    @ViewBuilder private func springMark(_ section: MobileSection, shape: some InsettableShape) -> some View {
+        if springTarget == section {
+            MobileSpringMark(shape: shape, opened: springOpened)
+                .transition(.opacity)
+        }
+    }
+
+    /// The phone tab bar is the system's, so a drag resting on one of its tabs is marked over it, in the tab's frame.
+    @ViewBuilder private func springTabMark(in frame: CGRect) -> some View {
+        if let tab = springTabFrame {
+            MobileSpringMark(shape: Capsule(), opened: springOpened)
+                .frame(width: tab.width - 4, height: tab.height - 4)
+                .position(x: tab.midX - frame.minX, y: tab.midY - frame.minY)
+                .transition(.opacity)
+        }
+    }
+
+    private func listenForDrags(on bar: UITabBar) {
+        tabBarDrop.sections = MobileSection.tabs(wide: false)
+        tabBarDrop.hovered = { section, frame in
+            withAnimation(reduceMotion ? nil : MobileStudioMotion.quick) {
+                springTarget = section
+                springTabFrame = frame
+            }
+        }
+        tabBarDrop.dropped = { section, urls in dropOnDestination(section, urls) }
+        tabBarDrop.attach(to: bar)
+    }
+
+    /// Audio let go on a destination itself. On Mix it joins the mix after the last lane and Mix opens, as on the
+    /// Mac; other destinations only open, so the drag can travel on to the slot it is meant for.
+    private func dropOnDestination(_ section: MobileSection, _ urls: [URL]) -> Bool {
+        let audio = urls.filter { $0.isFileURL && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .audio) == true }
+        guard section == .mix, !audio.isEmpty, studio.active == nil else { return false }
+        player.stop()
+        selection = .mix
+        mix.importFiles(audio)
+        return true
     }
 
     /// The selected destination's mark. It slides from one destination to the next on the panel spring;
@@ -721,6 +785,13 @@ private struct MobileHostWindow: UIViewControllerRepresentable {
             let work = afterTransition
             afterTransition = []
             work.forEach { $0() }
+        }
+
+        /// The tab bar along the bottom of the window, when one shows.
+        func bottomTabBar() -> UITabBar? {
+            guard let window, let bar = Self.views(in: window).lazy.compactMap({ $0 as? UITabBar }).first,
+                  !bar.isHidden, bar.alpha > 0.01, bar.window != nil else { return nil }
+            return bar
         }
 
         /// The width of the tab bar's floating platter when it runs along the bottom of the window, measured from
