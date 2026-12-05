@@ -126,8 +126,9 @@ final class HistoryService {
     }
 
     /// Files in `dir` that no take refers to: audio and covers left by a take deleted while its file was open, or by
-    /// a write that stopped partway. Files written after the search began (a cover saved meanwhile) are never
-    /// listed. The SwiftData fetch runs on the caller's actor; the walk runs in the background.
+    /// a write that stopped partway. Files written in the minute before the search began, or since (a take saved but
+    /// not yet in the library, a cover saved meanwhile), are never listed. The SwiftData fetch runs on the caller's
+    /// actor; the walk runs in the background.
     func orphans(in dir: URL) async throws -> [StorageLeftover] {
         let started = Date.now
         let allTracks = try context.fetch(FetchDescriptor<GeneratedTrack>())
@@ -147,7 +148,7 @@ final class HistoryService {
             while let fileURL = enumerator.nextObject() as? URL {
                 let values = try? fileURL.resourceValues(forKeys: Set(keys))
                 guard values?.isRegularFile == true else { continue }
-                if let modified = values?.contentModificationDate, modified >= started.addingTimeInterval(-1) { continue }
+                if let modified = values?.contentModificationDate, modified >= started.addingTimeInterval(-60) { continue }
                 guard !referencedPaths.contains(fileURL.resolvingSymlinksInPath().path) else { continue }
                 let name = fileURL.lastPathComponent
                 let reason = name.hasPrefix(".") ? "Unfinished save"

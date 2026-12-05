@@ -7,7 +7,10 @@ struct MobileStorageLocations: StorageInventory {
     var recordings: URL
     var mixes: URL
     var models: [URL]
+    /// The `Library/Caches` folder. Only `cacheName`'s folders inside it are measured or cleared: the system and its
+    /// frameworks keep their own caches there too.
     var caches: URL
+    var cacheName = AppCaches.name
     var temporary: URL
 
     static var standard: MobileStorageLocations {
@@ -35,7 +38,7 @@ struct MobileStorageLocations: StorageInventory {
             StorageUsage(kind: .mixes, bytes: max(0, StorageMeter.allocatedSize(of: mixes) - stems)),
             StorageUsage(kind: .stems, bytes: stems),
             StorageUsage(kind: .recordings, bytes: StorageMeter.allocatedSize(of: recordings)),
-            StorageUsage(kind: .caches, bytes: StorageMeter.allocatedSize(of: caches)),
+            StorageUsage(kind: .caches, bytes: clearableCaches.reduce(0) { $0 + StorageMeter.allocatedSize(of: $1) }),
             StorageUsage(kind: .models, bytes: models.reduce(0) { $0 + StorageMeter.allocatedSize(of: $1) }),
         ]
     }
@@ -51,16 +54,23 @@ struct MobileStorageLocations: StorageInventory {
         }
     }
 
-    var clearableCaches: [URL] { [caches] }
+    /// The app's own Caches folder and Core AI's compiled models.
+    var clearableCaches: [URL] {
+        [AppCaches.own(in: caches, named: cacheName)] + boundedCaches
+    }
 
-    /// Unfinished work from earlier sessions, half-finished deletes, and take folders whose report is gone, so
-    /// nothing can show or play them.
+    /// Compiled models go a model at a time, least recently used first. URL loading bounds its own cache.
+    var boundedCaches: [URL] { AppCaches.compiledModels(in: caches, named: cacheName) }
+
+    /// Unfinished work from earlier sessions, half-finished deletes, saves a crash interrupted, and take folders
+    /// whose report is gone, so nothing can show or play them.
     func leftovers() -> [StorageLeftover] {
         let manager = FileManager.default
         func item(_ url: URL, _ reason: String) -> StorageLeftover {
             StorageLeftover(url: url, bytes: StorageMeter.allocatedSize(of: url), reason: reason)
         }
         var found = TemporaryWork.leftovers(in: temporary).map { item($0, "Unfinished work") }
+        found += StorageMeter.unfinishedSaves(under: [renders, recordings, mixes]).map { item($0, "Unfinished save") }
         for root in [renders, recordings, mixes] {
             for child in (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
                 let name = child.lastPathComponent

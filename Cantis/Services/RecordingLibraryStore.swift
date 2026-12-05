@@ -123,6 +123,7 @@ actor RecordingLibraryStore {
         let sourceSize = try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize
         let duration = try Self.audioDuration(copy)
         // Uncompressed PCM is kept as Apple Lossless when the musician asks for it: the same samples in less space.
+        // A file that can't be converted exactly is kept as it came; only cancelling stops the import.
         let stored = try RecordingStorage.store(copy, policy: policy ?? StoragePreferences.current.recordings)
         var recording = LibraryRecording(id: id, originalName: originalName, createdAt: .now, duration: duration)
         if stored != copy {

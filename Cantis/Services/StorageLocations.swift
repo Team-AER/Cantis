@@ -9,16 +9,17 @@ struct StorageLocations: StorageInventory {
     var sounds: URL
     var models: URL
     var packs: URL
+    /// The `Library/Caches` folder the app's caches are in. Only `cacheName`'s folders inside it are measured or cleared.
     var caches: URL
+    var cacheName = AppCaches.name
     var diagnostics: URL
     var temporary: URL
 
     /// The app's own folders.
     static var standard: StorageLocations {
         let support = FileUtilities.appSupportDirectory
-        let caches = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory)
-            .appending(path: Bundle.main.bundleIdentifier ?? "app.aer.cantis", directoryHint: .isDirectory)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
         return StorageLocations(generated: FileUtilities.generatedAudioDirectory,
                                 mixes: support.appending(path: "Mixes", directoryHint: .isDirectory),
                                 recordings: support.appending(path: "Recordings", directoryHint: .isDirectory),
@@ -57,7 +58,7 @@ struct StorageLocations: StorageInventory {
             StorageUsage(kind: .recordings, bytes: StorageMeter.allocatedSize(of: recordings)),
             StorageUsage(kind: .soundVersions, bytes: total(adapters, excluding: trainingFolders)),
             StorageUsage(kind: .soundTraining, bytes: total(training, excluding: examples)),
-            StorageUsage(kind: .caches, bytes: total([caches, diagnostics] + examples)),
+            StorageUsage(kind: .caches, bytes: total(appCaches + [diagnostics] + examples)),
             StorageUsage(kind: .models, bytes: total([models, packs])),
         ]
     }
@@ -93,22 +94,34 @@ struct StorageLocations: StorageInventory {
 
     // MARK: Caches
 
-    /// What Clear caches empties: the app's Caches folder (Core AI's compiled models among them, rebuilt on the
-    /// next render), diagnostics reports and the encoded examples of sounds without a paused run.
-    var clearableCaches: [URL] { [caches, diagnostics] + trainingExamples(includingPending: false) }
+    /// The app's own Caches folder and Core AI's compiled models.
+    private var appCaches: [URL] {
+        [AppCaches.own(in: caches, named: cacheName)] + AppCaches.compiledModels(in: caches, named: cacheName)
+    }
 
-    /// Keeps the caches within `limit`, oldest first. Returns the bytes freed.
+    /// What Clear caches empties: the app's Caches folder, Core AI's compiled models (rebuilt on the next render),
+    /// diagnostics reports and the encoded examples of sounds without a paused run.
+    var clearableCaches: [URL] { appCaches + [diagnostics] + trainingExamples(includingPending: false) }
+
+    /// What the cache limit thins out, least recently used first: compiled models a model at a time, reports and
+    /// examples a file at a time. URL loading bounds its own cache.
+    var boundedCaches: [URL] {
+        AppCaches.compiledModels(in: caches, named: cacheName) + [diagnostics] + trainingExamples(includingPending: false)
+    }
+
     // MARK: Leftovers
 
     /// Files nothing needs any more, apart from takes' files, which need the library (see `HistoryService.orphans`):
-    /// unfinished work from ended sessions, half-finished deletes, and training checkpoints and staged versions no
-    /// paused run will resume from. Saved sound versions are never listed.
+    /// unfinished work from ended sessions, half-finished deletes, saves a crash interrupted, and training checkpoints
+    /// and staged versions no run will resume from. Saved sound versions are never listed.
     func leftovers() -> [StorageLeftover] {
         let manager = FileManager.default
         func item(_ url: URL, _ reason: String) -> StorageLeftover {
             StorageLeftover(url: url, bytes: StorageMeter.allocatedSize(of: url), reason: reason)
         }
         var found = TemporaryWork.leftovers(in: temporary).map { item($0, "Unfinished work") }
+        // Generated is swept against the track library, which lists its unfinished saves too.
+        found += StorageMeter.unfinishedSaves(under: [recordings, sounds, mixes]).map { item($0, "Unfinished save") }
         for root in [recordings, sounds, mixes] {
             for child in (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
                 let name = child.lastPathComponent
@@ -118,13 +131,11 @@ struct StorageLocations: StorageInventory {
         for sound in soundFolders {
             let adapter = sound.appending(path: "Adapter", directoryHint: .isDirectory)
             let training = adapter.appending(path: "Training", directoryHint: .isDirectory)
-            // A paused run resumes from its newest checkpoint, so that one stays.
             let pending = (try? Data(contentsOf: training.appending(path: "job.json")))
                 .flatMap { try? JSONDecoder().decode(SoundTrainingWorkspace.Job.self, from: $0) }
-            let keep = pending.map { "\($0.id.uuidString)-\($0.completedSteps).safetensors" }
             let checkpoints = training.appending(path: "Checkpoints", directoryHint: .isDirectory)
             for file in (try? manager.contentsOfDirectory(at: checkpoints, includingPropertiesForKeys: nil)) ?? []
-            where file.pathExtension == "safetensors" && file.lastPathComponent != keep {
+            where file.pathExtension == "safetensors" && !Self.isNeeded(checkpoint: file.lastPathComponent, by: pending) {
                 found.append(item(file, "Checkpoint no run needs"))
             }
             for file in (try? manager.contentsOfDirectory(at: training, includingPropertiesForKeys: nil)) ?? []
@@ -133,6 +144,16 @@ struct StorageLocations: StorageInventory {
             }
         }
         return found
+    }
+
+    /// A run resumes from the checkpoint its marker names. A running job saves its next checkpoint before the marker
+    /// moves on to it, so the job's later steps are needed too; only its earlier ones, and every other job's, are not.
+    static func isNeeded(checkpoint name: String, by job: SoundTrainingWorkspace.Job?) -> Bool {
+        guard let job else { return false }
+        let prefix = job.id.uuidString + "-"
+        guard name.hasPrefix(prefix), name.hasSuffix(".safetensors"),
+              let step = Int(name.dropFirst(prefix.count).dropLast(".safetensors".count)) else { return false }
+        return step >= job.completedSteps
     }
 }
 

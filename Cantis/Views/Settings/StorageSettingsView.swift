@@ -17,7 +17,10 @@ struct StorageSettingsPane: View {
                 SettingsSection("Saved formats", systemImage: "square.and.arrow.down.on.square") {
                     SettingsRow("Takes") {
                         choice("Takes", TakeAudioFormat.allCases, $storage.preferences.takes, title: \.title,
-                               caption: { "\($0.codec) · about \(StorageMeter.format($0.bytesPerMinute)) a minute" })
+                               caption: { format in
+                                   let size = "\(format.codec) · about \(StorageMeter.format(format.bytesPerMinute)) a minute"
+                                   return format.isLossy ? size + "\n" + TakeAudioFormat.redrawNote : size
+                               })
                     }
                     SettingsRow("Mix and stems") {
                         choice("Mix and stems", WorkingAudioFormat.allCases, $storage.preferences.working, title: \.title,
@@ -66,9 +69,14 @@ struct StorageSettingsPane: View {
                         }
                     }
                     SettingsRow("Caches") {
-                        Button("Clear caches…") { confirmingClear = true }
-                            .buttonStyle(.studioSecondary)
-                            .disabled(storage.activity != nil)
+                        Button("Clear caches…") {
+                            Task {
+                                await storage.measureClearable()
+                                confirmingClear = true
+                            }
+                        }
+                        .buttonStyle(.studioSecondary)
+                        .disabled(storage.activity != nil || storage.isWorkRunning)
                     }
                     SettingsRow("Leftovers") {
                         VStack(alignment: .leading, spacing: 4) {
@@ -76,9 +84,12 @@ struct StorageSettingsPane: View {
                                 Task { leftovers = await storage.findLeftovers() }
                             }
                             .buttonStyle(.studioSecondary)
-                            .disabled(storage.activity != nil)
-                            Text("Files nothing uses any more. You’ll see the list before anything goes.")
+                            .disabled(storage.activity != nil || storage.isWorkRunning)
+                            Text(storage.isWorkRunning
+                                 ? "Clean-up waits until the render or training finishes."
+                                 : "Files nothing uses any more. You’ll see the list before anything goes.")
                                 .font(.caption).foregroundStyle(.secondary)
+                                .contentTransition(.opacity)
                         }
                     }
                     if let report = storage.report {
@@ -113,11 +124,11 @@ struct StorageSettingsPane: View {
         .frame(width: settingsWidth, height: 680)
         .task { await storage.measure() }
         .confirmationDialog("Clear caches?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Clear \(StorageMeter.format(storage.bytes(.caches)))", role: .destructive) {
+            Button("Clear \(StorageMeter.format(storage.clearableBytes))", role: .destructive) {
                 Task { await storage.clearCaches() }
             }
         } message: {
-            Text("Takes, mixes, recordings and sounds are not affected. The next render takes a little longer while Core AI compiles its models again. This can’t be undone.")
+            Text("Core AI’s compiled models, the network cache, diagnostics reports and the training examples of sounds with no paused run go. Takes, mixes, recordings and sounds stay. The next render takes a little longer while Core AI compiles again. This can’t be undone.")
         }
         .sheet(item: Binding(get: { leftovers.map(LeftoverList.init) }, set: { if $0 == nil { leftovers = nil } })) { list in
             LeftoverConfirmation(leftovers: list.items) { chosen in
@@ -310,7 +321,7 @@ private struct LeftoverConfirmation: View {
 enum StorageDemo {
     static func seedLeftovers(in locations: any StorageInventory) {
         guard CantisApp.isLayoutAudit, let places = locations as? StorageLocations else { return }
-        let work = places.temporary.appending(path: "\(TemporaryWork.prefix)99999999-separation-\(UUID().uuidString)",
+        let work = places.temporary.appending(path: "\(TemporaryWork.prefix)99999999.1-separation-\(UUID().uuidString)",
                                               directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         try? Data(repeating: 0, count: 3_400_000).write(to: work.appending(path: "Source.caf"))

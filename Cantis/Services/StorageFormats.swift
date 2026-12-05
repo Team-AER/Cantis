@@ -43,6 +43,9 @@ enum TakeAudioFormat: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var isLossy: Bool { self == .smallest || self == .balanced }
 
+    /// Every redraw decodes a take and encodes it again, so a lossy take loses a little each time.
+    static let redrawNote = "For takes you’ll redraw, Lossless avoids a small loss each pass."
+
     /// What a minute of 48 kHz stereo takes, roughly. AAC is close to its bit rate; Apple Lossless depends on the
     /// music, so this is a typical figure for a full mix.
     var bytesPerMinute: Int64 {
@@ -381,16 +384,37 @@ final class WorkingAudioWriter {
 
 /// Keeps a recording's copy in the chosen form.
 enum RecordingStorage {
-    /// When `policy` asks for it and `copy` is uncompressed integer PCM that Apple Lossless can hold, replaces it
-    /// with an Apple Lossless `.m4a` of the same samples beside it and returns the new file; otherwise returns `copy`
-    /// untouched. The PCM file goes only once the lossless one has been read back to the same length.
-    static func store(_ copy: URL, policy: RecordingStoragePolicy) throws -> URL {
-        guard policy == .storeLossless, let source = try? AVAudioFile(forReading: copy) else { return copy }
+    private static let log = Logger(subsystem: "app.aer.cantis", category: "storage")
+
+    /// When `policy` asks for it, hands `copy` to `convert` (by default `losslessCopy(of:)`) and returns what it
+    /// made. A conversion that fails for any reason but cancellation keeps `copy` as it came, so storing lossless
+    /// never costs the musician an import.
+    static func store(_ copy: URL, policy: RecordingStoragePolicy,
+                      convert: (URL) throws -> URL = losslessCopy(of:)) throws -> URL {
+        guard policy == .storeLossless else { return copy }
+        do {
+            return try convert(copy)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            log.notice("Kept \(copy.lastPathComponent, privacy: .private) as it came: \(error.localizedDescription, privacy: .public)")
+            return copy
+        }
+    }
+
+    /// When `copy` is uncompressed integer PCM that Apple Lossless can hold exactly, replaces it with an Apple
+    /// Lossless `.m4a` beside it and returns the new file; otherwise returns `copy` untouched. The PCM file goes only
+    /// once every sample of every channel of the lossless one has been read back and found identical, and its
+    /// channels still mean the same speakers. A file carrying chunks the `.m4a` would drop (broadcast or iXML
+    /// metadata, cue markers, loop points, text) is kept as it came.
+    static func losslessCopy(of copy: URL) throws -> URL {
+        let source = try AVAudioFile(forReading: copy)
         let description = source.fileFormat.streamDescription.pointee
         let isFloat = description.mFormatFlags & kAudioFormatFlagIsFloat != 0
         let bits = Int(description.mBitsPerChannel)
+        let channels = source.fileFormat.channelCount
         guard description.mFormatID == kAudioFormatLinearPCM, !isFloat, [16, 20, 24, 32].contains(bits),
-              (1...8).contains(source.fileFormat.channelCount), source.length > 0 else { return copy }
+              (1...8).contains(channels), source.length > 0, onlyAudioChunks(in: copy) else { return copy }
         // Integer processing keeps every bit: 16-bit samples as Int16, deeper ones as Int32.
         let common: AVAudioCommonFormat = bits == 16 ? .pcmFormatInt16 : .pcmFormatInt32
         let reader = try AVAudioFile(forReading: copy, commonFormat: common, interleaved: false)
@@ -399,12 +423,11 @@ enum RecordingStorage {
         var settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatAppleLossless,
             AVSampleRateKey: reader.fileFormat.sampleRate,
-            AVNumberOfChannelsKey: reader.fileFormat.channelCount,
+            AVNumberOfChannelsKey: channels,
             AVEncoderBitDepthHintKey: bits,
         ]
-        if let layout = reader.fileFormat.channelLayout, reader.fileFormat.channelCount > 2 {
-            settings[AVChannelLayoutKey] = Data(bytes: layout.layout, count: MemoryLayout<AudioChannelLayout>.size)
-        }
+        let layout = reader.fileFormat.channelLayout
+        if let layout, channels > 2 { settings[AVChannelLayoutKey] = layoutData(layout) }
         try AudioStorageEncoder.writeAtomically(to: destination) { staging in
             let writer = try AVAudioFile(forWriting: staging, settings: settings, commonFormat: common, interleaved: false)
             guard let block = AVAudioPCMBuffer(pcmFormat: reader.processingFormat, frameCapacity: 65_536) else {
@@ -417,9 +440,104 @@ enum RecordingStorage {
                 try writer.write(from: block)
             }
             writer.close()
+            try verify(staging, against: copy, common: common, sourceLayout: layout)
             return reader.length
         }
-        try FileManager.default.removeItem(at: copy)
+        do {
+            try FileManager.default.removeItem(at: copy)
+        } catch {
+            // Never leave two copies: the original stays and the lossless one goes.
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
         return destination
+    }
+
+    /// An `AudioChannelLayout` as `AVChannelLayoutKey` wants it: the header and every channel description.
+    static func layoutData(_ layout: AVAudioChannelLayout) -> Data {
+        let descriptions = Int(layout.layout.pointee.mNumberChannelDescriptions)
+        let header = MemoryLayout<AudioChannelLayout>.offset(of: \AudioChannelLayout.mChannelDescriptions)
+            ?? MemoryLayout<AudioChannelLayout>.size - MemoryLayout<AudioChannelDescription>.stride
+        return Data(bytes: layout.layout, count: header + max(1, descriptions) * MemoryLayout<AudioChannelDescription>.stride)
+    }
+
+    /// Chunks that only say how the samples are laid out, or pad the file. Anything else is something the musician's
+    /// software put there, which an `.m4a` would not keep.
+    private static let audioChunks: Set<String> = [
+        "fmt ", "data", "fact", "ds64", "JUNK", "junk", "PAD ", "pad ", "FLLR", // WAV and RF64
+        "COMM", "SSND", "FVER",                                                // AIFF and AIFF-C
+        "desc", "pakt", "free", "chan",                                        // CAF
+    ]
+
+    /// True when the file holds nothing but its audio, read from the file's own chunk list. A file whose chunks
+    /// can't be listed counts as carrying more.
+    static func onlyAudioChunks(in url: URL) -> Bool {
+        var file: AudioFileID?
+        guard AudioFileOpenURL(url as CFURL, .readPermission, 0, &file) == noErr, let file else { return false }
+        defer { AudioFileClose(file) }
+        var size: UInt32 = 0
+        var writable: UInt32 = 0
+        guard AudioFileGetPropertyInfo(file, kAudioFilePropertyChunkIDs, &size, &writable) == noErr else { return false }
+        var ids = [UInt32](repeating: 0, count: Int(size) / MemoryLayout<UInt32>.size)
+        guard AudioFileGetProperty(file, kAudioFilePropertyChunkIDs, &size, &ids) == noErr else { return false }
+        return ids.allSatisfy { id in
+            let name = String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: id >> $0) }, as: UTF8.self)
+            return audioChunks.contains(name)
+        }
+    }
+
+    enum Mismatch: LocalizedError {
+        case samples, channels
+        var errorDescription: String? {
+            self == .samples ? "The lossless copy’s samples differ from the original’s."
+                : "The lossless copy would place the channels differently."
+        }
+    }
+
+    /// Decodes both files in blocks and compares their integer samples exactly, channel by channel, and checks the
+    /// lossless file's channels still mean the same speakers as the original's.
+    static func verify(_ stored: URL, against original: URL, common: AVAudioCommonFormat,
+                       sourceLayout: AVAudioChannelLayout?) throws {
+        let kept = try AVAudioFile(forReading: stored, commonFormat: common, interleaved: false)
+        let source = try AVAudioFile(forReading: original, commonFormat: common, interleaved: false)
+        let channels = Int(source.processingFormat.channelCount)
+        guard kept.length == source.length, Int(kept.processingFormat.channelCount) == channels else { throw Mismatch.samples }
+        if channels > 2 || (sourceLayout != nil && kept.fileFormat.channelLayout != nil) {
+            guard let sourceLayout, let keptLayout = kept.fileFormat.channelLayout,
+                  channelMap(from: sourceLayout, to: keptLayout, channels: channels) == Array(0..<Int32(channels)) else {
+                throw Mismatch.channels
+            }
+        }
+        let bytes = common == .pcmFormatInt16 ? 2 : 4
+        guard let a = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: 65_536),
+              let b = AVAudioPCMBuffer(pcmFormat: kept.processingFormat, frameCapacity: 65_536) else {
+            throw AudioStorageError.invalidAudio
+        }
+        func plane(_ buffer: AVAudioPCMBuffer, _ channel: Int) -> UnsafeRawPointer? {
+            common == .pcmFormatInt16 ? buffer.int16ChannelData.map { UnsafeRawPointer($0[channel]) }
+                : buffer.int32ChannelData.map { UnsafeRawPointer($0[channel]) }
+        }
+        while source.framePosition < source.length {
+            try Task.checkCancellation()
+            try source.read(into: a)
+            try kept.read(into: b, frameCount: a.frameLength)
+            guard a.frameLength > 0, a.frameLength == b.frameLength else { throw Mismatch.samples }
+            for channel in 0..<channels {
+                guard let left = plane(a, channel), let right = plane(b, channel),
+                      memcmp(left, right, Int(a.frameLength) * bytes) == 0 else { throw Mismatch.samples }
+            }
+        }
+    }
+
+    /// Where each of `output`'s channels is found in `input`, as Core Audio maps one layout onto another; nil when
+    /// the layouts don't share their speakers.
+    private static func channelMap(from input: AVAudioChannelLayout, to output: AVAudioChannelLayout, channels: Int) -> [Int32]? {
+        var layouts: [UnsafePointer<AudioChannelLayout>] = [input.layout, output.layout]
+        var map = [Int32](repeating: -1, count: channels)
+        var size = UInt32(channels * MemoryLayout<Int32>.size)
+        let status = layouts.withUnsafeMutableBytes { specifier in
+            AudioFormatGetProperty(kAudioFormatProperty_ChannelMap, UInt32(specifier.count), specifier.baseAddress, &size, &map)
+        }
+        return status == noErr ? map : nil
     }
 }

@@ -11,8 +11,10 @@ enum DemoRender {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-render") }
     static let seconds = 15.0
     private static let sampleRate = 48_000.0
-    /// A layout audit keeps everything out of the real library, demo takes included.
-    static let takes = CantisApp.isLayoutAudit
+    /// A session with a temporary track library (the layout audit, the sound demo) keeps its demo takes out of the
+    /// real library too, or they'd be left there with nothing pointing at them. The render check's Generated folder
+    /// is already in its isolated home.
+    static let takes = CantisApp.usesTemporaryStorage && !CantisApp.isRenderCheck
         ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Demo-Takes-\(UUID())", directoryHint: .isDirectory)
         : FileUtilities.generatedAudioDirectory
 
