@@ -60,11 +60,16 @@ struct CantisApp: App {
     private let modelContainerError: Error?
 
     init() {
+        #if DEBUG
+        RenderCheck.refuseUnlessIsolated()
+        #endif
         ErrorMonitoring.start()
-        let settings = Self.isSoundDemo ? SettingsViewModel(defaults: Self.demoDefaults) : SettingsViewModel()
+        // Debug sessions keep settings and `@AppStorage` apart from the musician's preferences.
+        let settings = Self.usesTemporaryStorage ? SettingsViewModel(defaults: Self.demoDefaults) : SettingsViewModel()
         // A debug session that must leave the real library alone gets temporary stores. Add any new
         // store created here to the same `usesTemporaryStorage` choice.
-        let engine = Self.usesTemporaryStorage
+        // The render check loads the real engine from its isolated home's Models folder.
+        let engine = Self.usesTemporaryStorage && !Self.isRenderCheck
             ? NativeInferenceEngine(settings: settings, modelDirectory: Self.temporaryFolder("Models"))
             : NativeInferenceEngine(settings: settings)
         let mixRoot = Self.usesTemporaryStorage ? Self.temporaryFolder("Mix") : nil
@@ -125,14 +130,27 @@ struct CantisApp: App {
     }
 
     /// Debug sessions that keep every store, the track library and launch-time maintenance away from
-    /// the musician's real files: the layout audit and the sound demo.
-    static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo }
+    /// the musician's real files: the layout audit, the sound demo and the render check.
+    static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo || isRenderCheck }
+
+    /// `--ui-render-check` (Debug only): a real-model render in an isolated home. See `RenderCheck`.
+    nonisolated static var isRenderCheck: Bool {
+        #if DEBUG
+        RenderCheck.isEnabled
+        #else
+        false
+        #endif
+    }
 
     /// A fresh folder for one debug session's store.
     private static func temporaryFolder(_ name: String) -> URL {
+        #if DEBUG
+        // The render check keeps everything it writes inside its isolated home.
+        if isRenderCheck { return RenderCheck.folder(name) }
+        #endif
         // The demo's folders share its prefix, so quitting or the next demo launch removes them.
-        FileManager.default.temporaryDirectory.appending(path: "Cantis-\(isSoundDemo ? "Demo-Sounds" : "Audit")-\(name)-\(UUID())",
-                                                         directoryHint: .isDirectory)
+        return FileManager.default.temporaryDirectory.appending(path: "Cantis-\(isSoundDemo ? "Demo-Sounds" : "Audit")-\(name)-\(UUID())",
+                                                                directoryHint: .isDirectory)
     }
 
     /// `--ui-demo-sounds` (Debug only) seeds a temporary sound library. See `DemoSounds`.
@@ -144,10 +162,17 @@ struct CantisApp: App {
         #endif
     }
 
-    /// Settings and `@AppStorage` for a debug session, apart from the real ones.
+    /// Settings and `@AppStorage` for a debug session, apart from the real ones. The layout audit and the
+    /// render check name their suite by absolute path, which keeps its file in that folder rather than in the
+    /// musician's Preferences.
     private static let demoDefaults: UserDefaults = {
         #if DEBUG
-        DemoSounds.defaults
+        if isSoundDemo { return DemoSounds.defaults }
+        if isRenderCheck { return RenderCheck.defaults }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Cantis-Audit-Preferences-\(UUID())",
+                                                                      directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return UserDefaults(suiteName: folder.appending(path: "Cantis").path) ?? .standard
         #else
         .standard
         #endif
@@ -182,7 +207,7 @@ struct CantisApp: App {
                     .environment(\.soundLibrary, soundLibrary)
                     .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                     .studioDemoEnvironment()
-                    .studioDemoMouseWindow()
+                    .studioDemoWindowGuard()
                     .modelContainer(modelContainer)
                     .onAppear {
                         appDelegate.onTerminate = {
@@ -223,7 +248,9 @@ struct CantisApp: App {
             SettingsView()
                 .environment(settingsViewModel)
                 .environment(engine)
+                .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                 .studioDemoEnvironment()
+                .studioDemoWindowGuard()
         }
     }
 }

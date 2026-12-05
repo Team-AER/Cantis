@@ -71,7 +71,8 @@ struct GenerationView: View {
     /// the room between the chips and Generate, so a render starting or ending never moves the page below it.
     private var status: some View {
         ZStack(alignment: .leading) {
-            StudioRenderStatus(phase: renderPhase, fraction: viewModel.progress, inline: true)
+            StudioRenderStatus(phase: renderPhase, fraction: viewModel.progress,
+                               indeterminate: viewModel.progressIsIndeterminate, inline: true)
             note
                 .transition(.opacity)
         }
