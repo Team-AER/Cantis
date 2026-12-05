@@ -29,9 +29,11 @@ render iOS Default 1024 docs/AppIconSource.png
 
 # macOS draws a legacy .icns as is, so lay each size out like the system template:
 # the rounded square fills 824 of 1024 points, centred, over a soft drop shadow.
+# Like actool's own .icns, it has no 32-point entries: Finder then draws 32 px from
+# 16@2x, while a 32x32 entry got the grey legacy tile at that size on macOS 27.
 iconset="$work/AppIcon.iconset"
 mkdir -p "$iconset"
-for spec in 16:16x16 32:16x16@2x 32:32x32 64:32x32@2x 128:128x128 256:128x128@2x \
+for spec in 16:16x16 32:16x16@2x 128:128x128 256:128x128@2x \
             256:256x256 512:256x256@2x 512:512x512 1024:512x512@2x; do
     pixels="${spec%%:*}"
     shape=$(( (pixels * 824 + 512) / 1024 ))
