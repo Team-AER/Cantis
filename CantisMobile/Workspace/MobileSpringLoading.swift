@@ -37,6 +37,41 @@ struct MobileSpringMark<S: InsettableShape>: View {
     }
 }
 
+/// The dwell made visible where a lifted sleeve covers the destination: a ring a little wider than the sleeve,
+/// centred on the destination, that fills over the dwell and pulses once as the page opens. Reduce Motion shows it
+/// filled, without the sweep or the pulse.
+struct MobileSpringRing: View {
+    /// Counts completed dwells, so each opening pulses once.
+    let opened: Int
+    /// Wider than the 96 pt sleeve, so the ring shows around it.
+    static let diameter: CGFloat = 124
+    @State private var fill = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(StudioPalette.cobalt.opacity(0.28), lineWidth: 3)
+            Circle().trim(from: 0, to: fill)
+                .stroke(StudioPalette.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: Self.diameter, height: Self.diameter)
+        .keyframeAnimator(initialValue: 1.0, trigger: opened) { ring, scale in
+            ring.scaleEffect(reduceMotion ? 1 : scale)
+        } keyframes: { _ in
+            CubicKeyframe(1.06, duration: 0.11)
+            SpringKeyframe(1.0, duration: 0.32, spring: Spring(duration: 0.32, bounce: 0.08))
+        }
+        .onAppear {
+            let dwell = Double(MobileSpringLoading.dwell.components.attoseconds) / 1e18
+                + Double(MobileSpringLoading.dwell.components.seconds)
+            withAnimation(reduceMotion ? nil : .linear(duration: dwell)) { fill = 1 }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Lets a phone's tab bar take part in spring-loading. The bar is the system's, so instead of changing it this
 /// listens for drags over it and reports which destination a drag of audio rests on, with that tab's frame in
 /// the window for the workspace to mark. A drop on Mix adds the audio to the mix, as on the Mac.
