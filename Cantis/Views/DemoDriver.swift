@@ -89,6 +89,11 @@ enum DemoDriver {
                       recordings: RecordingLibraryViewModel, editor: MusicEditorViewModel, settings: SettingsViewModel,
                       intelligence: StudioIntelligence, context: ModelContext, openSettings: OpenSettingsAction) async {
         guard CantisApp.isLayoutAudit || CantisApp.usesTemporaryStorage else { return }
+        // A demo launch stays in the background, often with the screen locked, where App Nap would hold the
+        // driver's timers back for minutes; its steps are timed, so it keeps the app awake while it runs.
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                          reason: "Driving a Debug demo")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         if has("--ui-demo-drag-check") { checkLibraryDrag() }
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
         if let height = value(after: "--ui-demo-window-height").flatMap(Double.init) { resizeStudio(height: height) }
@@ -632,16 +637,21 @@ enum DemoDriver {
     }
 
     /// `--ui-demo-window-height <points>`: a taller (or shorter) studio window, kept on screen.
+    /// The view of the embedded Image Playground host, searched depth first, each view once.
+    @MainActor private static func playgroundHost(in view: NSView) -> NSView? {
+        if view.nextResponder is ImagePlaygroundSurface.Host { return view }
+        for subview in view.subviews {
+            if let found = playgroundHost(in: subview) { return found }
+        }
+        return nil
+    }
+
     /// Where Image Playground's Done is: whether the embedded controller's bottom-trailing corner, where its Done
     /// sits, is inside what the window shows without scrolling.
     @MainActor private static func reportPlaygroundReach() {
         guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
               let content = window.contentView else { return }
-        func host(in view: NSView) -> NSView? {
-            if view.nextResponder is ImagePlaygroundSurface.Host { return view }
-            return view.subviews.lazy.compactMap(host(in:)).first
-        }
-        guard let view = host(in: content) else { return reportIntelligence("cover playground reach", "no Image Playground") }
+        guard let view = playgroundHost(in: content) else { return reportIntelligence("cover playground reach", "no Image Playground") }
         let size = ImagePlaygroundSurface.macSize
         // Done is about 60 × 28 pt, 20 pt in from the trailing and bottom edges (measured on macOS 27.2).
         let done = CGRect(x: size.width - 80, y: view.isFlipped ? size.height - 48 : 20, width: 60, height: 28)
@@ -655,11 +665,7 @@ enum DemoDriver {
     @MainActor private static func pressPlaygroundDone() -> Bool {
         guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
               let content = window.contentView else { return false }
-        func host(in view: NSView) -> NSView? {
-            if view.nextResponder is ImagePlaygroundSurface.Host { return view }
-            return view.subviews.lazy.compactMap(host(in:)).first
-        }
-        guard let root = host(in: content) else { return false }
+        guard let root = playgroundHost(in: content) else { return false }
         var labels: [String] = []
         func press(_ node: Any, depth: Int) -> Bool {
             guard depth < 60, let element = node as? NSAccessibilityProtocol else { return false }
