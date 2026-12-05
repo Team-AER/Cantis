@@ -106,15 +106,21 @@ final class MobileStorageTests: XCTestCase {
         let orphan = renders.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: true)
         let caches = folder.appending(path: "Caches", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
-        try Data(repeating: 1, count: 50_000).write(to: caches.appending(path: "entry"))
+        let own = caches.appending(path: "app.test", directoryHint: .isDirectory)
+        let compiled = caches.appending(path: "coreai-cache/23A100/app.test/model", directoryHint: .isDirectory)
+        let system = caches.appending(path: "com.apple.WebKit", directoryHint: .isDirectory)
+        for place in [own, compiled, system] { try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true) }
+        try Data(repeating: 1, count: 30_000).write(to: own.appending(path: "entry"))
+        try Data(repeating: 1, count: 20_000).write(to: compiled.appending(path: "main.odix"))
+        try Data(repeating: 1, count: 400_000).write(to: system.appending(path: "entry"))
         let places = MobileStorageLocations(renders: renders, recordings: folder.appending(path: "Recordings"),
                                             mixes: folder.appending(path: "Mixes"), models: [folder.appending(path: "SFT")],
-                                            caches: caches, temporary: folder.appending(path: "tmp"))
+                                            caches: caches, cacheName: "app.test", temporary: folder.appending(path: "tmp"))
         let usage = Dictionary(uniqueKeysWithValues: places.measure().map { ($0.kind, $0.bytes) })
         XCTAssertEqual(Double(usage[.takes] ?? 0), 300_000, accuracy: 16_384)
         XCTAssertEqual(Double(usage[.covers] ?? 0), 80_000, accuracy: 16_384)
-        XCTAssertEqual(Double(usage[.caches] ?? 0), 50_000, accuracy: 16_384)
+        XCTAssertEqual(Double(usage[.caches] ?? 0), 50_000, accuracy: 16_384, "Only the app's own caches count")
+        XCTAssertFalse(places.clearableCaches.contains { $0.path.hasPrefix(system.path) }, "The system's caches are never cleared")
         XCTAssertEqual(Set(usage.keys), Set(MobileStorageLocations.kinds))
         XCTAssertEqual(places.leftovers().map(\.url.lastPathComponent), [orphan.lastPathComponent],
                        "A take folder without its report is a leftover; a complete take is not")
