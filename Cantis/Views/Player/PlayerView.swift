@@ -50,13 +50,29 @@ struct PlayerView: View {
         intelligence.session.flatMap { $0.take == track.id ? $0 : nil }
     }
 
+    /// Image Playground is drawing this take's cover in the stage.
+    private var drawsInPlayground: Bool {
+        coverSession?.phase == .choosing && intelligence.artist.route == .playground
+    }
+
     var body: some View {
         ScrollViewReader { reader in
             ScrollView {
                 Group {
-                    if docked { strip } else { panel }
+                    if drawsInPlayground, let coverSession {
+                        // Image Playground has one size: the stage is all the player shows, so its Done is in view.
+                        TakeCoverStage(track: track, session: coverSession, jacket: jacket)
+                            .id(Self.stageAnchor)
+                            .padding(docked ? 16 : 20)
+                            .transition(.opacity)
+                    } else if docked {
+                        strip
+                    } else {
+                        panel
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: drawsInPlayground)
             }
             .onChange(of: coverSession?.id) { _, session in
                 // The cover stage is taller than the space under the header, Image Playground most of all: the

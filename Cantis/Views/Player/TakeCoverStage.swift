@@ -10,7 +10,12 @@ import SwiftUI
 /// Escape or the close button leaves the take as it was.
 ///
 /// Where Image Playground draws the cover by hand (`CoverArtist.Route.playground`) it stands inline where the crate
-/// would, in the same stage, under the same caption and steering; its Done develops the drawing onto the jacket.
+/// would, in the same stage, at its own fixed size (`ImagePlaygroundSurface.macSize`), and the player shows nothing
+/// but the stage so its Done is in view without scrolling, down to the smallest window. The jacket shrinks to a
+/// thumbnail beside the caption:
+/// - Wide stages put the jacket, caption and steering in a column beside Image Playground, with the chips wrapping.
+/// - Narrower ones put the jacket and caption in one row above it, with the steering behind a Steer disclosure.
+/// Its Done develops the drawing onto the jacket, which grows back onto the stage.
 ///
 /// Reduce Motion keeps the jacket in place: the stage cross-fades in and out and covers fade rather than develop.
 struct TakeCoverStage: View {
@@ -30,44 +35,56 @@ struct TakeCoverStage: View {
         artist.candidates.first { $0.id == session.selection }
     }
 
-    /// The jacket's side, leaving room on the right for the record standing out of it. Smaller while Image
-    /// Playground needs the stage's height.
+    /// Image Playground is drawing in the stage.
+    private var drawing: Bool { choosing && artist.route == .playground }
+
+    /// The jacket's side, leaving room on the right for the record standing out of it: a thumbnail beside the caption
+    /// while Image Playground draws.
     private var side: CGFloat {
-        if sideBySide { return min(196, (sideColumn - 24) / 1.32) }
-        let largest: CGFloat = artist.route == .playground && choosing ? 132 : 196
-        return max(110, min(largest, (width - 32) / 1.32))
+        if drawing { return sideBySide ? 72 : 52 }
+        return max(110, min(196, (width - 32) / 1.32))
     }
 
-    /// Image Playground with the jacket, caption and steering in a column beside it, where the stage is wide enough
-    /// (the player opens across the workspace while Image Playground draws); stacked under the jacket otherwise.
-    private var sideBySide: Bool {
-        choosing && artist.route == .playground && sideColumn >= 200
-    }
+    /// The jacket, caption and steering in a column beside Image Playground, where the stage is wide enough (the
+    /// player opens across the workspace while Image Playground draws); in a row above it otherwise.
+    private var sideBySide: Bool { drawing && sideColumn >= 220 }
 
     /// What's left beside Image Playground for the jacket, caption and steering.
     private var sideColumn: CGFloat {
         min(320, width - 2 * 10 - 16 - ImagePlaygroundSurface.macSize.width)
     }
 
+    /// The steering, shown under the row on narrow stages when the musician opens it.
+    @State private var steersInline = false
+
     var body: some View {
-        VStack(spacing: 14) {
-            heading
+        VStack(spacing: drawing ? 10 : 14) {
             if sideBySide {
                 HStack(alignment: .top, spacing: 16) {
-                    VStack(spacing: 14) {
-                        hero
-                        CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, showsCrate: false,
-                                             onUse: intelligence.use, onCancel: intelligence.cancelCover)
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading
+                        drawingHead
+                        steering
                     }
                     .frame(width: sideColumn)
-                    CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, showsControls: false,
-                                         showsCaption: false, onUse: intelligence.use, onCancel: intelligence.cancelCover)
+                    playground
                 }
                 .transition(.opacity)
+            } else if drawing {
+                HStack(alignment: .center, spacing: 12) {
+                    drawingHead
+                    steerToggle
+                    closeButton
+                }
+                if steersInline {
+                    steering.transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                playground
             } else {
+                heading
                 hero
             }
-            if sideBySide {
+            if drawing {
                 EmptyView()
             } else if choosing {
                 CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, onUse: intelligence.use,
@@ -91,7 +108,8 @@ struct TakeCoverStage: View {
             }
         }
         // Image Playground needs every point of the player's width it can get.
-        .padding(artist.route == .playground && choosing ? 10 : 16)
+        .padding(drawing ? 10 : 16)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: steersInline)
         .frame(maxWidth: .infinity)
         .background(StudioPalette.backdrop, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.rule) }
@@ -130,19 +148,50 @@ struct TakeCoverStage: View {
                 .contentTransition(.opacity)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if choosing {
-                Button("Close", systemImage: "xmark") { intelligence.cancelCover() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(.white.opacity(0.07)))
-                    .contentShape(Circle())
-                    .help("Leave the cover as it was (Esc)")
-                    .transition(.opacity)
-            }
+            if choosing { closeButton.transition(.opacity) }
         }
+    }
+
+    private var closeButton: some View {
+        Button("Close", systemImage: "xmark") { intelligence.cancelCover() }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.secondary)
+            .frame(width: 22, height: 22)
+            .background(Circle().fill(.white.opacity(0.07)))
+            .contentShape(Circle())
+            .help("Leave the cover as it was (Esc)")
+    }
+
+    /// The jacket as a thumbnail with the caption and Image Playground's one-line hint beside it.
+    private var drawingHead: some View {
+        HStack(alignment: .center, spacing: 12) {
+            hero
+            CoverCaption(artist: artist, alignment: .leading)
+        }
+    }
+
+    /// Opens the steering under the row on narrow stages.
+    private var steerToggle: some View {
+        Button { steersInline.toggle() } label: {
+            Label("Steer", systemImage: steersInline ? "chevron.up" : "slider.horizontal.3")
+        }
+        .buttonStyle(CoverChipStyle(selected: steersInline))
+        .help(steersInline ? "Hide the mood, inks, motif and finish" : "Change the mood, inks, motif or finish")
+        .accessibilityValue(steersInline ? "Shown" : "Hidden")
+    }
+
+    /// Mood, inks, motif, finish and "more like…": each change starts Image Playground again from a fresh sleeve.
+    private var steering: some View {
+        CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, showsCrate: false,
+                             showsCaption: false, wrapsSteering: true, onUse: intelligence.use,
+                             onCancel: intelligence.cancelCover)
+    }
+
+    private var playground: some View {
+        CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, showsControls: false,
+                             showsCaption: false, onUse: intelligence.use, onCancel: intelligence.cancelCover)
     }
 
     /// The take's jacket, with the chosen candidate developing over its print or current cover.
@@ -159,10 +208,12 @@ struct TakeCoverStage: View {
             .frame(width: side, height: side)
             .sleeveShadow()
             .modifier(SharedJacket(namespace: jacket, enabled: !reduceMotion))
-            // The record stands out to the right, so the pair is centred rather than the jacket.
-            .offset(x: -side * 0.115)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            // The record stands out to the right, so the pair is centred rather than the jacket; as a thumbnail it
+            // leaves room for the record before the caption.
+            .offset(x: drawing ? 0 : -side * 0.115)
+            .padding(.trailing, drawing ? side * 0.23 : 0)
+            .frame(maxWidth: drawing ? nil : .infinity)
+            .padding(.vertical, drawing ? 0 : 4)
             .accessibilityElement()
             .accessibilityLabel("Jacket")
             .accessibilityValue(chosen.map { "Showing \($0.spec.caption)" } ?? "Printed sleeve")

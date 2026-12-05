@@ -26,6 +26,8 @@ struct CoverCandidatePicker: View {
     /// controls, as the Mac's stage does beside Image Playground.
     var showsCrate = true
     var showsCaption = true
+    /// Lays the steering chips out in wrapping rows rather than rows that scroll sideways, for a narrow column.
+    var wrapsSteering = false
     var onUse: (CoverArtist.Candidate) -> Void
     /// Image Playground's Cancel: leaves the take as it was.
     var onCancel: () -> Void = {}
@@ -60,12 +62,7 @@ struct CoverCandidatePicker: View {
                     keyboardCrate
                 }
             }
-            if showsCaption {
-                VStack(spacing: 6) {
-                    caption
-                    note
-                }
-            }
+            if showsCaption { CoverCaption(artist: artist) }
             if showsControls { controls }
         }
         .onAppear { nudge = artist.steering.nudge }
@@ -85,7 +82,8 @@ struct CoverCandidatePicker: View {
             if artist.state == .inPlayground || (artist.state == .finished && artist.plan != nil), let plan = artist.plan {
                 #if os(macOS)
                 // Image Playground's content has one size on the Mac. Where the stage is narrower (the smallest
-                // windows), it scrolls sideways within the stage rather than being cut off.
+                // windows), it scrolls sideways within the stage rather than being cut off, starting from its trailing
+                // edge so its Done and the drawing in its centre are in view.
                 ScrollView(.horizontal) {
                     ImagePlaygroundSurface(plan: plan, source: artist.source, revision: artist.revision, onImage: adopt,
                                            onCancel: onCancel)
@@ -93,6 +91,7 @@ struct CoverCandidatePicker: View {
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .scrollIndicators(.automatic)
+                .defaultScrollAnchor(.trailing)
                 .transition(.opacity)
                 #else
                 ImagePlaygroundSurface(plan: plan, source: artist.source, revision: artist.revision, onImage: adopt,
@@ -244,44 +243,6 @@ struct CoverCandidatePicker: View {
 
     // MARK: Caption and controls
 
-    @ViewBuilder private var caption: some View {
-        Group {
-            switch artist.state {
-            case .directing:
-                Text("Imagining the sleeve…")
-            case .failed(let issue):
-                Text("\(Text(issue.title).foregroundStyle(issue.isRefusal ? Color.primary : StudioPalette.pink)). \(issue.recovery ?? issue.message)")
-            default:
-                if let caption = artist.plan?.caption ?? artist.spec?.caption, !caption.isEmpty { Text(caption) }
-            }
-        }
-        .font(.system(size: 15, design: .serif).italic())
-        .foregroundStyle(.secondary)
-        .multilineTextAlignment(.center)
-        .lineLimit(2)
-        .contentTransition(.opacity)
-        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.state)
-        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec?.caption)
-        .frame(maxWidth: .infinity)
-    }
-
-    /// One quiet line under the caption: why these are studio prints, or how Image Playground's Done finishes.
-    @ViewBuilder private var note: some View {
-        Group {
-            if let note = artist.note {
-                Text(note)
-            } else if artist.route == .playground && artist.state == .inPlayground {
-                Text("Choose Done in Image Playground to develop it onto the jacket.")
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.tertiary)
-        .multilineTextAlignment(.center)
-        .lineLimit(2)
-        .fixedSize(horizontal: false, vertical: true)
-        .transition(.opacity)
-    }
-
     private func offers(_ control: CoverControl) -> Bool { artist.controls.contains(control) }
 
     private var controls: some View {
@@ -291,7 +252,7 @@ struct CoverCandidatePicker: View {
                     .disabled(artist.state == .directing)
                     .transition(.opacity)
             }
-            actions
+            if offers(.tryAgain) || offers(.remix) || offers(.useCover) { actions }
         }
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec == nil)
     }
@@ -309,13 +270,13 @@ struct CoverCandidatePicker: View {
 
     private var guidance: some View {
         VStack(alignment: .leading, spacing: 8) {
-            GuidanceRow(title: "Mood", selection: shown.mood) {
+            GuidanceRow(title: "Mood", selection: shown.mood, wraps: wrapsSteering) {
                 ForEach(CoverSpec.Mood.allCases) { mood in
                     chip(mood.title, selected: shown.mood == mood) { steer { $0.mood = mood } }
                         .id(mood)
                 }
             }
-            GuidanceRow(title: "Inks", selection: shown.palette) {
+            GuidanceRow(title: "Inks", selection: shown.palette, wraps: wrapsSteering) {
                 ForEach(CoverPalette.allCases) { palette in
                     Button { steer { $0.palette = palette } } label: { PaletteSwatch(palette: palette) }
                         .buttonStyle(SwatchStyle(selected: shown.palette == palette))
@@ -325,13 +286,13 @@ struct CoverCandidatePicker: View {
                         .id(palette)
                 }
             }
-            GuidanceRow(title: "Motif", selection: shown.motif) {
+            GuidanceRow(title: "Motif", selection: shown.motif, wraps: wrapsSteering) {
                 ForEach(CoverSpec.Motif.allCases) { motif in
                     chip(motif.title, selected: shown.motif == motif) { steer { $0.motif = motif } }
                         .id(motif)
                 }
             }
-            GuidanceRow(title: "Finish", selection: shown.texture) {
+            GuidanceRow(title: "Finish", selection: shown.texture, wraps: wrapsSteering) {
                 ForEach(CoverSpec.Texture.allCases) { texture in
                     chip(texture.title, selected: shown.texture == texture) { steer { $0.texture = texture } }
                         .id(texture)
@@ -383,7 +344,7 @@ struct CoverCandidatePicker: View {
                 Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
                     .buttonStyle(CoverActionStyle(primary: false))
                     .disabled(artist.isWorking || artist.spec == nil)
-                    .help(artist.route == .playground ? "Start Image Playground again from a fresh sleeve" : "Make a fresh set in the same direction")
+                    .help("Make a fresh set in the same direction")
             }
             if offers(.remix) {
                 Button("Remix", systemImage: "circle.hexagongrid") { if let selected { artist.remix(candidate: selected) } }
@@ -408,24 +369,42 @@ struct CoverCandidatePicker: View {
     }
 }
 
-/// A labelled row of chips that scrolls sideways when it runs out of room, keeping its chosen chip in view.
+/// A labelled row of chips that scrolls sideways when it runs out of room, keeping its chosen chip in view; or, in a
+/// narrow column (`wraps`), the label over chips that wrap onto as many lines as they need, so none is ever cut.
 private struct GuidanceRow<Selection: Hashable, Content: View>: View {
     let title: String
     /// The chosen chip's id; the row glides to it when Apple Intelligence or the musician picks another.
     let selection: Selection?
+    var wraps = false
     @ViewBuilder let content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if wraps {
+            VStack(alignment: .leading, spacing: 5) {
+                label
+                ChipFlowLayout(spacing: 6) { content }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+        } else {
+            scrolling
+        }
+    }
+
+    private var label: some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var scrolling: some View {
         HStack(spacing: 10) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-                .tracking(0.6)
-                .frame(width: 52, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
+            label.frame(width: 52, alignment: .leading)
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) { content }.padding(.vertical, 2)
@@ -446,6 +425,96 @@ private struct GuidanceRow<Selection: Hashable, Content: View>: View {
         withAnimation(animated ? (reduceMotion ? StudioMotion.reduced : StudioMotion.layout) : nil) {
             reader.scrollTo(chosen)
         }
+    }
+}
+
+/// Chips in reading order, wrapping onto new lines when the column runs out of width.
+private struct ChipFlowLayout: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = arrange(width: bounds.width, subviews: subviews)
+        for (subview, frame) in zip(subviews, layout.frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width
+            widest = max(widest, x)
+            x += spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return (frames, CGSize(width: width.isFinite ? width : widest, height: y + rowHeight))
+    }
+}
+
+/// The cover's caption in the studio's serif italic, with one quiet line under it: why these are studio prints, or
+/// how Image Playground's Done finishes. Centred under the crate, or leading beside a thumbnail of the jacket.
+struct CoverCaption: View {
+    let artist: CoverArtist
+    var alignment: HorizontalAlignment = .center
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var textAlignment: TextAlignment { alignment == .leading ? .leading : .center }
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: alignment == .leading ? 3 : 6) {
+            caption
+            note
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
+    }
+
+    @ViewBuilder private var caption: some View {
+        Group {
+            switch artist.state {
+            case .directing:
+                Text("Imagining the sleeve…")
+            case .failed(let issue):
+                Text("\(Text(issue.title).foregroundStyle(issue.isRefusal ? Color.primary : StudioPalette.pink)). \(issue.recovery ?? issue.message)")
+            default:
+                if let caption = artist.plan?.caption ?? artist.spec?.caption, !caption.isEmpty { Text(caption) }
+            }
+        }
+        .font(.system(size: 15, design: .serif).italic())
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(textAlignment)
+        .lineLimit(2)
+        .contentTransition(.opacity)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.state)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec?.caption)
+    }
+
+    @ViewBuilder private var note: some View {
+        Group {
+            if let note = artist.note {
+                Text(note)
+            } else if artist.route == .playground && artist.state == .inPlayground {
+                Text("Choose Done to put it on the jacket.")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.tertiary)
+        .multilineTextAlignment(textAlignment)
+        .lineLimit(3)
+        .fixedSize(horizontal: false, vertical: true)
+        .transition(.opacity)
     }
 }
 
@@ -554,7 +623,7 @@ struct CoverStock: View {
     }
 }
 
-private struct CoverChipStyle: ButtonStyle {
+struct CoverChipStyle: ButtonStyle {
     let selected: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

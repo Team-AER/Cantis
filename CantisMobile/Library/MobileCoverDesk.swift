@@ -373,7 +373,7 @@ struct MobileCoverGuidance: View {
             .disabled(artist.isWorking || artist.spec == nil)
             // Compact shows only the glyph, so the name is given outright.
             .accessibilityLabel("Try again")
-            .accessibilityHint(artist.route == .playground ? "Starts Image Playground again from a fresh sleeve." : "Makes a fresh set in the same direction.")
+            .accessibilityHint("Makes a fresh set in the same direction.")
             .accessibilityIdentifier("cover-try-again")
         }
         if artist.controls.contains(.remix) {

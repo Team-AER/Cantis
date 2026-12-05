@@ -56,7 +56,8 @@ import UniformTypeIdentifiers
 ///   `--ui-demo-cover-use <m>` chooses the mth candidate (default 1), `--ui-demo-cover-remix` remixes it first, and
 ///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover. On the Image Playground route the desk
 ///   holds Image Playground seeded (steering gives it a new revision; `print:on` turns on the studio print finish);
-///   `--ui-demo-cover-playground-done <image path>` hands it an image as its Done would. Add
+///   `--ui-demo-cover-playground-done <image path>` hands it an image as its Done would; without it, the driver
+///   reports whether Image Playground's Done is in view, and `--ui-demo-snapshot <path>` draws the window into a PNG. Add
 ///   `--ui-cover-capability <automatic|playground|pressed>` to choose the route (see `IntelligenceDemo`).
 /// - `--ui-demo-cover-gallery`: presses four candidates for each of nine briefs (with the real art direction unless
 ///   `--ui-demo-intelligence`) into a temporary folder and prints its path.
@@ -330,7 +331,11 @@ enum DemoDriver {
             reportIntelligence("cover playground steered", "revision \(before) → \(artist.revision) concepts=\(artist.plan?.concepts ?? [])")
         }
         guard let path = value(after: "--ui-demo-cover-playground-done") else {
-            return reportIntelligence("cover playground", "seeded, revision \(artist.revision); waiting for Done in Image Playground")
+            reportIntelligence("cover playground", "seeded, revision \(artist.revision); waiting for Done in Image Playground")
+            try? await Task.sleep(for: .seconds(3))
+            reportPlaygroundReach()
+            if let snapshot = value(after: "--ui-demo-snapshot") { snapshotStudio(to: snapshot) }
+            return
         }
         try? await Task.sleep(for: .seconds(6))
         guard let image = TakeCoverFile.load(URL(filePath: path), maxPixelSize: TakeCoverFile.maximumSide),
@@ -615,6 +620,37 @@ enum DemoDriver {
     }
 
     /// `--ui-demo-window-height <points>`: a taller (or shorter) studio window, kept on screen.
+    /// Where Image Playground's Done is: whether the embedded controller's bottom-trailing corner, where its Done
+    /// sits, is inside what the window shows without scrolling.
+    @MainActor private static func reportPlaygroundReach() {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
+              let content = window.contentView else { return }
+        func host(in view: NSView) -> NSView? {
+            if view.nextResponder is ImagePlaygroundSurface.Host { return view }
+            return view.subviews.lazy.compactMap(host(in:)).first
+        }
+        guard let view = host(in: content) else { return reportIntelligence("cover playground reach", "no Image Playground") }
+        let size = ImagePlaygroundSurface.macSize
+        // Done is about 60 × 28 pt, 20 pt in from the trailing and bottom edges (measured on macOS 27.2).
+        let done = CGRect(x: size.width - 80, y: view.isFlipped ? size.height - 48 : 20, width: 60, height: 28)
+        let visible = view.visibleRect
+        let frame = view.convert(view.bounds, to: nil)
+        reportIntelligence("cover playground reach", "window \(Int(content.bounds.width))×\(Int(content.bounds.height)) generator at x=\(Int(frame.minX)) y=\(Int(content.bounds.height - frame.maxY)) shows \(Int(visible.width))×\(Int(visible.height)) of \(Int(size.width))×\(Int(size.height)); Done \(visible.contains(done) ? "in view" : "out of view")")
+    }
+
+    /// `--ui-demo-snapshot <path>`: draws the studio window's content into a PNG, for checking a layout when the screen
+    /// can't be captured (it is locked, or the window is behind others). Image Playground draws in another process,
+    /// so its area comes out blank.
+    @MainActor private static func snapshotStudio(to path: String) {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
+              let content = window.contentView?.superview ?? window.contentView,
+              let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+        content.cacheDisplay(in: content.bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(filePath: path))
+        reportIntelligence("snapshot", path)
+    }
+
     @MainActor private static func resizeStudio(height: Double) {
         guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.title != "" })
                 ?? NSApplication.shared.windows.first else { return }
