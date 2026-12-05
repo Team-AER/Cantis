@@ -106,7 +106,7 @@ struct SoundLibraryView: View {
                 if (error as NSError).code != NSUserCancelledError { issues = [error.localizedDescription] }
             }
         }
-        .fileExporter(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } }),
+        .fileExporter(isPresented: exportPresented,
                       document: exportFile, contentType: SoundVersionFile.type, defaultFilename: exportFile?.filename) { result in
             if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
                 issues = ["Couldn’t export this version. \(error.localizedDescription)"]
@@ -115,13 +115,13 @@ struct SoundLibraryView: View {
         }
         .fileDialogMessage(exportFile.map { "Cantis saves “\($0.versionName)” with its name, note, loss curve and recording descriptions. Recording file names stay on this Mac." }
                            ?? (importKind == .version ? "Choose a sound version exported from Cantis." : "Choose recordings with the sound you want to teach Cantis."))
-        .confirmationDialog("Start a fresh training run?", isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }), presenting: replacement) { project in
+        .confirmationDialog("Start a fresh training run?", isPresented: replacementPresented, presenting: replacement) { project in
             Button("Start fresh run") { startTraining(project) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Starting fresh replaces your paused progress and learns from the current recordings. Your versions stay on the shelf.")
         }
-        .confirmationDialog("Remove this recording?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { clip in
+        .confirmationDialog("Remove this recording?", isPresented: removalPresented, presenting: removal) { clip in
             Button("Remove from sound", role: .destructive) {
                 guard let id = selectedID, canEdit(id) else { return }
                 Task {
@@ -131,12 +131,29 @@ struct SoundLibraryView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { clip in Text("Remove the private copy of \(clip.originalName) from this sound? The original recording stays in place. Versions already trained on it keep what they learned.") }
-        .confirmationDialog("Delete this sound?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), titleVisibility: .visible, presenting: deletion) { project in
+        .confirmationDialog("Delete this sound?", isPresented: deletionPresented, titleVisibility: .visible, presenting: deletion) { project in
             Button("Delete sound", role: .destructive) { delete(project) }
             Button("Cancel", role: .cancel) {}
         } message: { project in
             Text("Delete “\(project.name)”, its private recording copies, training progress and ^[\(project.versions.count) version](inflect: true)? Your original recordings and generated tracks stay in place.")
         }
+    }
+
+    /// Split out of `body` so older compilers type-check it in time.
+    private var exportPresented: Binding<Bool> {
+        Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } })
+    }
+
+    private var replacementPresented: Binding<Bool> {
+        Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } })
+    }
+
+    private var removalPresented: Binding<Bool> {
+        Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })
+    }
+
+    private var deletionPresented: Binding<Bool> {
+        Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } })
     }
 
     // MARK: - Sound
