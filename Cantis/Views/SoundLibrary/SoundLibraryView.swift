@@ -92,7 +92,7 @@ struct SoundLibraryView: View {
         }
         .quickLookPreview($previewURL)
         .sheet(item: $sheet) { item in editor(for: item) }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: importKind == .version ? [SoundVersionFile.type] : [.audio],
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: importTypes,
                       allowsMultipleSelection: importKind == .recordings) { result in
             let id = importingTo
             importingTo = nil
@@ -113,8 +113,13 @@ struct SoundLibraryView: View {
             }
             exportFile = nil
         }
-        .fileDialogMessage(exportFile.map { "Cantis saves “\($0.versionName)” with its name, note, loss curve and recording descriptions. Recording file names stay on this Mac." }
-                           ?? (importKind == .version ? "Choose a sound version exported from Cantis." : "Choose recordings with the sound you want to teach Cantis."))
+        .fileDialogMessage(fileDialogText)
+        .soundLibraryDialogs(self)
+    }
+
+    /// The page's confirmation dialogs, applied apart from `body` so older compilers type-check it in time.
+    fileprivate func dialogs<Content: View>(on content: Content) -> some View {
+        content
         .confirmationDialog("Start a fresh training run?", isPresented: replacementPresented, presenting: replacement) { project in
             Button("Start fresh run") { startTraining(project) }
             Button("Cancel", role: .cancel) {}
@@ -137,6 +142,15 @@ struct SoundLibraryView: View {
         } message: { project in
             Text("Delete “\(project.name)”, its private recording copies, training progress and ^[\(project.versions.count) version](inflect: true)? Your original recordings and generated tracks stay in place.")
         }
+    }
+
+    private var importTypes: [UTType] { importKind == .version ? [SoundVersionFile.type] : [.audio] }
+
+    private var fileDialogText: String {
+        if let exportFile {
+            return "Cantis saves “\(exportFile.versionName)” with its name, note, loss curve and recording descriptions. Recording file names stay on this Mac."
+        }
+        return importKind == .version ? "Choose a sound version exported from Cantis." : "Choose recordings with the sound you want to teach Cantis."
     }
 
     /// Split out of `body` so older compilers type-check it in time.
@@ -484,5 +498,11 @@ struct SoundLibraryView: View {
             withAnimation(animation) { projects = listing.projects }
             issues = additionalIssues + listing.issues
         } catch { issues = additionalIssues + [error.localizedDescription] }
+    }
+}
+
+private extension View {
+    func soundLibraryDialogs(_ page: SoundLibraryView) -> some View {
+        page.dialogs(on: self)
     }
 }
