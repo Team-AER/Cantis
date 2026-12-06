@@ -12,17 +12,10 @@ struct PresetListView: View {
     @State private var pressedID: String?
 
     var body: some View {
+        // With no starters to show, the shelf is simply absent: the brief stays the musician's own.
         let items = StudioStarterPreset.shelf(from: presets, limit: 6)
         if !items.isEmpty {
             shelf(items)
-        } else if draft.prompt.isEmpty && draft.lyrics.isEmpty && draft.tags.isEmpty {
-            Button {
-                draft.useLofiExample()
-            } label: {
-                Label("Try a lofi example", systemImage: "sparkles")
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(StudioPalette.ink)
         }
     }
 

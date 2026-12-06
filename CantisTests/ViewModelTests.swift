@@ -84,13 +84,9 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(draft.prompt, "Second brief")
     }
 
-    func testBlankDraftAndExplicitExample() {
+    func testDraftStartsBlank() {
         let draft = GenerationViewModel(engine: NativeInferenceEngine())
         XCTAssertTrue(draft.prompt.isEmpty && draft.lyrics.isEmpty && draft.tags.isEmpty)
-        draft.useLofiExample()
-        XCTAssertEqual(draft.prompt, GenerationParameters.default.prompt)
-        XCTAssertEqual(draft.tags, GenerationParameters.default.tags)
-        XCTAssertFalse(draft.lyrics.isEmpty)
     }
 
     func testAudioModeInputsAndClipLength() throws {
