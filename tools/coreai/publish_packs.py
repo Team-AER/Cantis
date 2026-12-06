@@ -27,6 +27,8 @@ CATALOG = REPOSITORY / "Cantis" / "Resources" / "CoreAIPacks.json"
 REMOTE_FOLDER = "coreai"
 DEFAULT_PYTHON = Path("/tmp/cantis-pack-env/bin/python")
 HUB = "https://huggingface.co"
+# The Hugging Face CLI, run through uvx when it is not installed.
+HF = ["hf"] if shutil.which("hf") else ["uvx", "--from", "huggingface_hub", "hf"]
 
 # Must match ModelDownloader.manifest(for:) in Cantis/Services/ModelDownloader.swift.
 VARIANTS = {
@@ -135,10 +137,10 @@ def main():
 
     if args.dry_run:
         print("Dry run. Nothing is built, uploaded or written.\n")
-    elif shutil.which("hf") is None:
-        parser.exit(1, "Install the Hugging Face CLI (`hf`) and run `hf auth login` first.\n")
-    elif subprocess.run(["hf", "auth", "whoami"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
-        parser.exit(1, "Run `hf auth login` with an account that can write to the Team-AER repos.\n")
+    elif shutil.which(HF[0]) is None:
+        parser.exit(1, "Install uv (or the Hugging Face CLI) and run `uvx --from huggingface_hub hf auth login` first.\n")
+    elif subprocess.run([*HF, "auth", "whoami"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        parser.exit(1, "Run `uvx --from huggingface_hub hf auth login` with an account that can write to the Team-AER repos.\n")
 
     updates = {}
     try:
@@ -149,7 +151,7 @@ def main():
                 if not args.dry_run:
                     args.out.mkdir(parents=True, exist_ok=True)
                     subprocess.run(build, check=True)
-            upload = ["hf", "upload", repo, f"<{variant} upload folder>", REMOTE_FOLDER, "--repo-type", "model",
+            upload = [*HF, "upload", repo, f"<{variant} upload folder>", REMOTE_FOLDER, "--repo-type", "model",
                       "--commit-message", f"Publish the {variant} Core AI pack"]
             if args.dry_run:
                 if pack.is_dir():
@@ -170,7 +172,7 @@ def main():
                 folder = Path(temporary) / variant
                 for stage in STAGES:
                     copy_stage(stage, pack / stage.folder, folder / stage.folder)
-                upload[3] = folder
+                upload[len(HF) + 2] = folder
                 print("  upload: " + show(upload))
                 subprocess.run(upload, check=True)
             revision = hub_json(f"models/{repo}/revision/main")["sha"]

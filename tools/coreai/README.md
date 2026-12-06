@@ -17,8 +17,8 @@ For a developer preview that includes packs in the app bundle, see [Package a lo
 Use the full Cantis-format FP16 model folder for the selected variant. The converter reads `dit/dit_weights.safetensors`, `text/text_weights.safetensors` and `vae/vae_weights.safetensors`. Set up a development environment once on Apple silicon. The following versions were used for the production checkpoint checks on macOS 27.2.1 with Xcode 27.2.
 
 ```sh
-python3.13 -m venv /tmp/cantis-pack-env
-/tmp/cantis-pack-env/bin/python -m pip install \
+uv venv --python 3.13 /tmp/cantis-pack-env
+uv pip install --python /tmp/cantis-pack-env \
   torch==2.12.1 coreai-core==1.0.0 coreai-torch==0.4.4 safetensors==0.8.0
 ```
 
@@ -42,7 +42,7 @@ A built-in 2B pack occupies approximately 3.17 GB of logical storage. It contain
 
 ## Publish the built-in packs
 
-`publish_packs.py` builds each built-in pack, uploads it to `coreai/` in that model's repo with the `hf` CLI and records the commit, sizes and SHA-256s in `Cantis/Resources/CoreAIPacks.json`. It uses your existing `hf auth login` and never reads or prints a token. It uploads only the files the app installs, then checks the uploaded tree against the local files before recording anything. Commit the updated catalog so the app offers the packs.
+`publish_packs.py` builds each built-in pack, uploads it to `coreai/` in that model's repo with the `hf` CLI and records the commit, sizes and SHA-256s in `Cantis/Resources/CoreAIPacks.json`. It uses your existing Hugging Face login (`uvx --from huggingface_hub hf auth login`) and runs `hf` through `uvx` when it isn't installed. It never reads or prints a token. It uploads only the files the app installs, then checks the uploaded tree against the local files before recording anything. Commit the updated catalog so the app offers the packs.
 
 ```sh
 hf auth login   # once, with write access to the Team-AER repos

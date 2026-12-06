@@ -6,9 +6,8 @@ Run from the Cantis repository root on Apple silicon with macOS 27 and its Swift
 
 ```sh
 work_dir="$(mktemp -d)"
-python3.13 -m venv "$work_dir/env"
-"$work_dir/env/bin/pip" install coreai-core==1.0.0 mlx==0.32.5
-"$work_dir/env/bin/python" tools/coreai/export_rmsnorm.py --fetch "$work_dir/graph"
+uv run --no-project --python 3.13 --with coreai-core==1.0.0 --with mlx==0.32.5 \
+  tools/coreai/export_rmsnorm.py --fetch "$work_dir/graph"
 xcrun swiftc -parse-as-library -target arm64-apple-macos27.0 \
   tools/coreai/VerifyRMSNorm.swift -o "$work_dir/verify"
 "$work_dir/verify" "$work_dir/graph"

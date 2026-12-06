@@ -37,7 +37,7 @@ def _check_deps() -> bool:
             missing.append(mod)
     if missing:
         print(f"ERROR: Missing packages: {', '.join(missing)}", file=sys.stderr)
-        print(f"Run: pip install {' '.join(missing)}", file=sys.stderr)
+        print(f"Run with: uv run {' '.join('--with ' + name for name in missing)} tools/convert_weights.py", file=sys.stderr)
         return False
     return True
 

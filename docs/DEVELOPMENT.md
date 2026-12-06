@@ -27,11 +27,8 @@ On first launch, review the active model’s download in the studio, or choose *
 The Turbo, SFT, and Base variants are pre-converted and download from HuggingFace directly. The converter includes XL targets, although `DiTVariant.isAvailable` currently hides XL from the standard model picker. Treat XL conversion as developer tooling, not a supported in-app selection. The in-app installer retrieves shared components with the selected built-in model. For offline XL conversion, prepare Turbo first:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install numpy safetensors huggingface_hub
-python tools/convert_weights.py --variant turbo
-python tools/convert_weights.py --variant xl-turbo
+uv run --with numpy --with safetensors --with huggingface_hub tools/convert_weights.py --variant turbo
+uv run --with numpy --with safetensors --with huggingface_hub tools/convert_weights.py --variant xl-turbo
 ```
 
 The converter reads safetensors and the serialized silence latent without a runtime PyTorch dependency. Raw downloads are cached under `~/.cache/cantis-weights`; allow room for source and converted files. `--help` lists cache/output/dtype options.
