@@ -101,13 +101,32 @@ struct CompositionBrief: View {
         .fixedSize()
     }
 
-    @ViewBuilder private var lengthControl: some View {
+    /// Length and model side by side, or stacked where the row is narrow.
+    private var lengthControl: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 18) {
+                length
+                model
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                length
+                model
+            }
+        }
+    }
+
+    @ViewBuilder private var length: some View {
         if draft.mode.requiresSourceAudio {
             Label(draft.sourceDuration.map { "Clip length · \(Int($0)) sec" } ?? "Length follows your clip", systemImage: "clock")
                 .foregroundStyle(.secondary)
         } else {
             DurationSelector(duration: Bindable(draft).duration)
         }
+    }
+
+    /// An instrument layer always uses the Exploratory model, so there is nothing to choose.
+    @ViewBuilder private var model: some View {
+        if draft.mode != .instrumentLayer { ModelSelector() }
     }
 
 }
@@ -156,6 +175,59 @@ struct StudioWritingField: View {
                     .allowsHitTesting(false)
             }
             .animation(reduceMotion ? nil : StudioMotion.hover, value: focused)
+    }
+}
+
+/// The music model as chips beside Length: the same choice as Settings and the toolbar's model menu.
+private struct ModelSelector: View {
+    @Environment(SettingsViewModel.self) private var settings
+    @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
+
+    private var customModel: CustomModel? {
+        settings.activeCustomModelID.flatMap { engine.customModels.model(id: $0) }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 9) {
+                title
+                choices
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                title
+                choices
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Music model")
+    }
+
+    private var title: some View {
+        Label("Model", systemImage: "dial.medium").font(.callout).foregroundStyle(.secondary).fixedSize()
+    }
+
+    private var choices: some View {
+        StudioChipTray {
+            ForEach(DiTVariant.studioChoices) { variant in
+                StudioChip(selected: settings.activeCustomModelID == nil && settings.ditVariant == variant, highlight: selection) {
+                    settings.selectModel(variant, engine: engine)
+                } label: {
+                    Text(variant.plainName).padding(.horizontal, 7)
+                }
+                .help(variant.summary)
+            }
+            if let customModel {
+                StudioChip(selected: true, highlight: selection) {} label: {
+                    Text(customModel.displayName).lineLimit(1).padding(.horizontal, 7)
+                }
+                .help("A custom model based on the " + customModel.baseVariant.modelName + ". Choose it again in Settings.")
+            }
+        }
+        .disabled(!engine.canBeginModelOperation)
+        .animation(reduceMotion ? nil : StudioMotion.select, value: settings.ditVariant)
+        .accessibilityIdentifier("compose-model-chips")
     }
 }
 
