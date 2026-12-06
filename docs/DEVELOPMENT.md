@@ -57,10 +57,10 @@ Use Xcode 27 with the Metal Toolchain installed to reproduce the generation and 
 
 ## Running tests
 
-CI builds the Swift package and runs deterministic model, service, engine-state, view-model and sound-library tests using the `macos-26` and `xcode-27` GitHub-hosted images. The second image also executes a small, weight-free Core AI graph and compares adapted outputs against NumPy. [GitHub’s runner catalog](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+`tools/check.sh` builds the Swift package, runs the deterministic model, service, engine-state, view-model and sound-library tests, and checks the Python tools' syntax. Pull requests run it on the `xcode-27` GitHub-hosted image, together with a small, weight-free Core AI graph whose adapted outputs are compared against NumPy. Pushes to `main` also run it on `macos-26` and build the iPhone and iPad app. Docs-only changes skip CI. [GitHub’s runner catalog](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
 
 ```sh
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
+tools/check.sh
 ```
 
 On an Apple silicon Mac with Metal, run `TurboLoRATrainerTests` to exercise synthetic training, frozen weights and optimizer restoration. Run the MLX suites from Xcode when the SwiftPM build lacks the MLX Metal shader library. Real-weight tests are opt-in. Set the appropriate environment variable for the test process.
@@ -210,10 +210,7 @@ modeling_acestep_v15_turbo.py           # Reference PyTorch model (used by conve
 ## Suggested Checks Before Opening a PR
 
 ```bash
-swift build
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
-python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
-python3 -m compileall -q tools/coreai
+tools/check.sh
 ```
 
 Run the MLX integration suites from Xcode if your change touches `Cantis/Inference/`.

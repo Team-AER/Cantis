@@ -3,11 +3,9 @@
 ## Code and Quality
 
 - [ ] `swift build` succeeds with no warnings.
-- [ ] CI-safe `swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests'` passes on `main`.
+- [ ] `tools/check.sh` passes, and the full CI build on `main` is green.
 - [ ] Full `swift test` (including MLX integration suites) passes locally in Xcode against real weights.
-- [ ] `python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py` passes.
 - [ ] No debug code, private paths, or credentials committed.
-- [ ] CI pipeline passes (GitHub Actions).
 
 ## Engine and Inference
 

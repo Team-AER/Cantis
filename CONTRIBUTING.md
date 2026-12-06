@@ -20,9 +20,9 @@ Thanks for contributing.
    On first launch the in-app onboarding overlay downloads the active DiT variant's weights from HuggingFace into `~/Library/Application Support/Cantis/Models/`.
 4. Run tests:
    ```bash
-   swift test
+   tools/check.sh
    ```
-   In CI, MLX integration suites are skipped (they require local Metal / GPU); they should be run from Xcode when touching `Cantis/Inference/`.
+   This is the slice CI runs on pull requests. It skips the MLX integration suites, which need local Metal: run those from Xcode when touching `Cantis/Inference/`.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the full development guide, troubleshooting, and project structure.
 
@@ -35,9 +35,8 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the full development guide, t
 ## Pull Request Checklist
 
 - [ ] Tests added/updated for changed behavior.
-- [ ] `swift build` and the CI-safe `swift test` slice pass (`--skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests'`).
+- [ ] `tools/check.sh` passes.
 - [ ] If `Cantis/Inference/` was touched, MLX integration suites pass locally in Xcode against real weights.
-- [ ] `python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py` passes (if the converter or reference model was modified).
 - [ ] Docs updated for user-visible changes.
 - [ ] No secrets, credentials, or personal paths are introduced.
 

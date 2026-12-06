@@ -82,13 +82,10 @@ For audio modes, model switching, local storage, and troubleshooting, see the [u
 ## Checks
 
 ```bash
-swift build
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
-python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
-python3 -m compileall -q tools/coreai
+tools/check.sh   # weight-free Swift tests and Python syntax, as CI runs them
 ```
 
-CI builds and runs weight-free Swift tests on macOS 26 and 27. The 27 lane also evaluates a synthetic Core AI adapter graph. Run the MLX integration suites on Apple silicon with Metal, and opt into real-weight render and training tests as described in the [development guide](docs/DEVELOPMENT.md).
+Pull requests run `tools/check.sh` and a synthetic Core AI adapter probe on the Xcode 27 image. Pushes to `main` also run `tools/check.sh` on macOS 26 and build the iPhone and iPad app. Docs-only changes skip CI. Run the MLX integration suites on Apple silicon with Metal, and opt into real-weight render and training tests as described in the [development guide](docs/DEVELOPMENT.md).
 
 ## Repository and documentation
 

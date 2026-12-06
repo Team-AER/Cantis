@@ -1,82 +1,103 @@
 name: CI
 
+# Pull requests get one fast lane: the weight-free Swift tests, the Python
+# syntax check and the synthetic Core AI probe, on a warm SwiftPM cache.
+# Pushes to main add the second toolchain and the iPhone and iPad builds.
+# Changes that touch only docs run nothing.
+
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths-ignore: &docs
+      - '**/*.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'LICENSE'
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    paths-ignore: *docs
 
 permissions:
   contents: read
 
+# A new push cancels the pull request's older run. Each main commit runs on its own.
+# If "Checks" ever becomes a required status, docs-only pull requests need it waived.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  swift-tests:
-    name: Swift tests (${{ matrix.runner }})
+  checks:
+    name: Checks
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: swift
+        run: echo "version=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      # Read-only here: each main push saves a fresh .build for its toolchain.
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build
+          key: spm-xcode-27-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            spm-xcode-27-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
+            spm-xcode-27-${{ steps.swift.outputs.version }}-
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: '3.13'
+          enable-cache: false
+
+      - run: tools/check.sh
+
+      - name: Core AI adapter probe
+        run: uv run --no-project --with coreai-core==1.0.0 --with numpy==2.5.5 python tools/coreai/adapter_probe/probe.py
+
+  full:
+    name: Full build (${{ matrix.runner }})
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-26, xcode-27]
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Show toolchain versions
+      - name: Toolchain
+        id: swift
         run: |
           swift --version
           xcodebuild -version
-          xcrun --sdk macosx --show-sdk-version
+          echo "version=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
-      - name: Build
-        run: swift build
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
+            spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-
 
-      - name: Run CI-safe tests
-        # Hosted runners do not supply the local MLX Metal shader runtime.
-        # Full-checkpoint suites opt in via environment and otherwise self-skip.
-        run: >-
-          swift test
-          --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: '3.13'
+          enable-cache: false
 
-      - name: Build iPhone and iPad device and simulator paths
+      - run: tools/check.sh
+
+      - name: Core AI adapter probe
+        if: matrix.runner == 'xcode-27'
+        run: uv run --no-project --with coreai-core==1.0.0 --with numpy==2.5.5 python tools/coreai/adapter_probe/probe.py
+
+      - name: iPhone and iPad builds
         if: matrix.runner == 'xcode-27'
         run: |
           for platform in 'iOS' 'iOS Simulator'; do
             xcodebuild -project Cantis.xcodeproj -scheme 'Cantis Mobile' -configuration Release \
               -destination "generic/platform=$platform" CODE_SIGNING_ALLOWED=NO build
           done
-
-      - name: Set up Python for the Core AI probe
-        if: matrix.runner == 'xcode-27'
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-
-      - name: Verify the Core AI adapter graph with synthetic inputs
-        if: matrix.runner == 'xcode-27'
-        run: |
-          python -m pip install coreai-core==1.0.0 numpy==2.5.5
-          python tools/coreai/adapter_probe/probe.py
-
-  python-syntax:
-    name: Python syntax check
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: Compile Python scripts
-        run: |
-          python -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
-          python -m compileall -q tools/coreai

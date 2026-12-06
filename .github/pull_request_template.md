@@ -8,7 +8,7 @@
 
 ## Validation
 
-- [ ] `swift test`
+- [ ] `tools/check.sh`
 
 ## Checklist
 

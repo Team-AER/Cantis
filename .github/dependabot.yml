@@ -1,11 +1,20 @@
 version: 2
+# One grouped pull request per ecosystem each week. Dependabot updates
+# Package.swift and Package.resolved only: copy new pins into
+# Cantis.xcodeproj (the package reference and its Package.resolved) before merging.
 updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
 
   - package-ecosystem: swift
     directory: "/"
     schedule:
       interval: weekly
+    groups:
+      swift:
+        patterns: ["*"]

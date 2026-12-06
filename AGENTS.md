@@ -48,8 +48,9 @@ cantis/
 ├── CantisTests/                         # Swift unit + MLX integration tests
 ├── docs/                                 # ARCHITECTURE, DEVELOPMENT, PENDING_PLAN, RELEASE_CHECKLIST
 ├── tools/convert_weights.py              # PyTorch → MLX weight converter (XL / custom variants)
+├── tools/check.sh                        # The fast checks CI runs on pull requests
 ├── modeling_acestep_v15_turbo.py         # Reference PyTorch model (consumed by the converter)
-├── .github/workflows/ci.yml              # macOS 26 and Xcode 27 tests, Core AI adapter probe and Python syntax
+├── .github/workflows/ci.yml              # Fast checks on PRs; full build on main
 ├── Package.swift                         # SPM manifest, Swift 6.2, mlx-swift dependency
 ├── README.md / CHANGELOG.md / CONTRIBUTING.md / CODE_OF_CONDUCT.md / SECURITY.md / SUPPORT.md
 └── LICENSE
@@ -162,7 +163,7 @@ The `ModelContainer` is created once in `CantisApp.init()` and injected via `.mo
 
 - Python 3.11+
 - `tools/convert_weights.py` is offline tooling; it must not import any Swift / app code, and the running app must not depend on it
-- Validate with `python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py`
+- `tools/check.sh` checks the syntax of every Python file
 
 ### Project patterns
 
@@ -178,16 +179,15 @@ The `ModelContainer` is created once in `CantisApp.init()` and injected via `.mo
 - Branches: `feature/<short-name>`, `fix/<short-name>`, `docs/<short-name>`
 - Commits: imperative summary (`Add CFG twin-pass sampler`, not `Added...`)
 - Keep commits logically grouped; prefer small, focused PRs
-- CI builds and runs the Swift unit suite on macOS 26 and Xcode 27, runs a synthetic Core AI adapter probe on the latter, and checks the Python conversion tools
+- Pull requests run `tools/check.sh` and a synthetic Core AI adapter probe on the Xcode 27 image. Pushes to `main` also run `tools/check.sh` on macOS 26 and build the iPhone and iPad app. Docs-only changes skip CI.
 
 ## Build & Run
 
 ```bash
 swift build                                # Build
 swift run Cantis                          # Run (first launch shows the piano tour with an optional model download)
-swift test                                 # Run tests (use --skip pattern below in CI)
-swift test --skip 'ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
-python3 -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py
+swift test                                 # All tests (MLX suites need Metal)
+tools/check.sh                             # The weight-free slice CI runs
 python tools/convert_weights.py --variant xl-turbo   # Optional: convert XL or custom weights
 ```
 
