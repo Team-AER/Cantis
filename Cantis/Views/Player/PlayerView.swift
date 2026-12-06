@@ -44,6 +44,7 @@ struct PlayerView: View {
     private var isPlaying: Bool { isLoaded && viewModel.isPlaying }
 
     private static let stageAnchor = "cover-stage"
+    private static let headerAnchor = "player-header"
 
     /// The cover session for this take, while its jacket is on the stage.
     private var coverSession: TakeCoverSession? {
@@ -74,14 +75,17 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: drawsInPlayground)
             }
+            // The toolbar floats over the player: a hard edge keeps the take's title from showing through it.
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .onChange(of: coverSession?.id) { _, session in
                 // The cover stage is taller than the space under the header, Image Playground most of all: the
-                // player glides up to it as it opens.
+                // player glides up as it opens. Image Playground fills the player, so the stage leads; otherwise the
+                // header leads, with the jacket's place and the title in view below the toolbar rather than under it.
                 guard session != nil else { return }
                 Task {
                     try? await Task.sleep(for: .milliseconds(450))
                     withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout) {
-                        reader.scrollTo(Self.stageAnchor, anchor: .top)
+                        reader.scrollTo(drawsInPlayground ? Self.stageAnchor : Self.headerAnchor, anchor: .top)
                     }
                 }
             }
@@ -109,6 +113,7 @@ struct PlayerView: View {
                 }
                 header.padding(.top, 6)
             }
+            .id(Self.headerAnchor)
             if let coverSession {
                 TakeCoverStage(track: track, session: coverSession, jacket: jacket)
                     .id(Self.stageAnchor)
