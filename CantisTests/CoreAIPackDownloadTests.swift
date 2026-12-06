@@ -30,7 +30,7 @@ final class CoreAIPackDownloadTests: XCTestCase {
 
     private static let packPaths: [String] = MusicRenderer.packages.flatMap { [$0 + "/manifest.json", $0 + "/Program.aimodel/main.mlirb"] }
 
-    private static func pack(for variant: DiTVariant) -> CoreAIPackCatalog.Pack {
+    private static func pack(for variant: DiTVariant, revision: String = revision) -> CoreAIPackCatalog.Pack {
         let repo = ModelDownloader.manifest(for: variant)[0].repoID
         return .init(repo: repo, revision: revision, files: packPaths.map {
             .init(path: $0, bytes: Int64(content($0).count), sha256: sha256(content($0)))
@@ -155,12 +155,13 @@ final class CoreAIPackDownloadTests: XCTestCase {
         XCTAssertEqual(progress.all, progress.all.sorted())
         XCTAssertFalse(FileManager.default.fileExists(atPath: staging.appending(path: ".incoming").path))
 
-        try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support) { _ in }
+        try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support, revision: pack.revision) { _ in }
         let installed = try XCTUnwrap(CoreAIPackStore.active(for: weights, under: support))
         for file in pack.files {
             XCTAssertEqual(try Data(contentsOf: installed.appending(path: file.path)), Self.content(file.path))
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path), "The download is freed once installed")
+        XCTAssertEqual(CoreAIPackStore.installedRevision(for: weights, under: support), pack.revision)
     }
 
     func testUnpublishedPackReportsPlainlyAndInstallsNothing() async throws {
@@ -199,7 +200,7 @@ final class CoreAIPackDownloadTests: XCTestCase {
         server.corrupt = nil
         try await server.downloader.downloadPack(pack, variant: .base, into: staging) { _ in }
         do {
-            try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support) { _ in
+            try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support, revision: pack.revision) { _ in
                 throw CocoaError(.fileReadCorruptFile)
             }
             XCTFail("Installed a pack that failed verification")
@@ -268,4 +269,44 @@ final class CoreAIPackDownloadTests: XCTestCase {
         XCTAssertEqual(ModelDownloadRequest(variant: .sft, customModel: nil, engine: engine).remainingBytes, 0)
         XCTAssertNil(engine.activeDownloadID)
     }
+
+    @MainActor
+    func testNewerPackIsOfferedAsAnUpdateAndDeletingTheModelRemovesIt() async throws {
+        try XCTSkipUnless(MusicRenderer.isAvailable, "Packs are offered only where Core AI can run them.")
+        let support = root.appending(path: "Support")
+        let server = FakeServer()
+        let (first, defaults, domain) = try makeEngine(catalog: .init(packs: [.sft: Self.pack(for: .sft)]), server: server)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        await first.download(.sft)
+        XCTAssertEqual(first.packOffer(for: .sft), .none)
+
+        let newer = Self.pack(for: .sft, revision: String(repeating: "cd", count: 20))
+        let (engine, otherDefaults, otherDomain) = try makeEngine(catalog: .init(packs: [.sft: newer]), server: server)
+        defer { otherDefaults.removePersistentDomain(forName: otherDomain) }
+        XCTAssertEqual(engine.packOffer(for: .sft), .update(bytes: newer.bytes))
+        await engine.downloadCoreAIPack(for: .sft)
+        let weights = engine.mlxModelDirectory(for: .sft)
+        XCTAssertEqual(CoreAIPackStore.installedRevision(for: weights, under: support), newer.revision)
+        XCTAssertEqual(engine.packOffer(for: .sft), .none)
+
+        // A partial download of the next revision is cleaned up with the model too.
+        let partial = CoreAIPackStore.downloadStaging(for: .sft, pack: Self.pack(for: .sft), under: support)
+        try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: true)
+        await engine.delete(.sft)
+        XCTAssertFalse(engine.isDownloaded(.sft))
+        XCTAssertNil(CoreAIPackStore.active(for: weights, under: support))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: support.appending(path: "CoreAIPacks").path), [])
+    }
+
+    @MainActor
+    func testPackActionTitles() {
+        XCTAssertEqual(CoreAIPackDownloadButton.title(for: .download(bytes: 0)), "Finish setting up the Core AI pack")
+        XCTAssertEqual(CoreAIPackDownloadButton.title(for: .download(bytes: 3_170_000_000)), "Download Core AI pack · 3.17 GB")
+        XCTAssertEqual(CoreAIPackDownloadButton.title(for: .update(bytes: 3_170_000_000)), "Update Core AI pack · 3.17 GB")
+        XCTAssertEqual(CoreAIPackDownloadButton.title(for: .repair(bytes: 3_170_000_000)), "Download Core AI pack again · 3.17 GB")
+        XCTAssertNil(CoreAIPackDownloadButton.title(for: .unavailable))
+        XCTAssertNil(CoreAIPackDownloadButton.title(for: .none))
+    }
 }
+

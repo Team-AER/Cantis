@@ -147,9 +147,11 @@ struct ModelSetupCard: View {
             return CoreAIPackDownloadError.notPublished(request.variant).localizedDescription
         case .download(let bytes) where !request.installed:
             return Self.size(bytes) + ", downloaded with the model. It lets Cantis make music on this Mac."
-        case .download(let bytes):
+        case .download(let bytes) where bytes > 0:
             return Self.size(bytes) + " from Hugging Face. It lets Cantis make music on this Mac."
-        case .none:
+        case .download:
+            return "Its files are here. Finish setting it up to make music on this Mac."
+        case .none, .update, .repair:
             return "It lets Cantis make music on this Mac."
         }
     }
@@ -220,6 +222,10 @@ struct ModelSetupCard: View {
             }
             if engine.activeCustomModel != nil {
                 CoreAIPackFolderButton(replacing: true)
+                    .buttonStyle(.studioSecondary)
+            } else if engine.packOffer(for: settings.ditVariant).bytes != nil || engine.activeDownloadVariant == settings.ditVariant {
+                // A newer pack, or a fresh copy when this one won't load, so Retry loading is never the only way on.
+                CoreAIPackDownloadButton(variant: settings.ditVariant)
                     .buttonStyle(.studioSecondary)
             }
         }

@@ -136,6 +136,8 @@ final class NativeInferenceEngine {
     private(set) var unpublishedPacks: Set<DiTVariant> = []
     /// The last pack download failure for each model, cleared when it is tried again.
     private(set) var packFailures: [DiTVariant: String] = [:]
+    /// Built-in models whose installed pack failed to load or verify, so a fresh copy is offered.
+    private(set) var packLoadFailures: Set<DiTVariant> = []
 
     /// Built-in shorthand: currently-downloading built-in variant, if any.
     var activeDownloadVariant: DiTVariant? {
@@ -268,6 +270,8 @@ final class NativeInferenceEngine {
         guard activeDownloadID == nil else { return }
         let needsModel = !isDownloaded(variant)
         let pack = includePack ? packToDownload(for: variant) : nil
+        // Never swap the pack under a render that is using it.
+        if !needsModel, pack != nil, isGenerating, isActiveBuiltin(variant) { return }
         guard needsModel || pack != nil else {
             if isActiveBuiltin(variant), case .notDownloaded = modelState {
                 modelState = .downloaded
@@ -356,12 +360,14 @@ final class NativeInferenceEngine {
         defer { packStage = nil }
         log.info("Downloading the \(variant.rawValue) Core AI pack from \(pack.repo)", category: .inference)
         do {
-            CoreAIPackStore.removeStaleDownloads(for: variant, keeping: staging, under: support)
+            CoreAIPackStore.removeDownloads(for: variant, keeping: staging, under: support)
             try await downloader.downloadPack(pack, variant: variant, into: staging, onProgress: onProgress)
             packStage = .checking
-            try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support) { staged in
+            try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support,
+                                                      revision: pack.revision) { staged in
                 try await verify(staged, weights, variant)
             }
+            packLoadFailures.remove(variant)
             log.info("Installed the \(variant.rawValue) Core AI pack", category: .inference)
         } catch CoreAIPackDownloadError.notPublished {
             log.info("No Core AI pack is published for \(variant.rawValue) yet", category: .inference)
@@ -457,6 +463,8 @@ final class NativeInferenceEngine {
             }
         }
         customModels.remove(id: model.id)
+        do { try CoreAIPackStore.remove(for: model.localDirectory, under: supportDirectory) }
+        catch { log.error("Couldn’t remove the Core AI pack for \(model.id): \(error.localizedDescription)", category: .inference) }
         do { try removeUnusedSharedFiles() }
         catch { log.error("Couldn’t clean up shared model files: \(error.localizedDescription)", category: .inference) }
         if touchesActive {
@@ -543,6 +551,12 @@ final class NativeInferenceEngine {
                 }
             }
             if variant != .turbo { try removeUnusedSharedFiles() }
+            // The pack is bound to the deleted checkpoint. A redownload fetches a fresh one.
+            try CoreAIPackStore.remove(for: directory, under: supportDirectory)
+            CoreAIPackStore.removeDownloads(for: variant, under: supportDirectory)
+            unpublishedPacks.remove(variant)
+            packFailures[variant] = nil
+            packLoadFailures.remove(variant)
             if active { modelState = .notDownloaded }
             log.info("Deleted \(variant.rawValue) weights at \(directory.path)", category: .inference)
         } catch {
@@ -621,20 +635,44 @@ final class NativeInferenceEngine {
         MusicRenderer.packageRoot(for: custom.localDirectory, variant: custom.baseVariant, builtin: false, support: supportDirectory) != nil
     }
 
-    /// What a built-in model still needs from Hugging Face to generate.
+    /// What a built-in model can fetch from Hugging Face for its pack.
     enum CoreAIPackOffer: Equatable {
-        /// Installed already, or this system can't run Core AI.
+        /// Installed and current, or this system can't run Core AI.
         case none
         case download(bytes: Int64)
+        /// A newer pack is published than the one installed.
+        case update(bytes: Int64)
+        /// The installed pack failed to load or verify. A fresh copy replaces it.
+        case repair(bytes: Int64)
         /// No pack has been published for this model yet.
         case unavailable
+
+        /// Bytes left to fetch, for any offer that downloads.
+        var bytes: Int64? {
+            switch self {
+            case .download(let bytes), .update(let bytes), .repair(let bytes): bytes
+            case .none, .unavailable: nil
+            }
+        }
     }
 
     func packOffer(for variant: DiTVariant) -> CoreAIPackOffer {
-        guard MusicRenderer.isAvailable, variant.canDownloadInApp, !hasCoreAIPack(for: variant) else { return .none }
-        guard let pack = packToDownload(for: variant) else { return .unavailable }
-        return .download(bytes: ModelDownloader.remainingBytes(
-            of: pack, in: CoreAIPackStore.downloadStaging(for: variant, pack: pack, under: supportDirectory)))
+        guard MusicRenderer.isAvailable, variant.canDownloadInApp else { return .none }
+        let installed = hasCoreAIPack(for: variant)
+        guard let pack = packCatalog.pack(for: variant), !unpublishedPacks.contains(variant) else {
+            return installed ? .none : .unavailable
+        }
+        let support = supportDirectory
+        let bytes = ModelDownloader.remainingBytes(of: pack, in: CoreAIPackStore.downloadStaging(for: variant, pack: pack, under: support))
+        guard installed else { return .download(bytes: bytes) }
+        if packLoadFailures.contains(variant) { return .repair(bytes: bytes) }
+        // Only a downloaded or folder-installed pack can be replaced. One bundled with the app stays.
+        let weights = mlxModelDirectory(for: variant)
+        if CoreAIPackStore.active(for: weights, under: support) != nil,
+           CoreAIPackStore.installedRevision(for: weights, under: support) != pack.revision {
+            return .update(bytes: bytes)
+        }
+        return .none
     }
 
     /// Pack bytes a download of `variant` would add. Reads no files unless a pack is published.
@@ -644,9 +682,8 @@ final class NativeInferenceEngine {
     }
 
     private func packToDownload(for variant: DiTVariant) -> CoreAIPackCatalog.Pack? {
-        guard MusicRenderer.isAvailable, !unpublishedPacks.contains(variant),
-              let pack = packCatalog.pack(for: variant), !hasCoreAIPack(for: variant) else { return nil }
-        return pack
+        guard packCatalog.pack(for: variant) != nil, packOffer(for: variant).bytes != nil else { return nil }
+        return packCatalog.pack(for: variant)
     }
 
     /// Downloads only the pack for a model whose files are already here.
@@ -714,9 +751,14 @@ final class NativeInferenceEngine {
             guard loadingRevision == modelLoadRevision else { return }
             coreRenderer = renderer
             modelState = .ready
+            if builtin { packLoadFailures.remove(variant) }
         } catch {
             guard loadingRevision == modelLoadRevision else { return }
             modelState = .error(error.localizedDescription)
+            // An installed pack that won't load gets a fresh download offered beside Retry loading.
+            if builtin, hasCoreAIPack(for: variant), !(error is CancellationError) {
+                if case NativeEngineError.missingPack = error {} else { packLoadFailures.insert(variant) }
+            }
         }
     }
 

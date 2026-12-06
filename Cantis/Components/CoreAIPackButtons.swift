@@ -29,9 +29,10 @@ struct CoreAIPackDownloadButton: View {
         if engine.activeDownloadID == .builtin(variant) {
             progress
         } else {
-            switch engine.packOffer(for: variant) {
-            case .download(let bytes):
-                offer(bytes: bytes)
+            let offer = engine.packOffer(for: variant)
+            switch offer {
+            case .download, .update, .repair:
+                self.offer(offer)
             case .unavailable:
                 let message = CoreAIPackDownloadError.notPublished(variant).localizedDescription
                 if compact {
@@ -52,19 +53,30 @@ struct CoreAIPackDownloadButton: View {
         }
     }
 
-    @ViewBuilder private func offer(bytes: Int64) -> some View {
-        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal)
+    /// The action's title, or nil when there is nothing to fetch or finish.
+    static func title(for offer: NativeInferenceEngine.CoreAIPackOffer) -> String? {
+        guard let bytes = offer.bytes else { return nil }
+        // Every file is here already when a download stopped at the final check.
+        if bytes == 0 { return "Finish setting up the Core AI pack" }
+        let size = " · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal)
+        switch offer {
+        case .update: return "Update Core AI pack" + size
+        case .repair: return "Download Core AI pack again" + size
+        default: return "Download Core AI pack" + size
+        }
+    }
+
+    @ViewBuilder private func offer(_ offer: NativeInferenceEngine.CoreAIPackOffer) -> some View {
         let failure = engine.packFailures[variant]
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 Task { await engine.downloadCoreAIPack(for: variant) }
             } label: {
-                Label("Download Core AI pack · " + size, systemImage: "arrow.down.circle")
+                Label(Self.title(for: offer) ?? "", systemImage: "arrow.down.circle")
             }
             .labelStyle(.titleAndIcon)
             .disabled(!engine.canBeginModelOperation)
             .help(failure ?? "Downloads the pack the " + variant.modelName + " needs to make music on this Mac")
-            .accessibilityHint("Downloads " + size)
             if let failure, !compact {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.callout)
@@ -79,11 +91,13 @@ struct CoreAIPackDownloadButton: View {
         let percent = engine.downloadProgress.formatted(.percent.precision(.fractionLength(0)))
         let title = checking ? "Checking the Core AI pack…"
             : engine.packStage == nil ? "Downloading the " + variant.modelName : "Downloading the Core AI pack"
+        // The toolbar has room for a short line only.
+        let shortTitle = checking ? "Checking pack…" : (engine.packStage == nil ? variant.plainName : "Core AI pack") + " · " + percent
         return HStack(spacing: 8) {
             ProgressView(value: checking ? nil : engine.downloadProgress)
                 .progressViewStyle(.linear)
                 .frame(width: compact ? 60 : 90)
-            Text(checking ? title : title + " · " + percent)
+            Text(compact ? shortTitle : checking ? title : title + " · " + percent)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

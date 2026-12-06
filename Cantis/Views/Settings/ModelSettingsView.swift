@@ -148,9 +148,10 @@ struct ModelSettingsView: View {
         }
         if downloaded {
             switch engine.packOffer(for: variant) {
-            case .download: return "Downloaded. Its Core AI pack is ready to download."
+            case .download: return "Downloaded. Core AI pack not downloaded yet."
+            case .update: return "Downloaded. A newer Core AI pack is available."
             case .unavailable: return "Downloaded. Its Core AI pack isn’t available to download yet."
-            case .none: return "Downloaded."
+            case .repair, .none: return "Downloaded."
             }
         }
         let request = ModelDownloadRequest(variant: variant, customModel: nil, engine: engine)
@@ -174,13 +175,13 @@ struct ModelSettingsView: View {
                 if settings.activeCustomModelID != nil || settings.ditVariant != variant {
                     Button("Use this model") { _ = settings.selectModel(variant, engine: engine) }
                 }
-                if case .download(let bytes) = engine.packOffer(for: variant) {
+                if let title = CoreAIPackDownloadButton.title(for: engine.packOffer(for: variant)) {
                     Button {
                         Task { await engine.downloadCoreAIPack(for: variant) }
                     } label: {
-                        Label("Download Core AI pack · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal),
-                              systemImage: "arrow.down.circle")
+                        Label(title, systemImage: "arrow.down.circle")
                     }
+                    .disabled(!engine.canBeginModelOperation)
                 }
                 Button {
                     pendingRedownload = variant

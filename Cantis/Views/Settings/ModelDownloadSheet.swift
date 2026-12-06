@@ -89,7 +89,7 @@ struct ModelDownloadSheet: View {
                         }
                         .disabled(!engine.canBeginModelOperation)
                     }
-                } else if !request.installed {
+                } else if !request.installed, engine.activeDownloadID != request.targetID {
                     if !request.packages.isEmpty {
                         Button(action: download) {
                             if request.needsTurbo && !request.canDownloadTarget {
@@ -145,7 +145,7 @@ struct ModelDownloadSheet: View {
         switch packOffer {
         case .download: return " The download includes its Core AI pack, so it’s ready to make music."
         case .unavailable: return " " + CoreAIPackDownloadError.notPublished(variant).localizedDescription
-        case .none: return ""
+        case .none, .update, .repair: return ""
         }
     }
 
