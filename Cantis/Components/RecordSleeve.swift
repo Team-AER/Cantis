@@ -3,13 +3,21 @@ import SwiftUI
 /// Small-format sleeve prints, drawn in the same inks as the studio instruments.
 /// Tags choose the print family. The title fixes its composition across launches.
 ///
+/// The genre families came first: synth and driving music print a horizon, lofi and jazz grooves, cinematic music
+/// folds. The starters' building blocks follow: piano prints keys, guitar the grooves of a sound hole, bells the
+/// bright folds of a chime, soft drums a steady horizon.
+///
 /// A take with a generated cover passes its file as `cover`: the jacket then shows the cover, keeping the record, its
 /// lift and its offset. A cover set while the jacket is on screen develops over the print (`DevelopingCover`); one
 /// loaded from disk fades in, or shows at once when it is already decoded.
 struct RecordSleeve: View {
     enum Print: CaseIterable {
-        case horizon, grooves, folds
+        case horizon, grooves, folds, keys
     }
+
+    /// The prints an untagged sleeve chooses from by its title. Keys stay out, so recordings and sounds keep the
+    /// print they always had.
+    private static let titlePrints: [Print] = [.horizon, .grooves, .folds]
 
     private let printFamily: Print
     private let offset: CGFloat
@@ -44,8 +52,16 @@ struct RecordSleeve: View {
             printFamily = .grooves
         } else if !styles.isDisjoint(with: ["cinematic", "orchestral", "uplifting"]) {
             printFamily = .folds
+        } else if !styles.isDisjoint(with: ["piano", "keys"]) {
+            printFamily = .keys
+        } else if !styles.isDisjoint(with: ["guitar", "acoustic"]) {
+            printFamily = .grooves
+        } else if !styles.isDisjoint(with: ["bells", "jingle", "music box"]) {
+            printFamily = .folds
+        } else if !styles.isDisjoint(with: ["soft drums", "drums", "groove"]) {
+            printFamily = .horizon
         } else {
-            printFamily = Print.allCases[sum % Print.allCases.count]
+            printFamily = Self.titlePrints[sum % Self.titlePrints.count]
         }
         offset = CGFloat(sum % 15) - 7
         self.lifted = lifted
@@ -127,6 +143,7 @@ struct RecordSleeve: View {
             case .horizon: drawHorizon(in: context)
             case .grooves: drawGrooves(in: context)
             case .folds: drawFolds(in: context)
+            case .keys: drawKeys(in: context)
             }
         }
     }
@@ -174,6 +191,24 @@ struct RecordSleeve: View {
             fold.addLine(to: CGPoint(x: x + 15, y: -2))
             fold.closeSubpath()
             context.fill(fold, with: .color(index == 3 ? StudioPalette.cobalt : StudioPalette.backdrop))
+        }
+    }
+
+    /// A run of piano keys under a strip of felt, one key held down in cobalt.
+    private func drawKeys(in context: GraphicsContext) {
+        context.fill(square, with: .color(StudioPalette.backdrop))
+        context.fill(Path(CGRect(x: 0, y: 31, width: 100, height: 3)), with: .color(StudioPalette.pink))
+        let width: CGFloat = 15
+        let left = -11 + offset
+        for index in 0..<8 {
+            let key = CGRect(x: left + CGFloat(index) * width, y: 36, width: width - 1.6, height: 66)
+            context.fill(Path(roundedRect: key, cornerRadius: 1.4),
+                         with: .color(index == 4 ? StudioPalette.cobalt : StudioPalette.paper))
+        }
+        // Sharps sit between the white keys, in twos and threes: C♯ D♯, then F♯ G♯ A♯.
+        for index in 0..<7 where index % 7 != 2 && index % 7 != 6 {
+            let sharp = CGRect(x: left + CGFloat(index + 1) * width - 5.2, y: 36, width: 8.8, height: 38)
+            context.fill(Path(roundedRect: sharp, cornerRadius: 1.2), with: .color(StudioPalette.backdrop))
         }
     }
 }
