@@ -303,7 +303,7 @@ enum CoverGuidance {
         var subject: String
         /// Two to four short text concepts, focal subject first. Image Playground shows them above the image.
         var concepts: [String]
-        /// The concept phrase the desk shows in its serif italic caption.
+        /// The concept phrase the desk shows in its caption.
         var caption: String
         var genre: Genre
         var style: CoverImageStyle

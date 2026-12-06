@@ -9,7 +9,7 @@ import FoundationModels
 ///
 /// Every value is one the press knows how to draw: a `motif` (the subject), a `composition` (how it sits on the
 /// sleeve), a `palette` of studio inks, a print `texture` and a `mood` that sets the light. `caption` is the evocative
-/// line shown beneath the jacket in the studio's serif italic, and `phrases` are short visual phrases for painted
+/// line shown beneath the jacket, and `phrases` are short visual phrases for painted
 /// covers where Image Playground can draw. Covers never carry lettering or people, so neither field may ask for them.
 struct CoverSpec: Equatable, Hashable, Sendable {
     /// What the sleeve shows.
@@ -89,7 +89,7 @@ struct CoverSpec: Equatable, Hashable, Sendable {
     var mood: Mood
     /// One to three words naming the subject, such as "low sun" or "rain on glass".
     var subject: String
-    /// The line under the jacket, in the serif italic.
+    /// The line under the jacket.
     var caption: String
     /// Visual phrases for painted covers.
     var phrases: [String]
