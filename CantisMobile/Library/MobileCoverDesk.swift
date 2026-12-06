@@ -2,10 +2,10 @@ import SwiftUI
 
 /// A take page's cover desk, made of pieces each form factor places for itself:
 ///
-/// - `MobileCoverCrate`: the candidates rising out of a crate and developing onto their sleeves as Cantis's press
-///   prints them, with Apple Intelligence's caption for the sleeve beneath (`CoverCandidatePicker`).
+/// - `MobileCoverCrate`: the candidates rising out of a crate and developing onto their sleeves as Image Playground
+///   draws them, with Apple Intelligence's caption for the sleeve beneath (`CoverCandidatePicker`).
 /// - `MobileCoverGuidance`: the musician's steering (mood, the studio's inks, motif, finish and "More like…"), then
-///   Try again, Remix and Use cover. As a `.column` it is an inspector beside the crate (iPad, an open iPhone Duo's
+///   Try again and Use cover. As a `.column` it is an inspector beside the crate (iPad, an open iPhone Duo's
 ///   second half); as a `.row` it sits under the crate on the take page (iPhone, a closed Duo).
 ///
 /// The desk is never a sheet or a pop-up: it opens on the take page, in the same window, on every form factor.
@@ -65,7 +65,7 @@ struct MobileCoverHeader: View {
 /// How the musician steers the covers, and the way out with one.
 ///
 /// Apple Intelligence's art direction prefills the chips: mood, the studio's inks, motif and finish. A chip the
-/// musician sets wins over it and presses the set again at once; "More like…" asks Apple Intelligence to direct again.
+/// musician sets wins over it and draws the set again at once; "More like…" asks Apple Intelligence to direct again.
 /// One facet shows at a time under a facet bar whose cobalt rule slides to it, and a dot marks the facets the musician
 /// has set. As a `.column` (an inspector) the chips wrap to its width and the actions sit at its foot; as a `.row` (under
 /// the crate on a phone) the chips scroll sideways so the desk stays short enough to keep the jacket in view. With an image of the
@@ -379,20 +379,6 @@ struct MobileCoverGuidance: View {
             .accessibilityLabel("Try again")
             .accessibilityHint("Makes a fresh set in the same direction.")
             .accessibilityIdentifier("cover-try-again")
-        }
-        if artist.controls.contains(.remix) {
-            Button {
-                if let selected { artist.remix(candidate: selected) }
-            } label: {
-                Label("Remix", systemImage: "circle.hexagongrid")
-                    .labelStyle(CompactLabelStyle(compact: compact))
-                    .frame(maxWidth: fill ? .infinity : nil)
-            }
-            .buttonStyle(MobileStudioButtonStyle(.secondary))
-            .disabled(artist.isWorking || selected?.source != .pressed)
-            .accessibilityLabel("Remix")
-            .accessibilityHint("Keeps this cover’s composition and varies its details.")
-            .accessibilityIdentifier("cover-remix")
         }
         if artist.controls.contains(.useCover) {
             Button {

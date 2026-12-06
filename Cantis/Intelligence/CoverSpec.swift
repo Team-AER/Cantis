@@ -4,8 +4,9 @@ import Foundation
 import FoundationModels
 #endif
 
-/// The art direction for a take's cover: what Apple Intelligence decides about a sleeve before anything is drawn, and
-/// what Cantis's own press (`CoverPress`) renders. Shared by the Mac and iPhone/iPad apps.
+/// The art direction for a take's cover: what Apple Intelligence decides about a sleeve before anything is drawn. It
+/// guides Image Playground (`CoverGuidance`), and Cantis's press (`CoverPress`) lays it out as the sleeve Image
+/// Playground starts from. Shared by the Mac and iPhone/iPad apps.
 ///
 /// Every value is one the press knows how to draw: a `motif` (the subject), a `composition` (how it sits on the
 /// sleeve), a `palette` of studio inks, a print `texture` and a `mood` that sets the light. `caption` is the evocative
@@ -129,54 +130,10 @@ struct CoverSpec: Equatable, Hashable, Sendable {
         CoverSteering(mood: mood, palette: palette, motif: motif, composition: composition, texture: texture)
     }
 
-    /// A spec from the tags and description alone: for the Debug stand-in, for tests and wherever the language model
-    /// can't answer. Deterministic, so the same brief keeps the same direction.
-    static func fallback(for brief: CoverBrief) -> CoverSpec {
-        let tags = Set(brief.tags.map { $0.lowercased() })
-        let words = Set(brief.description.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-        let known: [(Set<String>, CoverSpec)] = [
-            (["electronic", "synth", "synthwave", "driving", "dance", "neon"],
-             CoverSpec(motif: .sun, composition: .horizon, palette: .neonDusk, texture: .grain, mood: .nocturnal,
-                       subject: "a low sun over a neon grid", caption: "a low sun sinking into a neon grid",
-                       phrases: ["a neon grid running to the horizon", "a low magenta sun", "violet haze"])),
-            (["lofi", "jazz", "intimate", "chill", "piano", "rainy"],
-             CoverSpec(motif: .rain, composition: .field, palette: .tide, texture: .halftone, mood: .hushed,
-                       subject: "rain on a dark window", caption: "rain drawing maps on a dark window",
-                       phrases: ["rain on a dark window", "a warm lamp glow", "deep blue dusk"])),
-            (["cinematic", "orchestral", "uplifting", "epic", "strings", "choir"],
-             CoverSpec(motif: .mountains, composition: .radial, palette: .emberGlow, texture: .grain, mood: .golden,
-                       subject: "light breaking over a valley", caption: "light breaking over a sleeping valley",
-                       phrases: ["a vast valley at dawn", "light breaking through cloud", "gold and slate"])),
-            (["ambient", "drone", "meditative", "pad"],
-             CoverSpec(motif: .moon, composition: .field, palette: .haze, texture: .clean, mood: .dreamy,
-                       subject: "a pale moon over still water", caption: "a pale moon resting on still water",
-                       phrases: ["mist over still water", "a pale moon", "soft grey-green light"])),
-            (["rock", "metal", "punk", "guitar", "grunge"],
-             CoverSpec(motif: .monolith, composition: .fold, palette: .rust, texture: .riso, mood: .stormy,
-                       subject: "a monolith under storm light", caption: "a black monolith under storm light",
-                       phrases: ["a monolith on a desert road", "storm clouds", "rust red and charcoal"])),
-            (["folk", "acoustic", "country", "americana"],
-             CoverSpec(motif: .sun, composition: .concentric, palette: .moss, texture: .riso, mood: .golden,
-                       subject: "a late sun over fields", caption: "a late sun ringing the hayfields",
-                       phrases: ["a porch above golden fields", "late afternoon sun", "ochre and moss"])),
-            (["hip-hop", "r&b", "soul", "trap"],
-             CoverSpec(motif: .city, composition: .horizon, palette: .cobaltNight, texture: .halftone, mood: .nocturnal,
-                       subject: "rooftops after midnight", caption: "rooftops humming after midnight",
-                       phrases: ["city rooftops at night", "a glowing water tower", "violet and amber lights"])),
-            (["pop", "dream", "shoegaze"],
-             CoverSpec(motif: .bloom, composition: .radial, palette: .haze, texture: .grain, mood: .bright,
-                       subject: "a bloom opening in pastel light", caption: "a bloom opening into pastel light",
-                       phrases: ["a bloom opening", "pastel sky", "peach and sky blue"])),
-            (["space", "cosmic", "sci-fi", "techno"],
-             CoverSpec(motif: .planet, composition: .concentric, palette: .cobaltNight, texture: .halftone, mood: .nocturnal,
-                       subject: "a ringed planet in the dark", caption: "a ringed planet turning in the dark",
-                       phrases: ["a ringed planet", "deep space", "cobalt light"])),
-        ]
-        for (keys, spec) in known where !keys.isDisjoint(with: tags) { return spec }
-        for (keys, spec) in known where !keys.isDisjoint(with: words) { return spec }
-        return CoverSpec(motif: .stars, composition: .grid, palette: .paperInk, texture: .halftone, mood: .hushed,
-                         subject: "a quiet constellation", caption: "a quiet constellation pressed in ink",
-                         phrases: ["a quiet night sky", "soft cobalt light", "drifting clouds"])
+    /// The inks and finish an image of the musician's own is treated in when there is no direction to take them from.
+    /// Only the palette, mood and texture reach the treatment; nothing is drawn from the motif.
+    static func treatment(in palette: CoverPalette) -> CoverSpec {
+        CoverSpec(motif: .stars, composition: .grid, palette: palette, texture: .grain, mood: .hushed)
     }
 }
 
@@ -422,7 +379,7 @@ enum CoverSpecPrompt {
         }
         let sound = brief.sound.trimmingCharacters(in: .whitespacesAndNewlines)
         if !sound.isEmpty { lines.append("Rendered with the musician's own sound \"\(sound.prefix(60))\"; let its name colour the mood, never draw it.") }
-        let lyrics = CoverConceptPrompt.lyricExcerpt(brief.lyrics)
+        let lyrics = lyricExcerpt(brief.lyrics)
         if !lyrics.isEmpty { lines.append("Lyrics (excerpt):\n\(lyrics)") }
         let images = CoverGuidance.lyricLines(in: brief.lyrics)
         if !images.isEmpty { lines.append("Vivid images in the lyrics: \(images.joined(separator: "; "))") }
@@ -436,6 +393,18 @@ enum CoverSpecPrompt {
         if !nudge.isEmpty { lines.append("The musician asks for it to be more like: \(nudge.prefix(200))") }
         lines.append("The caption is one evocative line of 4 to 9 words, lowercase, describing the image.")
         return lines.joined(separator: "\n\n")
+    }
+
+    /// The lyrics without section tags, cut to a few hundred characters at a line boundary.
+    static func lyricExcerpt(_ lyrics: String, limit: Int = 420) -> String {
+        var kept: [String] = []
+        var count = 0
+        for line in LyricSheet(parsing: lyrics).sections.flatMap(\.lines) {
+            guard count + line.count <= limit else { break }
+            kept.append(line)
+            count += line.count + 1
+        }
+        return kept.joined(separator: "\n")
     }
 }
 
@@ -464,24 +433,19 @@ struct GeneratedCoverSpec {
 
 @available(macOS 26.0, iOS 26.0, *)
 extension CoverSpec {
-    /// The model's art direction, kept within what the press draws, cleaned of lettering and people, and topped up
-    /// from the brief where it falls short.
-    init(generated: GeneratedCoverSpec, brief: CoverBrief) {
-        let fallback = CoverSpec.fallback(for: brief)
+    /// The model's art direction, kept within what the press draws and cleaned of lettering and people. Nil if a
+    /// choice falls outside the fixed set, which guided generation shouldn't allow.
+    init?(generated: GeneratedCoverSpec) {
+        guard let motif = Motif(rawValue: generated.motif), let palette = CoverPalette(rawValue: generated.palette),
+              let texture = Texture(rawValue: generated.texture), let mood = Mood(rawValue: generated.mood) else { return nil }
         let caption = CoverConcept.sanitized([generated.caption]).first?.lowercased()
-        let subject = CoverConcept.sanitized([generated.subject]).first
-        let motif = Motif(rawValue: generated.motif) ?? fallback.motif
+        // A subject that would draw people or lettering gives way to the chosen motif's own.
+        let subject = CoverConcept.sanitized([generated.subject]).first ?? motif.subject
         // A composition the press can't draw the motif in would lose the motif, so it gives way to one that can.
         let composition = Composition(rawValue: generated.composition).flatMap { motif.suits($0) ? $0 : nil }
             ?? motif.naturalComposition
-        self.init(motif: motif,
-                  composition: composition,
-                  palette: CoverPalette(rawValue: generated.palette) ?? fallback.palette,
-                  texture: Texture(rawValue: generated.texture) ?? fallback.texture,
-                  mood: Mood(rawValue: generated.mood) ?? fallback.mood,
-                  subject: subject ?? fallback.subject,
-                  caption: caption ?? subject ?? fallback.caption,
-                  phrases: CoverConcept(sanitizing: generated.phrases, brief: brief).phrases)
+        self.init(motif: motif, composition: composition, palette: palette, texture: texture, mood: mood,
+                  subject: subject, caption: caption ?? subject, phrases: CoverConcept.sanitized(generated.phrases))
     }
 }
 #endif

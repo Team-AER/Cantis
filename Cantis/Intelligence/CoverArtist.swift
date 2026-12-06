@@ -11,32 +11,33 @@ import ImagePlayground
 /// Makes album covers for a take, inside Cantis's cover desk, guided by the take and steered by the musician. Shared
 /// by the Mac and iPhone/iPad apps.
 ///
-/// Apple Intelligence image generation is the default. What it looks like depends on the device (`Capability`):
+/// Every cover is drawn by Apple Intelligence. Foundation Models art-directs the sleeve, `CoverGuidance` turns the take
+/// and the direction into concepts, and Image Playground draws. How it draws depends on the device (`Capability`):
 ///
-/// - **Automatic** (`ImageCreator` works): Foundation Models art-directs the sleeve, `CoverGuidance` turns the take
-///   and the direction into concepts, and Image Playground draws `candidateCount` covers into the crate, starting from
-///   a Cantis pressed sleeve. Each develops onto its sleeve as it arrives.
+/// - **Automatic** (`ImageCreator` works): Image Playground draws `candidateCount` covers into the crate, starting from
+///   a sleeve Cantis's press lays out from the direction. Each develops onto its sleeve as it arrives.
 /// - **Image Playground** (`ImageCreator` isn't supported, as on the 27 releases, but Image Playground's view
 ///   controller is): the same direction and concepts seed Image Playground's own view controller, embedded inline in
-///   the desk where the crate stands (`ImagePlaygroundSurface`), with the pressed sleeve as its source image. The
+///   the desk where the crate stands (`ImagePlaygroundSurface`), with the laid-out sleeve as its source image. The
 ///   musician watches it draw and chooses Done; that image develops onto the jacket.
-/// - **Studio prints** (no Apple Intelligence image generation here): Cantis's press renders the direction into
-///   sleeves in the studio's inks, and `note` says why, in one line.
+///
+/// There is no substitute output. Where Apple Intelligence is off, still downloading or can't answer, the capability
+/// is `.unavailable` and the session fails with that `IntelligenceIssue`; a direction or drawing that fails shows its
+/// issue too, and `tryAgain()` asks again.
 ///
 /// Call `prepare()` once, then `make(_:steering:route:)`. `steer(_:)` applies the musician's chips (a new "more
-/// like…" nudge asks Apple Intelligence to direct again first); `tryAgain()` draws a fresh round; `remix(candidate:)`
-/// varies a pressed candidate; `cancel()` stops. `present(chosen:)` offers an image of the musician's own, plain and
-/// treated in a few palettes. `adopt(playgroundImage:)` takes the image Image Playground returns. Failures arrive as
+/// like…" nudge asks Apple Intelligence to direct again first); `tryAgain()` draws a fresh round, or directs again
+/// after a failure; `cancel()` stops. `present(chosen:)` offers an image of the musician's own, plain and treated in a
+/// few palettes. `adopt(playgroundImage:)` takes the image Image Playground returns. Failures arrive as
 /// `.failed(IntelligenceIssue)`.
 ///
 /// Under the Debug launch argument `--ui-demo-intelligence` the art direction comes from canned specs and the
-/// automatic covers are stand-ins; `--ui-cover-capability` picks the capability (see `IntelligenceDemo`).
+/// automatic covers are stand-ins; `--ui-cover-capability` picks the capability (see `IntelligenceDemo`). Release
+/// builds have neither.
 @MainActor @Observable
 final class CoverArtist {
     struct Candidate: Identifiable, Equatable, @unchecked Sendable {
         enum Source: Equatable, Sendable {
-            /// Rendered by Cantis's press.
-            case pressed
             /// Drawn by Apple Intelligence's image generation, plain or with the studio print finish.
             case generated
             /// An image the musician chose, plain or treated.
@@ -59,7 +60,7 @@ final class CoverArtist {
         case idle
         /// Apple Intelligence is art-directing the sleeve.
         case directing
-        /// The press is rendering candidates; `candidates` fills as each is pressed.
+        /// The press is treating an image of the musician's own; `candidates` fills as each is treated.
         case pressing
         /// Image Playground is drawing candidates into the crate.
         case generating
@@ -78,8 +79,7 @@ final class CoverArtist {
         case automatic
         /// Image Playground's view controller works, embedded in the desk, but can't run unattended.
         case playground
-        /// No Apple Intelligence image generation here: covers are art-directed and pressed by Cantis.
-        case pressed
+        /// Apple Intelligence can't make covers here right now, and why: off, still downloading, or not on this device.
         case unavailable(IntelligenceIssue)
 
         /// Covers can be made.
@@ -90,33 +90,32 @@ final class CoverArtist {
             switch self {
             case .automatic: .generated
             case .playground: .playground
-            case .pressed: .pressed
             case .unknown, .unavailable: nil
             }
         }
 
-        /// Whether a new take can get an Apple Intelligence cover while it renders, with nobody at the controls.
+        /// Whether a new take can get an Apple Intelligence cover while it renders, with nobody at the controls. Only
+        /// `ImageCreator` can; Image Playground's view controller needs the musician.
         var drawsUnattended: Bool { self == .automatic }
 
-        /// How a new take's cover is made with nobody at the controls: drawn where Image Playground can draw
-        /// unattended, otherwise a studio print (Image Playground's view controller needs the musician).
-        var unattendedRoute: Route { drawsUnattended ? .generated : .pressed }
+        /// Why covers can't be made here, if they can't.
+        var issue: IntelligenceIssue? {
+            if case .unavailable(let issue) = self { issue } else { nil }
+        }
 
-        /// Picks the capability from what the device reports. Image generation wins wherever it works, even when the
-        /// language model can't art-direct (the guidance then comes from the take alone); the press needs the
-        /// language model, as before.
+        /// Picks the capability from what the device reports. Every cover is art-directed by the language model and
+        /// drawn by Image Playground, so both must be ready: the language model's issue (Apple Intelligence off, its
+        /// model still downloading) comes first, as the one the musician can act on.
         static func route(languageModel: IntelligenceAvailability, creatorWorks: Bool, playgroundAvailable: Bool) -> Capability {
+            if case .unavailable(let issue) = languageModel { return .unavailable(issue) }
             if creatorWorks { return .automatic }
             if playgroundAvailable { return .playground }
-            if case .unavailable(let issue) = languageModel { return .unavailable(issue) }
-            return .pressed
+            return .unavailable(IntelligenceIssue(.imagesUnavailable))
         }
     }
 
     /// How one cover session makes its covers.
     enum Route: Equatable, Sendable {
-        /// Pressed by Cantis.
-        case pressed
         /// Drawn by Image Playground into the crate.
         case generated
         /// Drawn in Image Playground's view controller, embedded in the desk.
@@ -131,12 +130,12 @@ final class CoverArtist {
     private(set) var state = State.idle
     private(set) var capability = Capability.unknown
     /// The route this session takes.
-    private(set) var route = Route.pressed
+    private(set) var route = Route.generated
     /// Apple Intelligence's direction with the musician's steering applied.
     private(set) var spec: CoverSpec?
     /// What Image Playground is given: concepts, caption, style and source sleeve.
     private(set) var plan: CoverGuidance.Plan?
-    /// The pressed sleeve Image Playground starts from.
+    /// The sleeve, laid out by the press from the direction, that Image Playground starts from.
     private(set) var source: CGImage?
     /// Advances whenever the embedded Image Playground needs new concepts or a new source. Image Playground reads its
     /// concepts once, when it appears, so the desk makes a fresh controller for each revision.
@@ -145,8 +144,6 @@ final class CoverArtist {
     private(set) var steering = CoverSteering.none
     private(set) var candidates: [Candidate] = []
     private(set) var brief: CoverBrief?
-    /// One quiet line when covers fell back to studio prints, saying why.
-    private(set) var note: String?
 
     @ObservationIgnored private let engine: CoverEngine
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -170,13 +167,20 @@ final class CoverArtist {
         if case .failed(let issue) = state { issue } else { nil }
     }
 
+    /// Whether Try again can help after a failure: anything but a device Apple Intelligence doesn't run on, or a take
+    /// that has nothing to ask for.
+    var canTryAgain: Bool {
+        guard let issue, brief != nil, route != .treating else { return false }
+        return issue.kind != .deviceNotEligible
+    }
+
     /// The controls the desk shows for this session.
     var controls: [CoverControl] { CoverControl.offered(for: route) }
 
     /// Finds out what this device can do. Safe to call more than once.
     func prepare() async {
         capability = await engine.prepare()
-        if brief == nil { route = capability.route ?? .pressed }
+        if brief == nil, let route = capability.route { self.route = route }
     }
 
     /// Art-directs a sleeve for the brief and makes covers on `route`, or on the device's default route.
@@ -184,8 +188,7 @@ final class CoverArtist {
         self.brief = brief
         self.steering = steering
         requestedRoute = route
-        self.route = route ?? capability.route ?? .pressed
-        note = nil
+        self.route = route ?? capability.route ?? self.route
         round = 0
         directed = nil
         direct()
@@ -211,40 +214,21 @@ final class CoverArtist {
         }
     }
 
-    /// A fresh round from the same direction.
+    /// A fresh round from the same direction, or, when the direction itself failed, asks Apple Intelligence again
+    /// (checking first whether it has been turned on or finished downloading meanwhile).
     func tryAgain() {
-        guard let spec else { return }
+        guard brief != nil, !isWorking, route != .treating else { return }
+        guard directed != nil, let spec, capability.canMake else { return direct() }
         round &+= 1
         realize(spec)
-    }
-
-    /// Keeps a pressed candidate's composition and varies its details: the candidate first, then new pressings.
-    func remix(candidate: Candidate) {
-        guard candidate.source == .pressed else { return }
-        let run = begin(.pressing)
-        candidates = [candidate]
-        spec = candidate.spec
-        task = Task { [weak self] in
-            let seeds = (1..<Self.candidateCount).map { candidate.seed &+ UInt64($0) &* 0x2545_F491_4F6C_DD1D }
-            for seed in seeds {
-                let image = await Self.pressed(candidate.spec, seed: seed, variant: candidate.variant)
-                guard let self, self.generation == run, !Task.isCancelled else { return }
-                if let image {
-                    self.candidates.append(Candidate(image: image, source: .pressed, seed: seed, variant: candidate.variant,
-                                                     spec: candidate.spec))
-                }
-            }
-            guard let self, self.generation == run else { return }
-            self.state = .finished
-        }
     }
 
     /// Offers an image the musician chose: as it is, then treated in the press's inks.
     func present(chosen image: CGImage) {
         let run = begin(.pressing)
         route = .treating
-        note = nil
-        let base = spec ?? CoverSpec.fallback(for: brief ?? CoverBrief(description: ""))
+        let genre = CoverGuidance.genre(tags: brief?.tags ?? [], description: brief?.description ?? "")
+        let base = spec ?? CoverSpec.treatment(in: genre.palette)
         candidates = [Candidate(image: image, source: .chosen, seed: 0, variant: 0, spec: base)]
         let palettes = [base.palette] + [CoverPalette.cobaltNight, .neonDusk, .paperInk].filter { $0 != base.palette }
         task = Task { [weak self] in
@@ -295,14 +279,13 @@ final class CoverArtist {
         spec = nil
         plan = nil
         source = nil
-        note = nil
         directed = nil
         directedNudge = ""
         steering = .none
         brief = nil
         round = 0
         requestedRoute = nil
-        route = capability.route ?? .pressed
+        if let route = capability.route { self.route = route }
         state = .idle
     }
 
@@ -315,28 +298,22 @@ final class CoverArtist {
         return generation
     }
 
+    /// Asks Apple Intelligence for the direction, then makes covers from it. Checks the device again first if it
+    /// hasn't been checked or couldn't make covers, since Apple Intelligence may have been turned on or finished
+    /// downloading since. A direction that fails is the session's issue: nothing is made without it.
     private func direct() {
         guard let brief else { return }
         let steering = steering
         let run = begin(.directing)
         task = Task { [weak self, engine] in
             do {
-                if self?.capability == .unknown {
-                    await self?.prepare()
-                    if let self, self.requestedRoute == nil { self.route = self.capability.route ?? .pressed }
+                if let self, !self.capability.canMake {
+                    await self.prepare()
+                    if self.requestedRoute == nil, let route = self.capability.route { self.route = route }
                 }
                 guard let capability = self?.capability else { return }
-                if case .unavailable(let issue) = capability { throw issue }
-                let directed: CoverSpec
-                do {
-                    directed = try await engine.direct(brief, steering)
-                } catch let error where !(error is CancellationError) && !Task.isCancelled
-                    && (self?.route).map(Self.drawsWithoutDirection) == true {
-                    // Image generation doesn't need the language model's direction: a refusal, an unsupported language
-                    // or an overlong brief draws from the take alone rather than ending the session (Image
-                    // Playground's route has no Try again).
-                    directed = CoverSpec.fallback(for: brief)
-                }
+                if let issue = capability.issue { throw issue }
+                let directed = try await engine.direct(brief, steering)
                 try Task.checkCancellation()
                 guard let self, self.generation == run else { return }
                 self.directed = directed
@@ -354,44 +331,17 @@ final class CoverArtist {
         self.spec = spec
         if let brief { plan = CoverGuidance.plan(brief: brief, spec: spec, steering: steering, round: round) }
         switch route {
-        case .pressed, .treating: press(spec)
         case .generated: generate(spec)
         case .playground: seedPlayground()
+        // A treated image has no direction to realize.
+        case .treating: break
         }
     }
 
-    /// Presses the candidates for `spec`.
-    private func press(_ spec: CoverSpec) {
-        let run = begin(.pressing)
-        self.spec = spec
-        candidates = []
-        if capability == .pressed, requestedRoute == nil, note == nil { note = Self.pressedNote }
-        let base = Self.seed(for: brief, round: round)
-        task = Task { [weak self] in
-            // All candidates press at once; they join the crate in order, a beat apart, so the crate fills like hands
-            // pulling sleeves.
-            let pressings = (0..<Self.candidateCount).map { index in
-                let seed = base &+ UInt64(index) &* 0x9E37_79B9_7F4A_7C15
-                let variant = index % CoverPress.variants
-                return (seed, variant, Task.detached(priority: .userInitiated) { CoverPress.render(spec, seed: seed, variant: variant).map(Box.init) })
-            }
-            for (seed, variant, pressing) in pressings {
-                let image = await pressing.value?.image
-                guard let self, self.generation == run, !Task.isCancelled else { return pressings.forEach { $0.2.cancel() } }
-                if let image {
-                    self.candidates.append(Candidate(image: image, source: .pressed, seed: seed, variant: variant, spec: spec))
-                }
-                try? await Task.sleep(for: .milliseconds(140))
-            }
-            guard let self, self.generation == run else { return }
-            self.state = self.candidates.isEmpty ? .failed(IntelligenceIssue(.failed, message: "The press couldn’t print this cover.")) : .finished
-        }
-    }
-
-    /// Draws the candidates with Image Playground, from the plan and the pressed source sleeve. A failure that means
-    /// image generation can't work here falls back to pressing, quietly, with a note.
+    /// Draws the candidates with Image Playground, from the plan and the source sleeve. A failure is the session's
+    /// issue, with Try again.
     private func generate(_ spec: CoverSpec) {
-        guard let plan else { return press(spec) }
+        guard let plan else { return }
         let run = begin(.generating)
         candidates = []
         let studioPrint = steering.studioPrint
@@ -410,15 +360,7 @@ final class CoverArtist {
                 self.state = self.candidates.isEmpty ? .failed(IntelligenceIssue(.failed, message: "Image Playground drew nothing for this cover.")) : .finished
             } catch {
                 guard self.generation == run else { return }
-                let issue = Self.issue(for: error)
-                if self.candidates.isEmpty, let issue, Self.fallsBackToPress(issue) {
-                    // Image generation can't work here after all: studio prints, with a line saying why.
-                    self.route = .pressed
-                    self.note = Self.fallbackNote
-                    self.press(spec)
-                } else {
-                    self.state = issue.map(State.failed) ?? (self.candidates.isEmpty ? .cancelled : .finished)
-                }
+                self.state = Self.issue(for: error).map(State.failed) ?? (self.candidates.isEmpty ? .cancelled : .finished)
             }
         }
     }
@@ -443,7 +385,7 @@ final class CoverArtist {
         }
     }
 
-    /// Presses the source sleeve and hands Image Playground's embedded controller a new revision of the plan.
+    /// Lays out the source sleeve and hands Image Playground's embedded controller a new revision of the plan.
     private func seedPlayground() {
         guard let plan else { return }
         let run = begin(.directing)
@@ -455,19 +397,6 @@ final class CoverArtist {
             self.revision &+= 1
             self.state = .inPlayground
         }
-    }
-
-    static let pressedNote = "Image Playground isn’t available here, so these are studio prints."
-    static let fallbackNote = "Apple Intelligence couldn’t draw images here, so these are studio prints."
-
-    /// Routes whose covers can be drawn from the take alone when Apple Intelligence's direction fails.
-    static func drawsWithoutDirection(_ route: Route) -> Bool {
-        route == .generated || route == .playground
-    }
-
-    /// Issues that mean image generation can't work on this device, as opposed to one that failed this time.
-    static func fallsBackToPress(_ issue: IntelligenceIssue) -> Bool {
-        [.imagesNotSupported, .imagesUnavailable, .appleIntelligenceOff, .deviceNotEligible, .modelNotReady].contains(issue.kind)
     }
 
     private struct Box: @unchecked Sendable {
@@ -509,7 +438,7 @@ final class CoverArtist {
 }
 
 /// Where `CoverArtist` gets its capability, direction and generated images: Apple Intelligence, the Debug stand-in, or
-/// a test double. The press is not part of it: it is always Cantis's own.
+/// a test double. The press that lays out the source sleeve is not part of it: it is always Cantis's own.
 struct CoverEngine: Sendable {
     /// An image, boxed so it can cross from Image Playground's sequence to the main actor.
     struct Image: @unchecked Sendable {
@@ -522,11 +451,13 @@ struct CoverEngine: Sendable {
     var generate: @Sendable (CoverGuidance.Plan, Image?, Int) -> AsyncThrowingStream<Image, Error>
 
     /// Apple Intelligence, or the stand-in under `--ui-demo-intelligence` in Debug builds. In Debug builds
-    /// `--ui-cover-capability` overrides what the device reports.
+    /// `--ui-cover-capability` overrides what the device reports, and `--ui-demo-intelligence-issue` reports that
+    /// issue instead, with or without the stand-in.
     static var automatic: CoverEngine {
         #if DEBUG
         var engine = IntelligenceDemo.isEnabled ? IntelligenceDemo.coverEngine : appleIntelligence
         if let forced = IntelligenceDemo.forcedCoverCapability { engine.prepare = { forced } }
+        if let issue = IntelligenceDemo.forcedIssue { engine.prepare = { .unavailable(issue) } }
         return engine
         #else
         return appleIntelligence
@@ -542,22 +473,24 @@ struct CoverEngine: Sendable {
 
 /// Art direction with Foundation Models.
 enum CoverDirection {
-    /// Apple Intelligence's direction for the brief. Where the language model can't answer but image generation can
-    /// still work, the direction comes from the brief alone (`CoverSpec.fallback(for:)`). Errors (a guardrail refusal,
-    /// an unsupported language, an overlong brief) are thrown; `CoverArtist` falls back to the brief on the routes that
-    /// draw (`drawsWithoutDirection(_:)`).
+    /// Apple Intelligence's direction for the brief. Throws the language model's issue when it can't answer (off,
+    /// still downloading, a guardrail refusal, an unsupported language, an overlong brief); there is no direction
+    /// without it.
     static func make(_ brief: CoverBrief, steering: CoverSteering) async throws -> CoverSpec {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, iOS 26.0, *) {
-            guard IntelligenceAvailability.languageModel() == .available else { return CoverSpec.fallback(for: brief) }
+            if case .unavailable(let issue) = IntelligenceAvailability.languageModel() { throw issue }
             let session = LanguageModelSession(instructions: CoverSpecPrompt.instructions)
             let response = try await session.respond(to: CoverSpecPrompt.make(brief, steering: steering),
                                                      generating: GeneratedCoverSpec.self,
                                                      options: GenerationOptions(temperature: 0.9))
-            return CoverSpec(generated: response.content, brief: brief)
+            guard let spec = CoverSpec(generated: response.content) else {
+                throw IntelligenceIssue(.failed, message: "Apple Intelligence’s direction for this cover couldn’t be read.")
+            }
+            return spec
         }
         #endif
-        return CoverSpec.fallback(for: brief)
+        throw IntelligenceIssue(.deviceNotEligible)
     }
 }
 

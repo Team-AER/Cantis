@@ -18,11 +18,11 @@ import FoundationModels
 ///   there. `prewarmLyrics()` loads Apple's model when the lyrics come into view.
 /// - Covers: `artist` serves the one take page whose desk is open (`deskTake`). `openDesk(for:)` and `requestDesk`
 ///   start it; `setCover(_:for:actionName:undoManager:)` changes the take's cover through `MobileStudio`, undoably.
-/// - New takes: with `coverEachTake` on, `renderStarted(_:)` asks `pressArtist` for one cover while the take renders:
-///   drawn by Apple Intelligence where it can draw unattended, otherwise a studio print, after which the take page
-///   offers to draw one with Image Playground (`suggestsDrawnCover(_:)`). A cover ready when the take finishes waits for Compose's pressing to come to rest
-///   (`applyPressedCover(_:)`), so the jacket cross-develops into it before the sleeve is handed to the pill; with
-///   no pressing on screen it goes straight onto the take.
+/// - New takes: with `coverEachTake` on, `renderStarted(_:)` asks `pressArtist` for one cover while the take renders,
+///   drawn by Apple Intelligence. Only where it draws unattended (`ImageCreator`): Image Playground's view controller
+///   needs the musician, so there the setting isn't offered and nothing is made. A cover ready when the take finishes
+///   waits for Compose's pressing to come to rest (`applyPressedCover(_:)`), so the jacket cross-develops into it
+///   before the sleeve is handed to the pill; with no pressing on screen it goes straight onto the take.
 @MainActor @Observable
 final class MobileIntelligence {
     static let coverEachTakeKey = "intelligence.coverEachTake"
@@ -42,26 +42,13 @@ final class MobileIntelligence {
         return true
     }
 
-    /// Whether Apple Intelligence can make covers on this device: drawn by Image Playground (automatically, or
-    /// embedded in the take page's desk), or art-directed and pressed by Cantis where image generation isn't here.
-    /// Covers are always made inside the desk; Image Playground is never presented as a sheet of its own.
+    /// Whether Apple Intelligence can make covers on this device: drawn by Image Playground, automatically or embedded
+    /// in the take page's desk. Covers are always made inside the desk; Image Playground is never presented as a sheet
+    /// of its own.
     var offersCovers: Bool { artist.capability.canMake }
 
-    /// Whether a new take can have a cover made for it while it renders: drawn where Image Playground can draw
-    /// unattended, a studio print otherwise.
-    var coversAreAutomatic: Bool { offersCovers }
-
-    /// New takes that got a studio print while they rendered because Image Playground can't draw unattended here.
-    private(set) var printedTakes: Set<UUID> = []
-
-    /// Whether a take's page should offer to draw it an Apple Intelligence cover in Image Playground.
-    func suggestsDrawnCover(_ id: UUID) -> Bool {
-        artist.capability == .playground && printedTakes.contains(id) && deskTake != id
-    }
-
-    func dismissDrawnCoverSuggestion(_ id: UUID) {
-        printedTakes.remove(id)
-    }
+    /// Whether a new take can have a cover drawn for it while it renders, with nobody at the controls.
+    var coversAreAutomatic: Bool { artist.capability.drawsUnattended }
 
     // MARK: Lyrics
 
@@ -99,7 +86,7 @@ final class MobileIntelligence {
 
     // MARK: Covers for new takes
 
-    /// "Make a cover for each new take". Only offered, and only honoured, while covers are automatic.
+    /// "Make a cover for each new take". Only offered, and only honoured, where covers are drawn unattended.
     var coverEachTake: Bool {
         didSet { defaults.set(coverEachTake, forKey: Self.coverEachTakeKey) }
     }
@@ -300,9 +287,8 @@ final class MobileIntelligence {
         CoverBrief(description: take.prompt, tags: take.libraryTags, lyrics: take.lyrics, title: take.libraryTitle)
     }
 
-    /// Opens a take's desk: Image Playground draws into it, or candidates are drawn or pressed into its crate.
+    /// Opens a take's desk: Image Playground draws into it, or candidates are drawn into its crate.
     func openDesk(for take: RenderMeasurement) {
-        printedTakes.remove(take.id)
         if deskTake != take.id {
             artist.reset()
         }
@@ -443,7 +429,6 @@ final class MobileIntelligence {
         guard studio.history.first(where: { $0.id == id })?.coverURL == nil else { return }
         try studio.setCover(data: data, forTake: id)
         warm(id)
-        if artist.capability == .playground { printedTakes.insert(id) }
         let title = studio.history.first { $0.id == id }?.libraryTitle ?? "the new take"
         Self.announce("Cover added to \(title).")
     }
@@ -476,11 +461,10 @@ final class MobileIntelligence {
         pressWatch?.cancel()
         pressArtist.reset()
         pressTake = nil
-        guard coverEachTake, pressArtist.capability.canMake || pressArtist.capability == .unknown,
-              artist.capability.canMake else { return }
+        guard coverEachTake, coversAreAutomatic else { return }
         let id = take.id
         pressTake = id
-        pressArtist.make(coverBrief(for: take), route: artist.capability.unattendedRoute)
+        pressArtist.make(coverBrief(for: take), route: .generated)
         #if DEBUG
         let started = ContinuousClock.now
         #endif
@@ -492,7 +476,7 @@ final class MobileIntelligence {
                     self.pressArtist.cancel()
                     self.readyCovers[id] = first.image
                     #if DEBUG
-                    Debug.report("new take cover", "pressed in \(ContinuousClock.now - started)")
+                    Debug.report("new take cover", "drawn in \(ContinuousClock.now - started)")
                     #endif
                     self.deliver(id)
                     return
@@ -573,7 +557,6 @@ final class MobileIntelligence {
         case .unknown: "checking"
         case .automatic: "automatic"
         case .playground: "image playground"
-        case .pressed: "studio prints"
         case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
         }
     }
@@ -592,8 +575,8 @@ extension MobileIntelligence {
     /// - `--ui-auto-cover`: opens the newest finished take's page and starts its cover desk, once a finished take
     ///   exists (it waits for `--ui-auto-generate`). `--ui-auto-cover-use <n>` chooses the nth candidate and uses
     ///   it; `--ui-auto-cover-remove` then removes the cover again. Before that, `--ui-auto-cover-steer
-    ///   "mood=nocturnal,palette=neonDusk,motif=sea,texture=riso"` steers with chips, `--ui-auto-cover-nudge "<words>"`
-    ///   asks for "more like…", and `--ui-auto-cover-remix` remixes the chosen candidate.
+    ///   "mood=nocturnal,palette=neonDusk,motif=sea,texture=riso"` steers with chips, and `--ui-auto-cover-nudge
+    ///   "<words>"` asks for "more like…".
     ///   With `--ui-auto-cover`, `--ui-auto-cover-treat <image path>` opens the desk with that image as if chosen
     ///   from Photos instead.
     /// - `--ui-cover-facet <mood|inks|motif|finish>`: the facet the cover desk's guidance opens on.
@@ -618,7 +601,6 @@ extension MobileIntelligence {
         static var autoCoverUse: Int? { option("--ui-auto-cover-use").flatMap(Int.init) }
         static var autoCoverRemove: Bool { flag("--ui-auto-cover-remove") }
         static var autoCoverNudge: String? { option("--ui-auto-cover-nudge") }
-        static var autoCoverRemix: Bool { flag("--ui-auto-cover-remix") }
         static var autoCoverTreat: String? { option("--ui-auto-cover-treat") }
 
         /// `--ui-auto-cover-steer` read onto guidance, or nil when absent.

@@ -248,7 +248,6 @@ struct MobileTakeDetail: View {
                     }
                 } else if run.status == .complete {
                     coverActions.transition(.opacity)
-                    drawnCoverSuggestion
                 }
             }
             if columns {
@@ -259,31 +258,6 @@ struct MobileTakeDetail: View {
         }
         .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: open)
         .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: three)
-    }
-
-    /// A quiet offer on a new take that got a studio print while it rendered, because Image Playground can't draw
-    /// unattended here: it says so, and opens the desk with Image Playground in it.
-    @ViewBuilder private var drawnCoverSuggestion: some View {
-        if let intelligence, intelligence.suggestsDrawnCover(run.id) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Printed while it rendered. Image Playground can draw this take a cover with you.")
-                    .font(.system(.footnote, design: .serif).italic())
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 12) {
-                    Button(action: openDesk) {
-                        Label("Make an Apple Intelligence cover", systemImage: "apple.intelligence")
-                    }
-                    .buttonStyle(MobileIntelligenceChipStyle(emphasis: true))
-                    .accessibilityIdentifier("cover-drawn-suggestion")
-                    Button("Not now") { intelligence.dismissDrawnCoverSuggestion(run.id) }
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(minHeight: 44)
-                }
-            }
-            .transition(.opacity)
-        }
     }
 
     private var coverActions: some View {
@@ -303,14 +277,16 @@ struct MobileTakeDetail: View {
     private var drawsInPlayground: Bool { intelligence?.artist.route == .playground }
 
     /// The crate's height on the page, or Image Playground's where it stands in the crate's place, with room for the
-    /// one-line note under the caption when there is one.
+    /// one-line note or Try again under the caption when there is one.
     private func crateHeight(_ sleeves: CGFloat) -> CGFloat {
         (drawsInPlayground ? max(sleeves, 460) : sleeves) + noteRoom
     }
 
     private var noteRoom: CGFloat {
         guard let artist = intelligence?.artist else { return 0 }
-        return artist.note != nil || artist.state == .inPlayground ? 34 : 0
+        // A failure's caption carries Try again under it.
+        if artist.issue != nil { return 56 }
+        return artist.state == .inPlayground ? 34 : 0
     }
 
     /// The musician's steering in an inspector-style column, headed by the desk's title and Close.
@@ -458,13 +434,6 @@ struct MobileTakeDetail: View {
             guidance.nudge = words
             artist.steer(guidance)
             await finished("cover nudged")
-        }
-        if Debug.autoCoverRemix, let chosen = artist.candidates.first(where: { $0.id == coverSelection }) ?? artist.candidates.first {
-            try? await Task.sleep(for: .seconds(1.6))
-            if artist.candidates.count > 1 { coverSelection = artist.candidates[1].id }
-            try? await Task.sleep(for: .seconds(1.0))
-            artist.remix(candidate: artist.candidates.first { $0.id == coverSelection } ?? chosen)
-            await finished("cover remixed")
         }
         guard let wanted = Debug.autoCoverUse, !artist.candidates.isEmpty else { return }
         let candidate = artist.candidates[min(max(wanted, 0), artist.candidates.count - 1)]

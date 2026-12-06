@@ -9,14 +9,15 @@ import Foundation
 ///
 /// 1. **The take.** Its title, brief, style tags, tempo, lyrics and personal sound go to Foundation Models
 ///    (`CoverSpecPrompt`), which answers with a focal subject and a few concrete visual concepts (`CoverSpec.subject`
-///    and `.phrases`). Lyrics are a first-class input: a vivid image from them becomes a concept even when the
-///    language model can't answer (`lyricImages(in:)`).
+///    and `.phrases`). Lyrics are a first-class input: a vivid image from them also becomes a concept of its own
+///    (`lyricImages(in:)`).
 /// 2. **The musician's steering.** "More like…", mood and inks become concepts placed right after the subject, so
-///    they are never the ones cut. Motif and finish change the pressed source sleeve instead.
+///    they are never the ones cut. Motif and finish change the source sleeve instead.
 /// 3. **The genre.** Each style family has a short default scene (`Genre.scene`): lo-fi a lamplit room, synthwave a
 ///    neon horizon, orchestral vast mountains, ambient misty fields, rock hard light, folk a wild meadow.
 /// 4. **How records look.** The record-cover direction (`recordRules`) is carried by everything except words: the
-///    source image is a Cantis pressing (one focal subject, open negative space, a few inks, square and full-bleed),
+///    source image is a sleeve Cantis's press lays out from the direction (one focal subject, open negative space, a
+///    few inks, square and full-bleed),
 ///    the subject always leads, the size is square and personalization is off. It is never written out as a concept:
 ///    naming "album cover", "poster", "bold" or "graphic" is what makes an image model draw a title or an initial.
 ///
@@ -151,7 +152,7 @@ enum CoverGuidance {
             }
         }
 
-        /// The studio inks a sleeve in this genre starts from, where nothing else chose.
+        /// The studio inks an image of the musician's own is treated in first, when there is no direction to choose.
         var palette: CoverPalette {
             switch self {
             case .lofi: .tide
@@ -371,8 +372,6 @@ enum CoverControl: String, CaseIterable, Sendable {
     case studioPrint
     case moreLike
     case tryAgain
-    /// Keep a pressed candidate's composition and vary it. Pressed covers only.
-    case remix
     /// Cantis's own Use cover button. Image Playground has its own Done, which uses the cover, so the embedded path
     /// has none.
     case useCover
@@ -384,7 +383,6 @@ enum CoverControl: String, CaseIterable, Sendable {
         // Image Playground has its own Done, Cancel and more-images controls; Cantis keeps only the steering that
         // rebuilds it from a fresh sleeve, and the studio print finish applied when its drawing arrives.
         case .playground: [.mood, .inks, .motif, .finish, .studioPrint, .moreLike]
-        case .pressed: [.mood, .inks, .motif, .finish, .moreLike, .tryAgain, .remix, .useCover]
         // An image of the musician's own is offered plain and in a few inks: there is nothing to steer.
         case .treating: [.useCover]
         }

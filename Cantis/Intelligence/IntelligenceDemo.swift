@@ -8,13 +8,13 @@ import Foundation
 /// imagines a concept from the tags and draws procedural covers, one every two seconds or so. Nothing here ships:
 /// Release builds compile it out, and without the argument the real path runs.
 ///
-/// `--ui-demo-intelligence-issue <kind>` makes both report that `IntelligenceIssue.Kind` instead (for example
-/// `appleIntelligenceOff` or `imagesNotSupported`), to check the unavailable states.
+/// `--ui-demo-intelligence-issue <kind>` makes lyrics and covers report that `IntelligenceIssue.Kind` instead (for
+/// example `appleIntelligenceOff` or `modelNotReady`), with or without the stand-ins, to check the unavailable states
+/// on a Mac or device where Apple Intelligence is on.
 ///
-/// `--ui-cover-capability <automatic|playground|pressed>` makes the cover desk take that path, with or without the
-/// stand-ins: `playground` embeds the real Image Playground (where the device has it), `pressed` shows studio prints
-/// with their note, and `automatic` draws stand-in covers into the crate under `--ui-demo-intelligence` (or tries the
-/// real `ImageCreator`, falling back to studio prints where it can't work).
+/// `--ui-cover-capability <automatic|playground>` makes the cover desk take that path, with or without the stand-ins:
+/// `playground` embeds the real Image Playground (where the device has it), and `automatic` draws stand-in covers into
+/// the crate under `--ui-demo-intelligence` (or the real `ImageCreator`, whose failure shows as the session's issue).
 enum IntelligenceDemo {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-intelligence") }
 
@@ -25,12 +25,11 @@ enum IntelligenceDemo {
         return switch arguments[index + 1] {
         case "automatic": .automatic
         case "playground": .playground
-        case "pressed": .pressed
         default: nil
         }
     }
 
-    /// The issue a launch argument asks the stand-ins to report.
+    /// The issue a launch argument asks lyrics and covers to report.
     static var forcedIssue: IntelligenceIssue? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "--ui-demo-intelligence-issue"), index + 1 < arguments.count,
@@ -41,12 +40,7 @@ enum IntelligenceDemo {
     // MARK: Lyrics
 
     static let lyricEngine = LyricEngine(
-        availability: {
-            if let issue = forcedIssue, ![.imagesNotSupported, .imagesUnavailable, .imagesNeedPerson].contains(issue.kind) {
-                return .unavailable(issue)
-            }
-            return .available
-        },
+        availability: { .available },
         stream: { prompt, brief in
             let isRefinement = prompt.hasPrefix("Rework")
             let sheet = isRefinement && !brief.existingLyrics.isEmpty
@@ -167,21 +161,17 @@ enum IntelligenceDemo {
 
     // MARK: Covers
 
-    /// The art direction comes from canned specs shaped by the tags (and nudged by the musician's words); the press
-    /// that renders them is Cantis's real one. Automatic covers are stand-ins: the source sleeve re-pressed in the
-    /// plan's inks with a clean finish, one every second or so, so the crate fills as it would.
+    /// The art direction comes from canned specs shaped by the tags (and nudged by the musician's words). Covers are
+    /// drawn automatically by a stand-in for `ImageCreator`: the source sleeve re-pressed in the plan's inks with a
+    /// clean finish, one every second or so, so the crate fills as it would.
     static let coverEngine = CoverEngine(
         prepare: {
             try? await Task.sleep(for: .milliseconds(300))
-            if let issue = forcedIssue {
-                // Image Playground's issues only take image generation away; anything else takes covers away.
-                return [.imagesNotSupported, .imagesUnavailable, .imagesNeedPerson].contains(issue.kind) ? .pressed : .unavailable(issue)
-            }
-            return .pressed
+            return .automatic
         },
         direct: { brief, steering in
             try await Task.sleep(for: .milliseconds(1_100))
-            return nudged(CoverSpec.fallback(for: brief), by: steering.trimmedNudge)
+            return nudged(cannedSpec(for: brief), by: steering.trimmedNudge)
         },
         generate: { plan, _, limit in
             let (stream, continuation) = AsyncThrowingStream<CoverEngine.Image, Error>.makeStream()
@@ -200,6 +190,56 @@ enum IntelligenceDemo {
             continuation.onTermination = { _ in task.cancel() }
             return stream
         })
+
+    /// A canned direction from the tags and description alone, for the stand-in and tests. Deterministic, so the same
+    /// brief keeps the same direction.
+    static func cannedSpec(for brief: CoverBrief) -> CoverSpec {
+        let tags = Set(brief.tags.map { $0.lowercased() })
+        let words = Set(brief.description.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+        let known: [(Set<String>, CoverSpec)] = [
+            (["electronic", "synth", "synthwave", "driving", "dance", "neon"],
+             CoverSpec(motif: .sun, composition: .horizon, palette: .neonDusk, texture: .grain, mood: .nocturnal,
+                       subject: "a low sun over a neon grid", caption: "a low sun sinking into a neon grid",
+                       phrases: ["a neon grid running to the horizon", "a low magenta sun", "violet haze"])),
+            (["lofi", "jazz", "intimate", "chill", "piano", "rainy"],
+             CoverSpec(motif: .rain, composition: .field, palette: .tide, texture: .halftone, mood: .hushed,
+                       subject: "rain on a dark window", caption: "rain drawing maps on a dark window",
+                       phrases: ["rain on a dark window", "a warm lamp glow", "deep blue dusk"])),
+            (["cinematic", "orchestral", "uplifting", "epic", "strings", "choir"],
+             CoverSpec(motif: .mountains, composition: .radial, palette: .emberGlow, texture: .grain, mood: .golden,
+                       subject: "light breaking over a valley", caption: "light breaking over a sleeping valley",
+                       phrases: ["a vast valley at dawn", "light breaking through cloud", "gold and slate"])),
+            (["ambient", "drone", "meditative", "pad"],
+             CoverSpec(motif: .moon, composition: .field, palette: .haze, texture: .clean, mood: .dreamy,
+                       subject: "a pale moon over still water", caption: "a pale moon resting on still water",
+                       phrases: ["mist over still water", "a pale moon", "soft grey-green light"])),
+            (["rock", "metal", "punk", "guitar", "grunge"],
+             CoverSpec(motif: .monolith, composition: .fold, palette: .rust, texture: .riso, mood: .stormy,
+                       subject: "a monolith under storm light", caption: "a black monolith under storm light",
+                       phrases: ["a monolith on a desert road", "storm clouds", "rust red and charcoal"])),
+            (["folk", "acoustic", "country", "americana"],
+             CoverSpec(motif: .sun, composition: .concentric, palette: .moss, texture: .riso, mood: .golden,
+                       subject: "a late sun over fields", caption: "a late sun ringing the hayfields",
+                       phrases: ["a porch above golden fields", "late afternoon sun", "ochre and moss"])),
+            (["hip-hop", "r&b", "soul", "trap"],
+             CoverSpec(motif: .city, composition: .horizon, palette: .cobaltNight, texture: .halftone, mood: .nocturnal,
+                       subject: "rooftops after midnight", caption: "rooftops humming after midnight",
+                       phrases: ["city rooftops at night", "a glowing water tower", "violet and amber lights"])),
+            (["pop", "dream", "shoegaze"],
+             CoverSpec(motif: .bloom, composition: .radial, palette: .haze, texture: .grain, mood: .bright,
+                       subject: "a bloom opening in pastel light", caption: "a bloom opening into pastel light",
+                       phrases: ["a bloom opening", "pastel sky", "peach and sky blue"])),
+            (["space", "cosmic", "sci-fi", "techno"],
+             CoverSpec(motif: .planet, composition: .concentric, palette: .cobaltNight, texture: .halftone, mood: .nocturnal,
+                       subject: "a ringed planet in the dark", caption: "a ringed planet turning in the dark",
+                       phrases: ["a ringed planet", "deep space", "cobalt light"])),
+        ]
+        for (keys, spec) in known where !keys.isDisjoint(with: tags) { return spec }
+        for (keys, spec) in known where !keys.isDisjoint(with: words) { return spec }
+        return CoverSpec(motif: .stars, composition: .grid, palette: .paperInk, texture: .halftone, mood: .hushed,
+                         subject: "a quiet constellation", caption: "a quiet constellation pressed in ink",
+                         phrases: ["a quiet night sky", "soft cobalt light", "drifting clouds"])
+    }
 
     /// A "more like…" nudge read the simple way: words naming a motif, palette, mood or texture choose it.
     static func nudged(_ spec: CoverSpec, by nudge: String) -> CoverSpec {

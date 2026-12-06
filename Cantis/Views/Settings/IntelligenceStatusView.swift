@@ -58,12 +58,11 @@ struct IntelligenceStatusView: View {
 /// One feature's state, worded for Settings.
 struct IntelligenceStatus: Equatable {
     enum Lamp: Equatable {
-        case ready, partial, off, checking
+        case ready, off, checking
 
         var color: Color {
             switch self {
             case .ready: StudioPalette.cobalt
-            case .partial: StudioPalette.ink
             case .off: StudioPalette.pink
             case .checking: Color.secondary
             }
@@ -94,10 +93,7 @@ struct IntelligenceStatus: Equatable {
                                detail: "Apple Intelligence draws covers from each take’s lyrics, brief and style, and new takes can get one as they render.")
         case .playground:
             IntelligenceStatus(lamp: .ready, title: "Image Playground",
-                               detail: "Covers are drawn in Image Playground inside the cover desk, seeded from the take. It needs you there, so new takes get a studio print you can redraw.")
-        case .pressed:
-            IntelligenceStatus(lamp: .partial, title: "Studio prints only",
-                               detail: "Image Playground isn’t available on this Mac, so Apple Intelligence art-directs and Cantis presses each cover. To draw covers, turn on Apple Intelligence in System Settings and let Image Playground finish downloading.")
+                               detail: "Covers are drawn in Image Playground inside the cover desk, seeded from the take.")
         case .unavailable(let issue):
             IntelligenceStatus(lamp: issue.kind == .modelNotReady ? .checking : .off, title: issue.title,
                                detail: issue.recovery ?? issue.message)

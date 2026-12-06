@@ -28,7 +28,7 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
         case unsupportedLanguage
         /// Too many requests in a short time.
         case busy
-        /// Image Playground can't make images in this app on this device; the interactive sheet may still work.
+        /// Image Playground can't make images in this app on this device.
         case imagesNotSupported
         /// Image Playground is unavailable right now.
         case imagesUnavailable
@@ -105,7 +105,7 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
         case .imagesNotSupported:
             ("Covers can’t be made automatically",
              "Image Playground can’t create images for Cantis on this device.",
-             "Open Image Playground to make a cover by hand.")
+             "Try again.")
         case .imagesUnavailable:
             ("Image Playground is unavailable",
              "Image Playground isn’t ready on this device right now.",

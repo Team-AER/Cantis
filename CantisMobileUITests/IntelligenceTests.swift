@@ -1,7 +1,7 @@
 import XCTest
 
 /// Apple Intelligence on iPhone and iPad, driven by touch. `--ui-demo-intelligence` (Debug only) stands in for
-/// Foundation Models, streaming canned lyrics and art-directing covers that Cantis's real press prints.
+/// Apple Intelligence, streaming canned lyrics and drawing stand-in covers into the crate as `ImageCreator` would.
 @MainActor
 final class IntelligenceTests: XCTestCase {
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -81,10 +81,10 @@ final class IntelligenceTests: XCTestCase {
         make.tap()
         let use = app.buttons["Use cover"]
         XCTAssertTrue(use.waitForExistence(timeout: 5), "The desk should open with its crate.")
-        XCTAssertTrue(wait(timeout: 25) { use.isEnabled }, "A pressed cover should be chosen and usable.")
+        XCTAssertTrue(wait(timeout: 25) { use.isEnabled }, "A drawn cover should be chosen and usable.")
         snapshot("Cover crate", in: app)
 
-        // Steer with a finish chip: the set is pressed again in it.
+        // Steer with a finish chip: the set is drawn again in it.
         let finish = app.buttons["cover-facet-finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 5))
         finish.tap()
@@ -92,7 +92,7 @@ final class IntelligenceTests: XCTestCase {
         let steered = try XCTUnwrap(chip, "Finish chips should be offered.")
         steered.tap()
         XCTAssertTrue(wait(timeout: 10) { steered.isSelected }, "The musician's chip should win over the direction.")
-        XCTAssertTrue(wait(timeout: 25) { use.isEnabled && app.buttons["cover-try-again"].isEnabled }, "The steered set should be pressed.")
+        XCTAssertTrue(wait(timeout: 25) { use.isEnabled && app.buttons["cover-try-again"].isEnabled }, "The steered set should be drawn.")
         snapshot("Cover steered", in: app)
         use.tap()
         XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Using a cover closes the desk.")

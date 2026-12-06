@@ -68,14 +68,13 @@ private struct GeneralSettingsPane: View {
                 SettingsRow("Covers") {
                     IntelligenceStatusView(feature: .covers, status: .covers(intelligence.coverCapability))
                 }
-                if intelligence.coverCapability.canMake {
+                // Only where Apple Intelligence draws unattended: Image Playground's view controller needs you there.
+                if intelligence.coverCapability.drawsUnattended {
                     SettingsRow("New takes") {
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Make a cover for each new take", isOn: Bindable(viewModel).coverEachTake)
                                 .toggleStyle(.checkbox)
-                            Text(intelligence.coverCapability.drawsUnattended
-                                 ? "Drawn by Apple Intelligence while the take renders, then developed onto its jacket."
-                                 : "A studio print pressed while the take renders. Image Playground can’t draw unattended, so the take then offers an Apple Intelligence cover.")
+                            Text("Drawn by Apple Intelligence while the take renders, then developed onto its jacket.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

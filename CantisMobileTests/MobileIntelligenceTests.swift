@@ -3,9 +3,9 @@ import Foundation
 import XCTest
 @testable import CantisMobile
 
-/// Apple Intelligence on iPhone and iPad, with test doubles for Apple's models (the cover press is Cantis's real one):
-/// lyric results as one undoable change, the cover desk pressing and steering, a chosen image treated, covers as
-/// undoable changes, and a new take's cover waiting for its pressing to come to rest.
+/// Apple Intelligence on iPhone and iPad, with test doubles for Apple's models: lyric results as one undoable change,
+/// the cover desk drawing and steering, a chosen image treated, covers as undoable changes, and a new take's cover
+/// waiting for its pressing to come to rest.
 @MainActor
 final class MobileIntelligenceTests: XCTestCase {
     private var suite = ""
@@ -103,20 +103,20 @@ final class MobileIntelligenceTests: XCTestCase {
         XCTAssertNil(studio.history.first?.coverURL)
     }
 
-    func testTheDeskPressesCandidatesAndSteeringPressesThemAgain() async throws {
+    func testTheDeskDrawsCandidatesAndSteeringDrawsThemAgain() async throws {
         let studio = MobileStudio(defaults: defaults)
         let take = try finishedTake(in: studio)
         defer { try? FileManager.default.removeItem(at: take.folder) }
         let intelligence = MobileIntelligence(studio: studio, defaults: defaults, writer: LyricWriter(engine: Self.lyrics),
                                               artist: CoverArtist(engine: Self.covers()))
         await intelligence.prepare()
-        XCTAssertTrue(intelligence.offersCovers, "Pressed covers need only Foundation Models.")
+        XCTAssertTrue(intelligence.offersCovers)
 
         intelligence.openDesk(for: take)
         XCTAssertEqual(intelligence.deskTake, take.id)
         try await waitUntil(timeout: 20) { intelligence.artist.state == .finished }
         XCTAssertEqual(intelligence.artist.candidates.count, CoverArtist.candidateCount)
-        XCTAssertTrue(intelligence.artist.candidates.allSatisfy { $0.source == .pressed })
+        XCTAssertTrue(intelligence.artist.candidates.allSatisfy { $0.source == .generated }, "Every cover is drawn by Apple Intelligence.")
 
         var guidance = intelligence.artist.steering
         guidance.palette = .neonDusk
@@ -204,6 +204,19 @@ final class MobileIntelligenceTests: XCTestCase {
         XCTAssertFalse(intelligence.coversAreAutomatic)
         intelligence.renderStarted(Self.run())
         XCTAssertNil(intelligence.pressTake, "Without Apple Intelligence nothing is drawn for a new take.")
+    }
+
+    func testWhereImagePlaygroundNeedsTheMusicianNewTakesGetNothing() async throws {
+        let studio = MobileStudio(defaults: defaults)
+        let intelligence = MobileIntelligence(studio: studio, defaults: defaults, writer: LyricWriter(engine: Self.lyrics),
+                                              artist: CoverArtist(engine: Self.covers(capability: .playground)),
+                                              pressArtist: CoverArtist(engine: Self.covers(capability: .playground)))
+        intelligence.coverEachTake = true
+        await intelligence.prepare()
+        XCTAssertTrue(intelligence.offersCovers, "Image Playground draws in the take page's desk.")
+        XCTAssertFalse(intelligence.coversAreAutomatic, "but can't draw with nobody there, and nothing stands in for it.")
+        intelligence.renderStarted(Self.run())
+        XCTAssertNil(intelligence.pressTake)
     }
 
     // MARK: Audit follow-ups
@@ -457,11 +470,19 @@ final class MobileIntelligenceTests: XCTestCase {
             }
         })
 
-    /// Canned art direction; the press that renders it is Cantis's real one.
-    private static func covers(capability: CoverArtist.Capability = .pressed) -> CoverEngine {
-        CoverEngine(prepare: { capability },
-                    direct: { brief, _ in CoverSpec.fallback(for: brief) },
-                    generate: { _, _, _ in AsyncThrowingStream { $0.finish() } })
+    /// Canned art direction, and a plain image for each cover asked for, as `ImageCreator` would draw.
+    private static func covers(capability: CoverArtist.Capability = .automatic) -> CoverEngine {
+        let direction = CoverSpec(motif: .moon, composition: .field, palette: .haze, texture: .clean, mood: .dreamy,
+                                  subject: "a pale moon", caption: "a pale moon on still water")
+        let picture = CoverEngine.Image(image: image(side: 32))
+        return CoverEngine(prepare: { capability },
+                           direct: { _, _ in direction },
+                           generate: { _, _, limit in
+                               AsyncThrowingStream { continuation in
+                                   for _ in 0..<limit { continuation.yield(picture) }
+                                   continuation.finish()
+                               }
+                           })
     }
 
     nonisolated private static func image(side: Int = 16) -> CGImage {
