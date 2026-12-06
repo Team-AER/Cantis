@@ -26,7 +26,7 @@ struct ModelDownloadRequest {
         (needsTurbo ? [.turbo] : []) + (canDownloadTarget && !installed ? [base] : [])
     }
     var downloadingName: String? {
-        if engine.activeDownloadID == targetID { return name }
+        if engine.activeDownloadID == targetID { return engine.packStage == nil ? name : "the Core AI pack" }
         if (customModel != nil || !base.canDownloadInApp), base.requiresTurboBase, engine.activeDownloadVariant == .turbo { return "shared files and the Fast model" }
         return nil
     }
@@ -49,8 +49,19 @@ struct ModelDownloadRequest {
     var includesSharedFiles: Bool {
         customModel == nil && base.requiresTurboBase && remainingFiles.contains { !$0.path.hasPrefix("dit/") }
     }
+    /// The hosted Core AI pack downloads with a built-in model, and on its own once the model is here.
+    /// Custom checkpoints have no hosted pack.
+    var packBytes: Int64 {
+        customModel == nil && base.canDownloadInApp ? engine.packDownloadBytes(for: variant) : 0
+    }
     var remainingBytes: Int64 {
-        remainingFiles.reduce(0) { $0 + $1.bytes }
+        remainingFiles.reduce(0) { $0 + $1.bytes } + packBytes
+    }
+    /// What the shared progress bar is doing for this model right now.
+    var progressTitle: String? {
+        guard let name = downloadingName else { return nil }
+        if engine.activeDownloadID == targetID, engine.packStage == .checking { return "Checking the Core AI pack" }
+        return "Downloading " + name
     }
     var downloadSize: String {
         ByteCountFormatter.string(fromByteCount: remainingBytes, countStyle: .decimal)
@@ -59,7 +70,7 @@ struct ModelDownloadRequest {
     func download() async throws {
         guard engine.activeDownloadID == nil else { return }
         if needsTurbo {
-            await engine.download(.turbo)
+            await engine.download(.turbo, includePack: false)
             guard engine.isDownloaded(.turbo) else {
                 throw SetupError(message: "The shared files and the Fast model couldn’t finish downloading. Check your connection and available storage, then try again.")
             }

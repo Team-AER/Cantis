@@ -46,9 +46,9 @@ struct ModelDownloadSheet: View {
             if !request.installed {
                 if let downloadingName = request.downloadingName {
                     VStack(alignment: .leading, spacing: 6) {
-                        ProgressView(value: engine.downloadProgress)
+                        ProgressView(value: engine.packStage == .checking ? nil : engine.downloadProgress)
                         HStack {
-                            Text("Downloading \(downloadingName)")
+                            Text(request.progressTitle ?? "Downloading " + downloadingName)
                             Spacer()
                             Text(engine.downloadProgress, format: .percent.precision(.fractionLength(0)))
                         }
@@ -75,11 +75,14 @@ struct ModelDownloadSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if request.installed, MusicRenderer.isAvailable {
-                    if setupOnly {
-                        if !hasPack { CoreAIPackInstallButton(replacing: false, builtinVariant: variant) }
-                        else { Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
-                    } else if selected {
-                        if !engine.hasCoreAIPack { CoreAIPackInstallButton(replacing: false) }
+                    if (setupOnly || selected), !hasPack, packOffer != .unavailable {
+                        if customModel == nil {
+                            CoreAIPackDownloadButton(variant: variant).buttonStyle(.borderedProminent)
+                        } else {
+                            CoreAIPackFolderButton(replacing: false, explains: false)
+                        }
+                    } else if setupOnly || selected {
+                        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
                     } else {
                         Button("Use " + request.theName) {
                             _ = settings.selectModel(request.base, customModelID: customModel?.id, engine: engine)
@@ -128,8 +131,22 @@ struct ModelDownloadSheet: View {
 
     private var hasPack: Bool {
         if selected { return engine.hasCoreAIPack }
-        let weights = customModel?.localDirectory ?? engine.mlxModelDirectory(for: variant)
-        return MusicRenderer.packageRoot(for: weights, variant: request.base, builtin: customModel == nil) != nil
+        return customModel.map(engine.hasCoreAIPack(for:)) ?? engine.hasCoreAIPack(for: variant)
+    }
+
+    private var packOffer: NativeInferenceEngine.CoreAIPackOffer {
+        customModel == nil ? engine.packOffer(for: variant) : .none
+    }
+
+    /// The pack's part of the story, after the model's own description.
+    private var packNote: String {
+        guard MusicRenderer.isAvailable, !hasPack else { return "" }
+        if customModel != nil { return " " + CoreAIPackFolderButton.explanation }
+        switch packOffer {
+        case .download: return " The download includes its Core AI pack, so it’s ready to make music."
+        case .unavailable: return " " + CoreAIPackDownloadError.notPublished(variant).localizedDescription
+        case .none: return ""
+        }
     }
 
     private var purpose: String {
@@ -139,7 +156,10 @@ struct ModelDownloadSheet: View {
                 let subject = customModel?.displayName ?? "The " + variant.modelName
                 return selected ? subject + " is set up for generation on this Mac." : subject + " is installed and ready to select."
             }
-            return selected ? "The model files are here. Add the matching Core AI pack to generate." : "The model files are here. Choose this model to check its generation setup."
+            guard selected || setupOnly else { return "The model files are here. Choose this model to check its generation setup." }
+            if customModel != nil { return "The model files are here. " + CoreAIPackFolderButton.explanation }
+            if packOffer == .unavailable { return "The model files are here. " + CoreAIPackDownloadError.notPublished(variant).localizedDescription }
+            return "The model files are here. Download its Core AI pack to make music."
         }
         if request.local {
             if request.needsTurbo { return "This local model uses audio files from the Fast model. Download the Fast model to restore them, then check your model folder." }
@@ -148,7 +168,6 @@ struct ModelDownloadSheet: View {
         if !request.base.canDownloadInApp {
             return "Convert this model on your Mac with the command in Model details. The conversion uses the Fast model’s shared files."
         }
-        let packNote = MusicRenderer.isAvailable && !hasPack ? " Generation also needs a matching Core AI pack." : ""
         if request.remainingBytes == 0 { return "The model files are on this Mac. Finish setup to connect them." + packNote }
         let description = customModel == nil ? variant.summary : "A custom model based on the " + request.base.modelName + "."
         if request.needsTurbo { return description + " This download includes shared files and the Fast model." + packNote }
@@ -171,6 +190,10 @@ struct ModelDownloadSheet: View {
             }
             if !request.packages.isEmpty, customModel?.isHFManaged != true {
                 LabeledContent("Bytes to download", value: request.remainingBytes.formatted())
+                    .font(.caption.monospacedDigit())
+            }
+            if request.packBytes > 0 {
+                LabeledContent("Core AI pack", value: ByteCountFormatter.string(fromByteCount: request.packBytes, countStyle: .decimal))
                     .font(.caption.monospacedDigit())
             }
             let sources = Dictionary(grouping: request.remainingFiles, by: \.repoID)

@@ -13,9 +13,10 @@ struct MusicRenderer: Sendable {
 
     static let packages = ["text/CoreAITextEncoder", "dit/CoreAIConditioner", "dit/CoreAIDecoder", "vae/CoreAIAudioVAE"]
 
-    static func packageRoot(for weights: URL, variant: DiTVariant, builtin: Bool) -> URL? {
+    static func packageRoot(for weights: URL, variant: DiTVariant, builtin: Bool,
+                            support: URL = FileUtilities.appSupportDirectory) -> URL? {
         let fm = FileManager.default
-        let roots = [CoreAIPackStore.active(for: weights)].compactMap { $0 } + [weights, weights.appendingPathComponent("CoreAI")] +
+        let roots = [CoreAIPackStore.active(for: weights, under: support)].compactMap { $0 } + [weights, weights.appendingPathComponent("CoreAI")] +
             (builtin ? [Bundle.main.resourceURL?.appendingPathComponent("CoreAI/" + variant.rawValue)].compactMap { $0 } : [])
         return roots.first { root in packages.allSatisfy { fm.fileExists(atPath: root.appendingPathComponent($0 + "/manifest.json").path) } }
     }
@@ -30,10 +31,11 @@ struct MusicRenderer: Sendable {
         throw NativeEngineError.generationFailed("Core AI requires macOS 27 or later.")
     }
 
-    static func load(from weights: URL, variant: DiTVariant, builtin: Bool, adapter: URL?) async throws -> Self? {
+    static func load(from weights: URL, variant: DiTVariant, builtin: Bool, adapter: URL?,
+                     support: URL = FileUtilities.appSupportDirectory) async throws -> Self? {
         #if canImport(CoreAI)
         if #available(macOS 27.0, *),
-           let root = packageRoot(for: weights, variant: variant, builtin: builtin) {
+           let root = packageRoot(for: weights, variant: variant, builtin: builtin, support: support) {
             let runtime = try await CoreAIMusicRenderer(weights: weights, root: root, variant: variant, adapter: adapter)
             return Self { request, directory, format, progress in
                 try await runtime.render(request, directory: directory, format: format, progress: progress)

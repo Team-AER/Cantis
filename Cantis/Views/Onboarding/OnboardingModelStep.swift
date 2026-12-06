@@ -74,9 +74,17 @@ struct OnboardingModelStep: View {
 
     @ViewBuilder
     private var installedContent: some View {
-        if !engine.hasCoreAIPack {
-            row("Add the pack for " + request.name, "Your model files are here. Choose its Core AI pack folder to make new music.", icon: "shippingbox") {
-                CoreAIPackInstallButton(replacing: false)
+        if !engine.hasCoreAIPack, request.customModel != nil {
+            row("Add the pack for " + request.name, CoreAIPackFolderButton.explanation, icon: "shippingbox") {
+                CoreAIPackFolderButton(replacing: false, explains: false)
+            }
+        } else if !engine.hasCoreAIPack, engine.packOffer(for: request.variant) == .unavailable {
+            row(request.name + " is installed", CoreAIPackDownloadError.notPublished(request.variant).localizedDescription,
+                icon: "clock") { EmptyView() }
+        } else if !engine.hasCoreAIPack {
+            row(request.name + " needs its Core AI pack", "Your model files are here. The pack lets Cantis make new music.",
+                icon: "shippingbox") {
+                CoreAIPackDownloadButton(variant: request.variant, compact: true)
             }
         } else if let message = engineError {
             row("The model needs another try", message, icon: "arrow.clockwise") {

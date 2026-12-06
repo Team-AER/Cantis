@@ -137,7 +137,7 @@ private struct GeneralSettingsPane: View {
             return "Download this model to make new music. Playback, your library and Mix work without it."
         }
         if !engine.hasCoreAIPack {
-            return "Add this model’s Core AI pack to make new music. Playback, your library and Mix work without it."
+            return engine.missingPackMessage + " Playback, your library and Mix work without it."
         }
         return nil
     }

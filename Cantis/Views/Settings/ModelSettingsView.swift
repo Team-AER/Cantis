@@ -143,9 +143,16 @@ struct ModelSettingsView: View {
 
     private func rowSubtitle(variant: DiTVariant, downloaded: Bool, downloading: Bool) -> String {
         if downloading {
-            return "Downloading \(Int(engine.downloadProgress * 100))%…"
+            let subject = engine.packStage == nil ? "Downloading" : engine.packStage == .checking ? "Checking the Core AI pack" : "Downloading the Core AI pack"
+            return subject + " \(Int(engine.downloadProgress * 100))%…"
         }
-        if downloaded { return "Downloaded." }
+        if downloaded {
+            switch engine.packOffer(for: variant) {
+            case .download: return "Downloaded. Its Core AI pack is ready to download."
+            case .unavailable: return "Downloaded. Its Core AI pack isn’t available to download yet."
+            case .none: return "Downloaded."
+            }
+        }
         let request = ModelDownloadRequest(variant: variant, customModel: nil, engine: engine)
         return request.remainingBytes == 0 ? "Files ready to connect." : "\(request.downloadSize) to download."
     }
@@ -166,6 +173,14 @@ struct ModelSettingsView: View {
             Menu {
                 if settings.activeCustomModelID != nil || settings.ditVariant != variant {
                     Button("Use this model") { _ = settings.selectModel(variant, engine: engine) }
+                }
+                if case .download(let bytes) = engine.packOffer(for: variant) {
+                    Button {
+                        Task { await engine.downloadCoreAIPack(for: variant) }
+                    } label: {
+                        Label("Download Core AI pack · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal),
+                              systemImage: "arrow.down.circle")
+                    }
                 }
                 Button {
                     pendingRedownload = variant

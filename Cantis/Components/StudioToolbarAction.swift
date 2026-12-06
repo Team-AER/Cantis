@@ -71,7 +71,7 @@ struct StudioToolbarAction: View {
                     MusicModelPicker().padding(16).frame(width: 320)
                 }
         case .installPack:
-            CoreAIPackInstallButton(replacing: false, builtinVariant: generation.mode == .instrumentLayer ? .base : nil)
+            CoreAIPackSetupAction(variant: generation.mode == .instrumentLayer ? .base : nil, compact: true)
         case .requiresCoreAI:
             Label("Requires macOS 27", systemImage: "info.circle")
                 .font(.callout)

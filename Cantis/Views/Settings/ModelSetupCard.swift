@@ -123,15 +123,16 @@ struct ModelSetupCard: View {
 
     private var steps: some View {
         let request = request
-        let size = (request.customModel?.isHFManaged == true ? "About " : "") + request.downloadSize
+        let modelBytes = request.remainingBytes - request.packBytes
+        let size = (request.customModel?.isHFManaged == true ? "About " : "") + Self.size(modelBytes)
         return VStack(alignment: .leading, spacing: 14) {
             ModelSetupStep(number: 1, title: "Download the model",
-                           detail: request.remainingBytes > 0 && !request.installed
+                           detail: modelBytes > 0 && !request.installed
                                ? size + " from Hugging Face, including the shared audio and text files."
                                : "The model files are on this Mac.",
-                           done: request.installed)
-            ModelSetupStep(number: 2, title: "Add its Core AI pack",
-                           detail: "Choose the pack folder made with the Cantis model tools. Cantis checks it before use.",
+                           done: modelBytes == 0 && engine.weightsExist)
+            ModelSetupStep(number: 2, title: request.customModel == nil ? "Download its Core AI pack" : "Add its Core AI pack",
+                           detail: packStepDetail(request),
                            done: request.installed && engine.hasCoreAIPack)
             ModelSetupStep(number: 3, title: "Compose",
                            detail: "Write a brief and choose Generate. Music is made on this Mac, offline.",
@@ -139,22 +140,37 @@ struct ModelSetupCard: View {
         }
     }
 
+    private func packStepDetail(_ request: ModelDownloadRequest) -> String {
+        if request.customModel != nil { return CoreAIPackFolderButton.explanation }
+        switch engine.packOffer(for: request.variant) {
+        case .unavailable:
+            return CoreAIPackDownloadError.notPublished(request.variant).localizedDescription
+        case .download(let bytes) where !request.installed:
+            return Self.size(bytes) + ", downloaded with the model. It lets Cantis make music on this Mac."
+        case .download(let bytes):
+            return Self.size(bytes) + " from Hugging Face. It lets Cantis make music on this Mac."
+        case .none:
+            return "It lets Cantis make music on this Mac."
+        }
+    }
+
     @ViewBuilder private var action: some View {
         let request = request
         VStack(alignment: .leading, spacing: 8) {
             if request.installed {
-                CoreAIPackInstallButton(replacing: false)
+                CoreAIPackSetupAction()
                     .buttonStyle(.studioPrimary)
             } else if let name = request.downloadingName {
                 let percent = engine.downloadProgress.formatted(.percent.precision(.fractionLength(0)))
                 VStack(alignment: .leading, spacing: 6) {
-                    ProgressView(value: engine.downloadProgress)
+                    let title = request.progressTitle ?? "Downloading " + name
+                    ProgressView(value: engine.packStage == .checking ? nil : engine.downloadProgress)
                         .progressViewStyle(.linear)
                         .tint(StudioPalette.ink)
-                        .accessibilityLabel("Downloading " + name)
+                        .accessibilityLabel(title)
                         .accessibilityValue(percent)
                     HStack {
-                        Text("Downloading " + name)
+                        Text(title)
                         Spacer()
                         Text(percent)
                     }
@@ -202,8 +218,10 @@ struct ModelSetupCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            CoreAIPackInstallButton(replacing: true)
-                .buttonStyle(.studioSecondary)
+            if engine.activeCustomModel != nil {
+                CoreAIPackFolderButton(replacing: true)
+                    .buttonStyle(.studioSecondary)
+            }
         }
         .font(.callout)
     }

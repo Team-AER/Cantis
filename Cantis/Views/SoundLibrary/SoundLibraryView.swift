@@ -182,7 +182,7 @@ struct SoundLibraryView: View {
                                confirmFreshStart: { replacement = project },
                                setUpTurbo: { sheet = .setup })
             SoundVersionsShelf(project: project, arrival: arrival, canListen: canListen, editable: !locked,
-                               actions: versionActions(project), selectTurbo: selectTurbo)
+                               actions: versionActions(project))
             Divider()
             SoundRecordingsList(
                 project: project, locked: locked, working: working,

@@ -1,0 +1,271 @@
+import CryptoKit
+import Foundation
+import XCTest
+@testable import Cantis
+
+/// Hosted Core AI packs: catalog parsing, sizes, the unpublished (404) path, and staging into the pack store.
+/// Every test works in a temporary folder with a fake fetch, so nothing touches the network or the app's data.
+final class CoreAIPackDownloadTests: XCTestCase {
+    private static let revision = String(repeating: "ab", count: 20)
+
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appending(path: "CoreAIPackDownloadTests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    // MARK: - Fixtures
+
+    /// The bytes the fake server returns for a pack file.
+    private static func content(_ path: String) -> Data { Data(("pack:" + path).utf8) }
+
+    private static func sha256(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static let packPaths: [String] = MusicRenderer.packages.flatMap { [$0 + "/manifest.json", $0 + "/Program.aimodel/main.mlirb"] }
+
+    private static func pack(for variant: DiTVariant) -> CoreAIPackCatalog.Pack {
+        let repo = ModelDownloader.manifest(for: variant)[0].repoID
+        return .init(repo: repo, revision: revision, files: packPaths.map {
+            .init(path: $0, bytes: Int64(content($0).count), sha256: sha256(content($0)))
+        })
+    }
+
+    private static func catalogJSON(_ packs: [String: Any], formatVersion: Int = 1) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["formatVersion": formatVersion, "packs": packs])
+    }
+
+    private static func packJSON(_ pack: CoreAIPackCatalog.Pack) throws -> Any {
+        try JSONSerialization.jsonObject(with: JSONEncoder().encode(pack))
+    }
+
+    /// Serves model files and pack files from memory; `pack404` makes every `coreai/` path missing.
+    private final class FakeServer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var fetched: [String] = []
+        var pack404 = false
+        var failAfter: Int?
+        var corrupt: String?
+
+        var requests: [String] { lock.withLock { fetched } }
+
+        func fetch(_ url: URL, _ destination: URL, _ progress: @Sendable (Double) -> Void) throws {
+            let count = lock.withLock { fetched.append(url.absoluteString); return fetched.count }
+            if let failAfter, count > failAfter { throw URLError(.networkConnectionLost) }
+            guard let range = url.path.range(of: "/coreai/") else {
+                try Data(url.absoluteString.utf8).write(to: destination)
+                progress(1)
+                return
+            }
+            if pack404 { throw ModelDownloadError.httpStatus(404) }
+            let path = String(url.path[range.upperBound...])
+            try (path == corrupt ? Data("tampered".utf8) : CoreAIPackDownloadTests.content(path)).write(to: destination)
+            progress(0.5)
+            progress(1)
+        }
+
+        var downloader: ModelDownloader {
+            ModelDownloader { url, destination, progress in try self.fetch(url, destination, progress) }
+        }
+    }
+
+    private final class ProgressLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [Double] = []
+        func add(_ value: Double) { lock.withLock { values.append(value) } }
+        var all: [Double] { lock.withLock { values } }
+    }
+
+    // MARK: - Catalog
+
+    func testCommittedCatalogLoadsFromTheAppBundle() throws {
+        let catalog = try CoreAIPackCatalog.loadBundled()
+        for (variant, pack) in catalog.packs {
+            XCTAssertNoThrow(try CoreAIPackCatalog.validate(pack, for: variant))
+        }
+    }
+
+    func testCatalogParsesPinnedPacksAndTotalsTheirSizes() throws {
+        let sft = Self.pack(for: .sft)
+        let catalog = try CoreAIPackCatalog(data: Self.catalogJSON(["sft": Self.packJSON(sft)]))
+        let parsed = try XCTUnwrap(catalog.pack(for: .sft))
+        XCTAssertNil(catalog.pack(for: .turbo))
+        XCTAssertEqual(parsed, sft)
+        XCTAssertEqual(parsed.files.count, 8)
+        XCTAssertEqual(parsed.bytes, Self.packPaths.reduce(0) { $0 + Int64(Self.content($1).count) })
+        XCTAssertEqual(parsed.remoteURL(for: parsed.files[0]).absoluteString,
+                       "https://huggingface.co/Team-AER/ace-step-v1.5-sft-mlx/resolve/\(Self.revision)/coreai/" + parsed.files[0].path)
+        XCTAssertEqual(try CoreAIPackCatalog(data: Self.catalogJSON([:])).packs.count, 0)
+    }
+
+    func testCatalogRejectsPacksItCannotVerify() throws {
+        let good = Self.pack(for: .turbo)
+        func rejects(_ key: String, _ pack: CoreAIPackCatalog.Pack, line: UInt = #line) {
+            XCTAssertThrowsError(try CoreAIPackCatalog(data: Self.catalogJSON([key: Self.packJSON(pack)])), line: line)
+        }
+        func with(files: [CoreAIPackCatalog.File]) -> CoreAIPackCatalog.Pack {
+            .init(repo: good.repo, revision: good.revision, files: files)
+        }
+        rejects("xl-turbo", good)
+        rejects("base", good) // Hosted in another model's repo.
+        rejects("turbo", .init(repo: good.repo, revision: "main", files: good.files))
+        rejects("turbo", with(files: Array(good.files.dropFirst()))) // A component without its manifest.
+        rejects("turbo", with(files: good.files + [.init(path: "dit/CoreAIDecoder/../../escape", bytes: 1, sha256: good.files[0].sha256)]))
+        rejects("turbo", with(files: good.files + [.init(path: "notes/readme.txt", bytes: 1, sha256: good.files[0].sha256)]))
+        rejects("turbo", with(files: good.files + [good.files[0]]))
+        rejects("turbo", with(files: [.init(path: good.files[0].path, bytes: 0, sha256: good.files[0].sha256)] + good.files.dropFirst()))
+        rejects("turbo", with(files: [.init(path: good.files[0].path, bytes: 1, sha256: "XYZ")] + good.files.dropFirst()))
+        XCTAssertThrowsError(try CoreAIPackCatalog(data: Self.catalogJSON([:], formatVersion: 2))) { error in
+            XCTAssertEqual(error as? CoreAIPackCatalog.CatalogError, .unsupportedFormat(2))
+        }
+    }
+
+    // MARK: - Download and install
+
+    func testPackDownloadResumesVerifiesAndInstallsAtomically() async throws {
+        let pack = Self.pack(for: .turbo)
+        let support = root.appending(path: "Support")
+        let weights = root.appending(path: "Models/turbo")
+        let staging = CoreAIPackStore.downloadStaging(for: .turbo, pack: pack, under: support)
+        let server = FakeServer()
+        server.failAfter = 3
+        XCTAssertEqual(ModelDownloader.remainingBytes(of: pack, in: staging), pack.bytes)
+
+        do {
+            try await server.downloader.downloadPack(pack, variant: .turbo, into: staging) { _ in }
+            XCTFail("The interrupted download finished")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        }
+        let kept = pack.files.prefix(3).reduce(Int64(0)) { $0 + $1.bytes }
+        XCTAssertEqual(ModelDownloader.remainingBytes(of: pack, in: staging), pack.bytes - kept)
+
+        server.failAfter = nil
+        let progress = ProgressLog()
+        try await server.downloader.downloadPack(pack, variant: .turbo, into: staging) { progress.add($0) }
+        XCTAssertEqual(server.requests.count, 4 + pack.files.count - 3, "Verified files are not fetched again")
+        XCTAssertEqual(ModelDownloader.remainingBytes(of: pack, in: staging), 0)
+        XCTAssertEqual(progress.all.last, 1)
+        XCTAssertEqual(progress.all, progress.all.sorted())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.appending(path: ".incoming").path))
+
+        try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support) { _ in }
+        let installed = try XCTUnwrap(CoreAIPackStore.active(for: weights, under: support))
+        for file in pack.files {
+            XCTAssertEqual(try Data(contentsOf: installed.appending(path: file.path)), Self.content(file.path))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path), "The download is freed once installed")
+    }
+
+    func testUnpublishedPackReportsPlainlyAndInstallsNothing() async throws {
+        let pack = Self.pack(for: .sft)
+        let support = root.appending(path: "Support")
+        let staging = CoreAIPackStore.downloadStaging(for: .sft, pack: pack, under: support)
+        let server = FakeServer()
+        server.pack404 = true
+        do {
+            try await server.downloader.downloadPack(pack, variant: .sft, into: staging) { _ in }
+            XCTFail("Downloaded a pack that isn't published")
+        } catch {
+            XCTAssertEqual(error as? CoreAIPackDownloadError, .notPublished(.sft))
+            XCTAssertEqual(error.localizedDescription, "The Core AI pack for the Detailed model isn’t available to download yet.")
+        }
+        XCTAssertEqual(ModelDownloader.remainingBytes(of: pack, in: staging), pack.bytes)
+        XCTAssertNil(CoreAIPackStore.active(for: root.appending(path: "Models/sft"), under: support))
+    }
+
+    func testDamagedFileIsDiscardedAndFailedVerificationFreesTheDownload() async throws {
+        let pack = Self.pack(for: .base)
+        let support = root.appending(path: "Support")
+        let weights = root.appending(path: "Models/base")
+        let staging = CoreAIPackStore.downloadStaging(for: .base, pack: pack, under: support)
+        let server = FakeServer()
+        server.corrupt = pack.files[1].path
+        do {
+            try await server.downloader.downloadPack(pack, variant: .base, into: staging) { _ in }
+            XCTFail("Accepted a file that doesn't match the catalog")
+        } catch {
+            XCTAssertEqual(error as? CoreAIPackDownloadError, .damaged)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staging.appending(path: pack.files[0].path).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.appending(path: pack.files[1].path).path))
+
+        server.corrupt = nil
+        try await server.downloader.downloadPack(pack, variant: .base, into: staging) { _ in }
+        do {
+            try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support) { _ in
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            XCTFail("Installed a pack that failed verification")
+        } catch {
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadCorruptFile)
+        }
+        XCTAssertNil(CoreAIPackStore.active(for: weights, under: support))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+    }
+
+    // MARK: - Engine wiring
+
+    @MainActor
+    private func makeEngine(catalog: CoreAIPackCatalog, server: FakeServer) throws -> (NativeInferenceEngine, UserDefaults, String) {
+        let domain = "CoreAIPackDownloadTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        let engine = NativeInferenceEngine(
+            settings: SettingsViewModel(defaults: defaults),
+            customModels: CustomModelRegistry(storeURL: root.appending(path: "registry.json")),
+            modelDirectory: root.appending(path: "Models"),
+            supportDirectory: root.appending(path: "Support"),
+            downloader: server.downloader,
+            packCatalog: catalog,
+            verifyPack: { _, _, _ in })
+        return (engine, defaults, domain)
+    }
+
+    @MainActor
+    func testModelDownloadIncludesItsPackInOneTotalAndInstallsIt() async throws {
+        try XCTSkipUnless(MusicRenderer.isAvailable, "Packs are offered only where Core AI can run them.")
+        let pack = Self.pack(for: .sft)
+        let server = FakeServer()
+        let (engine, defaults, domain) = try makeEngine(catalog: .init(packs: [.sft: pack]), server: server)
+        defer { defaults.removePersistentDomain(forName: domain) }
+
+        let request = ModelDownloadRequest(variant: .sft, customModel: nil, engine: engine)
+        XCTAssertEqual(request.packBytes, pack.bytes)
+        XCTAssertEqual(request.remainingBytes, 6_323_129_330 + pack.bytes)
+        XCTAssertEqual(engine.packOffer(for: .sft), .download(bytes: pack.bytes))
+        XCTAssertEqual(engine.packOffer(for: .turbo), .unavailable)
+
+        try await request.download()
+        XCTAssertTrue(engine.isDownloaded(.sft))
+        XCTAssertTrue(engine.hasCoreAIPack(for: .sft))
+        XCTAssertEqual(engine.packOffer(for: .sft), .none)
+        XCTAssertEqual(request.remainingBytes, 0)
+        XCTAssertEqual(engine.modelState, .downloaded)
+        XCTAssertNil(engine.packStage)
+        XCTAssertNil(engine.packFailures[.sft])
+        XCTAssertEqual(server.requests.filter { $0.contains("/coreai/") }.count, pack.files.count)
+    }
+
+    @MainActor
+    func testUnpublishedPackKeepsTheDownloadedModel() async throws {
+        try XCTSkipUnless(MusicRenderer.isAvailable, "Packs are offered only where Core AI can run them.")
+        let server = FakeServer()
+        server.pack404 = true
+        let (engine, defaults, domain) = try makeEngine(catalog: .init(packs: [.sft: Self.pack(for: .sft)]), server: server)
+        defer { defaults.removePersistentDomain(forName: domain) }
+
+        await engine.download(.sft)
+        XCTAssertTrue(engine.isDownloaded(.sft))
+        XCTAssertEqual(engine.modelState, .downloaded)
+        XCTAssertEqual(engine.packOffer(for: .sft), .unavailable)
+        XCTAssertEqual(engine.missingPackMessage, "The Core AI pack for the Detailed model isn’t available to download yet.")
+        XCTAssertEqual(ModelDownloadRequest(variant: .sft, customModel: nil, engine: engine).remainingBytes, 0)
+        XCTAssertNil(engine.activeDownloadID)
+    }
+}
