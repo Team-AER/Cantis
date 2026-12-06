@@ -27,6 +27,9 @@ struct PlayerView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The take's name heads the player, a step above section titles; smaller in the docked strip.
+    @ScaledMetric(relativeTo: .title) private var titleSize = 23.0
+    @ScaledMetric(relativeTo: .title2) private var dockedTitleSize = 19.0
 
     @State private var display: SignalDisplay = .waveform
     /// The take's jacket travels between the header and the cover stage.
@@ -159,7 +162,7 @@ struct PlayerView: View {
             .padding(.trailing, 3)
             VStack(alignment: .leading, spacing: docked ? 3 : 5) {
                 Text(track.title)
-                    .font(docked ? .title3.weight(.semibold) : .title2.weight(.semibold))
+                    .font(.system(size: docked ? dockedTitleSize : titleSize, weight: .semibold))
                     .lineLimit(docked ? 2 : nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)

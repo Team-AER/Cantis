@@ -254,28 +254,24 @@ struct MobileWorkspace: View {
         } message: { Text(notice ?? "") }
     }
 
-    /// The rail folds to a 72 pt column of icons, with the app's name reduced to its waveform.
+    /// The rail folds to a 72 pt column of icons, without the app's name.
     private func sidebar(collapsed: Bool) -> some View {
         GeometryReader { bounds in
             ScrollView {
                 VStack(alignment: collapsed ? .center : .leading, spacing: 4) {
                     sidebarToggle(collapsed: collapsed)
                         .padding(.leading, collapsed ? 0 : 2)
-                    Group {
-                        if collapsed {
-                            Image(systemName: "waveform")
-                                .font(.title2.weight(.semibold))
-                                .accessibilityLabel("Cantis")
-                                .transition(.opacity)
-                        } else {
-                            Text("Cantis")
-                                .font(.largeTitle.bold())
-                                .fixedSize()
-                                .padding(.leading, 12)
-                                .transition(.opacity)
-                        }
+                    // The folded rail is icons only; the app's name would read as one more destination.
+                    if !collapsed {
+                        Text("Cantis")
+                            .font(.largeTitle.bold())
+                            .fixedSize()
+                            .padding(.leading, 12)
+                            .padding(.bottom, 28)
+                            .transition(.opacity)
+                    } else {
+                        Color.clear.frame(height: 12)
                     }
-                    .padding(.bottom, collapsed ? 20 : 28)
                     ForEach([MobileSection.compose, .library, .mix]) { section in
                         navigationButton(section, collapsed: collapsed)
                     }

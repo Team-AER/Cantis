@@ -290,8 +290,8 @@ struct MobileCoverGuidance: View {
     private var nudgeField: some View {
         HStack(spacing: 8) {
             Text("More like")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
                 .fixedSize()
             TextField("a postcard from the seaside…", text: $nudge)
                 .font(.subheadline)
