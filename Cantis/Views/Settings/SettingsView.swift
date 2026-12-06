@@ -109,6 +109,8 @@ private struct GeneralSettingsPane: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
+                        // The model loads the other way for the next take; a render in progress keeps its own.
+                        .onChange(of: viewModel.lowMemoryMode) { engine.unloadModels() }
                 }
             }
             SettingsSection("Welcome") {

@@ -31,12 +31,14 @@ struct MusicRenderer: Sendable {
         throw NativeEngineError.generationFailed("Core AI requires macOS 27 or later.")
     }
 
-    static func load(from weights: URL, variant: DiTVariant, builtin: Bool, adapter: URL?,
+    /// `lowMemory` ("Use less memory") keeps only what each step needs: see `CoreAIMusicRenderer`.
+    static func load(from weights: URL, variant: DiTVariant, builtin: Bool, adapter: URL?, lowMemory: Bool = false,
                      support: URL = FileUtilities.appSupportDirectory) async throws -> Self? {
         #if canImport(CoreAI)
         if #available(macOS 27.0, *),
            let root = packageRoot(for: weights, variant: variant, builtin: builtin, support: support) {
-            let runtime = try await CoreAIMusicRenderer(weights: weights, root: root, variant: variant, adapter: adapter)
+            let runtime = try await CoreAIMusicRenderer(weights: weights, root: root, variant: variant, adapter: adapter,
+                                                        lowMemory: lowMemory)
             return Self { request, directory, format, progress in
                 try await runtime.render(request, directory: directory, format: format, progress: progress)
             }
@@ -47,24 +49,48 @@ struct MusicRenderer: Sendable {
 }
 
 #if canImport(CoreAI)
+/// The four Core AI parts behind one render.
+///
+/// Normally every part stays loaded between takes. With `lowMemory` the text encoder and conditioner (about 2.6 GB)
+/// load for the encoding step of each render and are released before sampling, and the decoder runs its blocks on the
+/// CPU straight from the memory-mapped checkpoint. A Fast take then peaks near 5.6 GB rather than 9.6 GB, about 4 s
+/// slower; mapping the blocks for the GPU saves nothing, as they are copied into GPU memory. A personal sound needs
+/// the decoder's resident blocks, so it keeps them.
 @available(macOS 27.0, *)
 private actor CoreAIMusicRenderer {
-    let text: CoreAITextEncoder
-    let conditioner: CoreAIConditioner
+    private var text: CoreAITextEncoder?
+    private var conditioner: CoreAIConditioner?
+    private let textPackage: URL
+    private let textWeights: URL
+    private let conditionerPackage: URL
+    private let ditWeights: URL
+    private let lowMemory: Bool
     let decoder: CoreAIDecoder
     let vae: CoreAIAudioVAE
     let tokenizer: Qwen3Tokenizer
     let silence: [Float]
     let variant: DiTVariant
 
-    init(weights: URL, root: URL, variant: DiTVariant, adapter: URL?) async throws {
+    init(weights: URL, root: URL, variant: DiTVariant, adapter: URL?, lowMemory: Bool = false) async throws {
         self.variant = variant
+        self.lowMemory = lowMemory
         let ditURL = weights.appendingPathComponent("dit/dit_weights.safetensors")
-        text = try await CoreAITextEncoder(packageURL: root.appendingPathComponent("text/CoreAITextEncoder"),
-                                            weightsURL: weights.appendingPathComponent("text/text_weights.safetensors"))
-        conditioner = try await CoreAIConditioner(packageURL: root.appendingPathComponent("dit/CoreAIConditioner"), weightsURL: ditURL)
+        textPackage = root.appendingPathComponent("text/CoreAITextEncoder")
+        textWeights = weights.appendingPathComponent("text/text_weights.safetensors")
+        conditionerPackage = root.appendingPathComponent("dit/CoreAIConditioner")
+        ditWeights = ditURL
+        // Loading every part once checks the whole pack. Under "Use less memory" each is checked and let go in turn,
+        // so the two are never in memory together.
+        if lowMemory {
+            try await Self.check(textPackage: textPackage, textWeights: textWeights)
+            try await Self.check(conditionerPackage: conditionerPackage, weights: ditURL)
+        } else {
+            text = try await CoreAITextEncoder(packageURL: textPackage, weightsURL: textWeights)
+            conditioner = try await CoreAIConditioner(packageURL: conditionerPackage, weightsURL: ditURL)
+        }
         decoder = try await CoreAIDecoder(packageURL: root.appendingPathComponent("dit/CoreAIDecoder"), weightsURL: ditURL,
-                                          adapterURL: adapter, baseIdentity: SoundTrainingRun.baseIdentity(weights))
+                                          adapterURL: adapter, baseIdentity: SoundTrainingRun.baseIdentity(weights),
+                                          blockExecution: lowMemory && adapter == nil ? .mappedCPU : .resident)
         vae = try await CoreAIAudioVAE(packageURL: root.appendingPathComponent("vae/CoreAIAudioVAE"),
                                         weightsURL: weights.appendingPathComponent("vae/vae_weights.safetensors"))
         tokenizer = try Qwen3Tokenizer.textEncoder(baseDir: weights)
@@ -75,6 +101,29 @@ private actor CoreAIMusicRenderer {
             throw NativeEngineError.generationFailed("The selected model’s silence latent must contain 64-channel frames.")
         }
         silence = try reader.floats(key)
+    }
+
+    private static func check(textPackage: URL, textWeights: URL) async throws {
+        _ = try await CoreAITextEncoder(packageURL: textPackage, weightsURL: textWeights)
+    }
+
+    private static func check(conditionerPackage: URL, weights: URL) async throws {
+        _ = try await CoreAIConditioner(packageURL: conditionerPackage, weightsURL: weights)
+    }
+
+    /// The text encoder and conditioner, loading them for this render if "Use less memory" released them.
+    private func front() async throws -> (CoreAITextEncoder, CoreAIConditioner) {
+        if text == nil { text = try await CoreAITextEncoder(packageURL: textPackage, weightsURL: textWeights) }
+        if conditioner == nil { conditioner = try await CoreAIConditioner(packageURL: conditionerPackage, weightsURL: ditWeights) }
+        guard let text, let conditioner else { throw NativeEngineError.generationFailed("The model didn’t load.") }
+        return (text, conditioner)
+    }
+
+    /// Lets the text encoder and conditioner go once the brief is encoded, under "Use less memory".
+    private func releaseFront() {
+        guard lowMemory else { return }
+        text = nil
+        conditioner = nil
     }
 
     private func encodeSource(_ url: URL?) async throws -> [Float] {
@@ -91,13 +140,12 @@ private actor CoreAIMusicRenderer {
         return output
     }
 
-    func render(_ request: GenerationParameters, directory: URL, format: TakeAudioFormat,
-                progress: @Sendable (GenerationProgress) -> Void) async throws -> URL {
-        try Task.checkCancellation()
-        progress(.preparing(message: "Preparing audio…"))
-        guard request.duration.isFinite, request.duration > 0, request.duration <= 600 else {
-            throw NativeEngineError.generationFailed("Choose a length or source clip of up to ten minutes.")
-        }
+    /// The source latents, their context and the encoded brief: the steps that need the text encoder and conditioner.
+    private func prepare(_ request: GenerationParameters,
+                         progress: @Sendable (GenerationProgress) -> Void) async throws -> (source: [Float], context: [Float], conditioning: ([Float], [Float]?)) {
+        // The parts are only referenced in here, so they really go when releaseFront lets them.
+        defer { releaseFront() }
+        let (text, conditioner) = try await front()
         var timbre = tiled(silence, frames: 750)
         let source: [Float]
         switch request.mode {
@@ -137,6 +185,17 @@ private actor CoreAIMusicRenderer {
         let encoded = try await CoreAIRenderSteps.encode(request, tokenizer: tokenizer, text: text)
         let conditioning = try await CoreAIRenderSteps.condition(variant: variant, text: encoded, timbre: timbre,
                                                                  conditioner: conditioner)
+        return (source, context, conditioning)
+    }
+
+    func render(_ request: GenerationParameters, directory: URL, format: TakeAudioFormat,
+                progress: @Sendable (GenerationProgress) -> Void) async throws -> URL {
+        try Task.checkCancellation()
+        progress(.preparing(message: "Preparing audio…"))
+        guard request.duration.isFinite, request.duration > 0, request.duration <= 600 else {
+            throw NativeEngineError.generationFailed("Choose a length or source clip of up to ten minutes.")
+        }
+        let (source, context, conditioning) = try await prepare(request, progress: progress)
         let state = try await CoreAIRenderSteps.sample(request, variant: variant, decoder: decoder, source: source,
                                                        context: context, conditioning: conditioning, progress: progress)
         try Task.checkCancellation()

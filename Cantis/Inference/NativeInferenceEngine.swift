@@ -745,7 +745,8 @@ final class NativeInferenceEngine {
                 throw NativeEngineError.generationFailed("Generating music requires macOS 27 or later and a build with Core AI.")
             }
             guard let renderer = try await MusicRenderer.load(from: baseDir, variant: variant, builtin: builtin,
-                                                              adapter: requestedSound?.url, support: supportDirectory) else {
+                                                              adapter: requestedSound?.url, lowMemory: settings.lowMemoryMode,
+                                                              support: supportDirectory) else {
                 throw NativeEngineError.missingPack(missingPackMessage)
             }
             guard loadingRevision == modelLoadRevision else { return }
@@ -827,6 +828,7 @@ final class NativeInferenceEngine {
                 do {
                     renderer = try await MusicRenderer.load(from: self.mlxModelDirectory(for: .base),
                                                             variant: .base, builtin: true, adapter: nil,
+                                                            lowMemory: self.settings.lowMemoryMode,
                                                             support: self.supportDirectory)
                 } catch {
                     continuation.finish(throwing: error)

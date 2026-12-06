@@ -11,7 +11,7 @@ import SwiftUI
 /// scratch folder that holds the model under `Library/Application Support/Cantis/Models`. The app refuses to start
 /// unless that home is in effect and Application Support resolves inside it. The track library is in memory; mixes,
 /// sounds and recordings get folders under `<home>/RenderCheck`; settings live in a suite stored at
-/// `<home>/Library/Preferences/cantis-render-check.plist` and select SFT. Window frames are not autosaved. Pair it
+/// `<home>/Library/Preferences/cantis-render-check.plist` and select SFT unless a model is already set there. Window frames are not autosaved. Pair it
 /// with `--ui-demo-autorender` to press one 15-second take with the real renderer. Every path is printed as a
 /// `RENDER CHECK` line, and each change of the render's phase as a `RENDER PHASE` line with the wall-clock time.
 enum RenderCheck {
@@ -58,11 +58,14 @@ enum RenderCheck {
 
     private static var preferences: URL { home.appending(path: "Library/Preferences/cantis-render-check") }
 
-    /// Settings for the session, stored by absolute path in the isolated home, with SFT selected.
+    /// Settings for the session, stored by absolute path in the isolated home, with SFT selected unless one is set.
     @MainActor static let defaults: UserDefaults = {
         try? FileManager.default.createDirectory(at: preferences.deletingLastPathComponent(), withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: preferences.path) ?? .standard
-        defaults.set(DiTVariant.sft.rawValue, forKey: SettingsViewModel.Keys.ditVariant)
+        // A model already chosen in the isolated home (with `defaults write`, or in the session) is kept.
+        if defaults.string(forKey: SettingsViewModel.Keys.ditVariant) == nil {
+            defaults.set(DiTVariant.sft.rawValue, forKey: SettingsViewModel.Keys.ditVariant)
+        }
         return defaults
     }()
 
