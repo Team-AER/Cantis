@@ -1,5 +1,5 @@
 {
-  "originHash" : "3322c6fc9d7a1445fbae6aca495a3e92aac708bf9844abbaf527b06b5fabe8d3",
+  "originHash" : "b336f046bf9dba8d2b329edfd729769a9673dc923ac29f1d05f3c81629bb1d52",
   "pins" : [
     {
       "identity" : "mlx-swift",
@@ -15,8 +15,17 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/getsentry/sentry-cocoa.git",
       "state" : {
-        "revision" : "485e0622e00d60d71eb6b519822188e2eb7c29e3",
-        "version" : "9.35.0"
+        "revision" : "733cff2106f706dd2df19b1cc4937ed554f8fe71",
+        "version" : "9.36.0"
+      }
+    },
+    {
+      "identity" : "swift-argument-parser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-argument-parser",
+      "state" : {
+        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+        "version" : "1.8.2"
       }
     },
     {
