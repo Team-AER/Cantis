@@ -75,7 +75,7 @@ private struct GeneralSettingsPane: View {
                                 .toggleStyle(.checkbox)
                             Text(intelligence.coverCapability.drawsUnattended
                                  ? "Apple Intelligence draws the cover while the take renders."
-                                 : "New takes get a studio print. Image Playground needs you there to draw, so each take offers it afterwards.")
+                                 : "Each new take gets a studio print while it renders. Draw a cover for it afterwards.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

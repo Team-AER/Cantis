@@ -43,7 +43,7 @@ struct SetupView: View {
                     .frame(width: 330, alignment: .leading)
             }
             .padding(.top, 6)
-            .frame(minHeight: 125, alignment: .topLeading)
+            .frame(minHeight: 100, alignment: .topLeading)
             .padding(.bottom, 22)
 
             transport

@@ -36,7 +36,7 @@ struct MobileIntelligencePanel: View {
                                 .font(.subheadline.weight(.medium))
                             Text(intelligence.artist.capability.drawsUnattended
                                  ? "Apple Intelligence draws the cover while the take renders."
-                                 : "New takes get a studio print. Image Playground needs you there to draw, so each take’s page offers it afterwards.")
+                                 : "Each new take gets a studio print while it renders. Draw a cover for it on its page afterwards.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
