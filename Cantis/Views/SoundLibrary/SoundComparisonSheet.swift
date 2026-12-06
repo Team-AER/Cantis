@@ -82,7 +82,7 @@ struct SoundComparisonSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                StudioTitle(lead: "Compare", accent: "takes.", size: 33)
+                StudioTitle("Compare takes", size: 26)
                 Spacer()
                 if rendering == nil {
                     Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -115,7 +115,7 @@ struct SoundComparisonSheet: View {
                     Button(settings.advancedStudio ? "Change takes, prompt or seed" : "Change takes or description") { clearOutputs() }.buttonStyle(.link)
                     Spacer()
                     if let chosen = version(transport.tuned ? rendered.second : rendered.first) ?? version(rendered.second) ?? version(rendered.first) {
-                        Button(usesTurbo ? "Use \(chosen.name) in draft" : "Use Turbo with \(chosen.name)", systemImage: "waveform") {
+                        Button(usesTurbo ? "Use \(chosen.name) in draft" : "Use the Fast model with \(chosen.name)", systemImage: "waveform") {
                             if !onUse(chosen, caption) { error = "The music model is busy. Try again when it finishes." }
                         }
                         .buttonStyle(.studioPrimary).disabled(!engine.canBeginModelOperation)

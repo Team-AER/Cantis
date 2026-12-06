@@ -314,7 +314,7 @@ struct CoverCandidatePicker: View {
             }
             HStack(spacing: 8) {
                 Text("More like")
-                    .font(.system(size: 13, design: .serif).italic())
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                 TextField("a postcard from the seaside…", text: $nudge)
                     .textFieldStyle(.plain)
@@ -405,10 +405,8 @@ private struct GuidanceRow<Selection: Hashable, Content: View>: View {
 
     private var label: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(.secondary)
-            .textCase(.uppercase)
-            .tracking(0.6)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -473,7 +471,7 @@ private struct ChipFlowLayout: Layout {
     }
 }
 
-/// The cover's caption in the studio's serif italic, with one quiet line under it: why these are studio prints, or
+/// The cover's caption, with one smaller line under it: why these are studio prints, or
 /// how Image Playground's Done finishes. Centred under the crate, or leading beside a thumbnail of the jacket.
 struct CoverCaption: View {
     let artist: CoverArtist
@@ -502,7 +500,7 @@ struct CoverCaption: View {
                 if let caption = artist.plan?.caption ?? artist.spec?.caption, !caption.isEmpty { Text(caption) }
             }
         }
-        .font(.system(size: 15, design: .serif).italic())
+        .font(.callout)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(textAlignment)
         .lineLimit(2)

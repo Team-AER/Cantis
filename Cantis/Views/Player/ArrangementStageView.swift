@@ -14,17 +14,13 @@ struct ArrangementStageView: View {
             if docked {
                 HStack(alignment: .center, spacing: 24) {
                     turntable.frame(width: 190)
-                    VStack(alignment: .leading, spacing: 12) {
-                        heading
-                        status
-                    }
+                    status
                     .frame(maxWidth: 380, alignment: .leading)
                     Spacer(minLength: 0)
                 }
                 .padding(16)
             } else {
                 VStack(alignment: .leading, spacing: 20) {
-                    heading
                     Spacer(minLength: 14)
                     turntable
                     status
@@ -38,12 +34,6 @@ struct ArrangementStageView: View {
         .background(StudioGrid())
     }
 
-    private var heading: some View {
-        Label("Playback", systemImage: "waveform")
-            .font(.callout.weight(.medium))
-            .foregroundStyle(StudioPalette.ink)
-    }
-
     private var turntable: some View {
         // Docked and empty, the strip has no take to meter, so the meter would stand alone.
         StudioTurntable(showsMeter: !docked, engagement: generation.state.isBusy ? 1 : 0)
@@ -53,17 +43,17 @@ struct ArrangementStageView: View {
 
     private var status: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(generation.state.isBusy ? "Making your track." : "Ready to listen.")
-                .font(.system(size: docked ? 24 : 30, weight: .medium, design: .serif).italic())
+            Text(generation.state.isBusy ? "Making your track" : "Nothing playing")
+                .font(docked ? .title3.weight(.semibold) : .title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             if generation.state.isBusy {
                 StudioRenderStatus(phase: generation.progressMessage, fraction: generation.progress)
                     .padding(.top, 4)
             } else {
-                Text("Your finished track will open here.")
+                Text("Finished tracks open here.")
                     .font(.callout).foregroundStyle(.secondary)
                 if !history.tracks.isEmpty && sidebar.selectedSection != .history {
-                    Button("Choose from Track library", systemImage: "clock.arrow.circlepath") {
+                    Button("Choose from Library", systemImage: "clock.arrow.circlepath") {
                         history.collection = .takes
                         sidebar.selectedSection = .history
                     }

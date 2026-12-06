@@ -214,7 +214,7 @@ private struct ComposeIntroduction: View {
     }
 
     var body: some View {
-        StudioMasthead(lead: "Compose", accent: "studio.") {
+        StudioMasthead(title: "Compose") {
             Text(usesAudio
                  ? "Choose a clip to reinterpret, edit, or use as a reference."
                  : "Start with a description or a preset. Add lyrics if you like.")

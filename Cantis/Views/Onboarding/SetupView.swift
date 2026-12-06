@@ -20,8 +20,6 @@ struct SetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Label("Cantis", systemImage: "waveform")
-                    .font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button { dismiss() } label: {
                     // The whole 28 pt square takes the click, not just the glyph.
@@ -37,14 +35,14 @@ struct SetupView: View {
                 .accessibilityIdentifier("welcome-close").disabled(opening)
             }
             VStack(alignment: .leading, spacing: 8) {
-                StudioTitle(lead: editing ? "Shape a" : "Welcome to", accent: editing ? "phrase." : "Cantis.", size: 42)
+                StudioTitle(editing ? "Shape a phrase" : "Welcome to Cantis", size: 34)
                     .accessibilityFocused($headingFocused)
                 Text(instruction)
                     .font(.system(size: 14)).foregroundStyle(.white.opacity(0.83))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 330, alignment: .leading)
             }
-            .padding(.top, 22)
+            .padding(.top, 6)
             .frame(minHeight: 125, alignment: .topLeading)
             .padding(.bottom, 22)
 
@@ -113,7 +111,7 @@ struct SetupView: View {
             .accessibilityLabel(sounding ? "Pause piano" : "Play piano")
             .accessibilityIdentifier("welcome-play-piano")
             .help(sounding ? "Pause piano (Space)" : "Play piano (Space)")
-            Text("Piano sonata").font(.system(size: 19, weight: .medium, design: .serif).italic())
+            Text("Piano sonata").font(.headline)
             Spacer()
             if let range = piano.loopRange, editing {
                 Text("Listen within loop").font(.caption).foregroundStyle(.secondary)

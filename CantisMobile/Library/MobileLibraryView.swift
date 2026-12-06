@@ -336,7 +336,7 @@ struct MobileLibraryView: View {
     private func collection(wide: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                MobileStudioHeader(lead: "Track", accent: "library.") {
+                MobileStudioHeader(title: "Library") {
                     EmptyView()
                 } artwork: {
                     StudioInstrument(page: .library)

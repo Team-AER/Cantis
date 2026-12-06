@@ -11,7 +11,7 @@ struct SoundLibraryList: View {
     @Environment(SoundTrainingService.self) private var training
 
     var body: some View {
-        StudioMasthead(lead: "Sound", accent: "library.") {
+        StudioMasthead(title: "Sounds") {
             Text("Build a personal sound from your recordings and use it in a music draft.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !projects.isEmpty { createSound }
@@ -21,7 +21,7 @@ struct SoundLibraryList: View {
         Divider()
         if projects.isEmpty {
             StudioEmptyShelf(title: "Make your first sound",
-                             message: "Teach Cantis your playing from a few recordings. Until then, start a track from a jacket.") {
+                             message: "Train a sound from a few of your recordings, then use it in Compose.") {
                 createSound
             }
         } else {

@@ -50,7 +50,7 @@ struct MobileRecordingDetail: View {
                 ListeningJacket(name: recording.title, tags: [], wide: wide, peaks: peaks ?? waveforms.cached(url))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(recording.title)
-                        .font(.system(.title, design: .serif, weight: .semibold).italic())
+                        .font(.title.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text(recording.createdAt, format: .dateTime.year().month(.abbreviated).day())
                         .font(.subheadline)

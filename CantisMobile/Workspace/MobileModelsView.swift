@@ -27,7 +27,7 @@ struct MobileModelsView: View {
             ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    MobileStudioHeader(lead: "Studio", accent: "models.") {
+                    MobileStudioHeader(title: "Models") {
                         EmptyView()
                     } artwork: {
                         StudioInstrument(page: .settings)
@@ -114,7 +114,7 @@ struct MobileModelsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 2) {
                     MobileSetupStep(number: 1, total: 3, title: "Get the prepared SFT folder",
-                                    detail: "It’s made on a Mac with the Cantis model tools and is named SFT.")
+                                    detail: "Make it on a Mac with the Cantis model tools. The folder is named SFT.")
                     Link(destination: MobileSetupFacts.preparationGuide) {
                         Label("How to prepare the SFT folder", systemImage: "arrow.up.right.square")
                             .font(.subheadline.weight(.medium))
@@ -252,7 +252,7 @@ struct MobileModelsView: View {
     private var turboPanel: some View {
         MobileSetupPanel {
             MobileSetupTitle(pack: .turbo, large: false)
-            Text("Faster 8-step takes. Uses the text and audio files from the Detailed model.")
+            Text("Quicker takes for sketching ideas. Uses the text and audio files from the Detailed model.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

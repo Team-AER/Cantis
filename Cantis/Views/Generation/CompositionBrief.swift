@@ -138,8 +138,8 @@ struct StudioWritingField: View {
             .overlay(alignment: .topLeading) {
                 if text.isEmpty && !inkCovers {
                     Text(placeholder)
-                        .font(.system(size: 18, design: .serif).italic())
-                        .foregroundStyle(.white.opacity(0.59))
+                        .font(.system(size: 16))
+                        .foregroundStyle(.tertiary)
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -147,8 +147,7 @@ struct StudioWritingField: View {
             }
             .background {
                 RoundedRectangle(cornerRadius: 11)
-                    .fill(LinearGradient(colors: [Color(white: 0.10), StudioPalette.panel],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .fill(StudioPalette.panel)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 11)

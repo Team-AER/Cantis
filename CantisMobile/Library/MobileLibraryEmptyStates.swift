@@ -104,7 +104,7 @@ struct MobileLibraryEmptyHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.system(.title, design: .serif).italic())
+                .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Text(detail)
                 .foregroundStyle(.secondary)

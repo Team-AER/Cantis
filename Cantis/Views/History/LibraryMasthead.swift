@@ -17,7 +17,7 @@ struct LibraryMasthead: View {
     private var collection: LibraryCollection { viewModel.collection }
 
     var body: some View {
-        StudioMasthead(lead: "Track", accent: "library.") {
+        StudioMasthead(title: "Library") {
             Text(collection == .takes
                  ? "Listen to your generated tracks, export them, or add them to a mix."
                  : "Audio you bring in. Play it, use it as a source in Compose, or add it to a mix.")

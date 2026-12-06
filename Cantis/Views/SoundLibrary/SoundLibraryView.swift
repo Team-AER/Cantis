@@ -210,7 +210,7 @@ struct SoundLibraryView: View {
     @ViewBuilder
     private func header(_ project: SoundProject, locked: Bool) -> some View {
         HStack {
-            Button("Sound library", systemImage: "chevron.left") { selectedID = nil }
+            Button("Sounds", systemImage: "chevron.left") { selectedID = nil }
                 .buttonStyle(.plain).foregroundStyle(StudioPalette.ink)
                 .keyboardShortcut("[", modifiers: .command)
             Spacer()
@@ -219,7 +219,7 @@ struct SoundLibraryView: View {
         HStack(spacing: 16) {
             RecordSleeve(name: project.name, tags: [], lifted: true).frame(width: 64, height: 64)
             VStack(alignment: .leading, spacing: 5) {
-                Text(project.name).font(.system(.largeTitle, design: .serif).italic()).accessibilityAddTraits(.isHeader)
+                Text(project.name).font(.title.weight(.bold)).accessibilityAddTraits(.isHeader)
                 Text(subtitle(project)).font(.caption).foregroundStyle(.secondary)
                     .contentTransition(.opacity)
             }
@@ -376,7 +376,7 @@ struct SoundLibraryView: View {
 
     private var issueView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Sound library needs attention", systemImage: "exclamationmark.circle").font(.headline)
+            Label("Sounds need attention", systemImage: "exclamationmark.circle").font(.headline)
             ForEach(Array(issues.enumerated()), id: \.offset) { _, message in Text(message).font(.callout).textSelection(.enabled) }
             HStack {
                 Button("Reload library") { Task { await reload() } }

@@ -8,8 +8,8 @@ struct MobileMixView: View {
     private static let compactTimelineSpacing: CGFloat = 12
     private static let compactTimelineInset: CGFloat = 8
     private static let focusedHeaderHeight: CGFloat = 44
-    /// The mix's name is set like a take's or a recording's title: serif italic, the studio's display face.
-    private static let titleFont = Font.system(.title, design: .serif, weight: .semibold).italic()
+    /// The mix's name is set like a take's or a recording's title.
+    private static let titleFont = Font.title.bold()
     /// Lanes above the short inspector are shorter so a third one fits on a phone.
     static let focusedWaveformHeight: CGFloat = 56
     /// The short inspector keeps at least this much height before a third lane is kept above it.
@@ -319,8 +319,8 @@ struct MobileMixView: View {
     private func emptyWorkspace(inline: Bool) -> some View {
         VStack(alignment: .leading, spacing: inline ? 24 : 16) {
             VStack(alignment: .leading, spacing: 10) {
-                MobileStudioHeader(lead: "Mix", accent: "editor.") {
-                    mixTitle(font: .system(.title2, design: .serif, weight: .medium).italic(), muted: true)
+                MobileStudioHeader(title: "Mix") {
+                    mixTitle(font: .title3.weight(.semibold), muted: true)
                 } artwork: {
                     StudioInstrument(page: .editor)
                 }

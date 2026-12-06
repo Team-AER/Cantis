@@ -97,18 +97,7 @@ struct PlayerView: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Playback", systemImage: "waveform")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(StudioPalette.ink)
-                    Spacer()
-                    Text(track.format.uppercased())
-                        .font(.caption.monospaced().weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-                header.padding(.top, 6)
-            }
+            header
             if let coverSession {
                 TakeCoverStage(track: track, session: coverSession, jacket: jacket)
                     .id(Self.stageAnchor)
@@ -170,12 +159,12 @@ struct PlayerView: View {
             .padding(.trailing, 3)
             VStack(alignment: .leading, spacing: docked ? 3 : 5) {
                 Text(track.title)
-                    .font(.system(size: docked ? 21 : 27, weight: .medium, design: .serif).italic())
+                    .font(docked ? .title3.weight(.semibold) : .title2.weight(.semibold))
                     .lineLimit(docked ? 2 : nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("track-title")
-                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
+                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened) + " · " + track.format.uppercased())
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -214,8 +203,8 @@ struct PlayerView: View {
                     .foregroundStyle(StudioPalette.ink)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Printed while it rendered. Image Playground can draw this take a cover with you here.")
-                        .font(.system(size: 13, design: .serif).italic())
+                    Text("This take has a studio print. You can draw it a cover with Image Playground.")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {

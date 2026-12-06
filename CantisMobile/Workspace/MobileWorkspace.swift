@@ -254,7 +254,7 @@ struct MobileWorkspace: View {
         } message: { Text(notice ?? "") }
     }
 
-    /// The rail folds to a 72 pt column of icons, with the wordmark reduced to its initial.
+    /// The rail folds to a 72 pt column of icons, with the app's name reduced to its waveform.
     private func sidebar(collapsed: Bool) -> some View {
         GeometryReader { bounds in
             ScrollView {
@@ -263,14 +263,13 @@ struct MobileWorkspace: View {
                         .padding(.leading, collapsed ? 0 : 2)
                     Group {
                         if collapsed {
-                            Text("C")
-                                .font(.system(.title, design: .serif, weight: .medium).italic())
+                            Image(systemName: "waveform")
+                                .font(.title2.weight(.semibold))
                                 .accessibilityLabel("Cantis")
                                 .transition(.opacity)
                         } else {
                             Text("Cantis")
-                                .font(.system(.largeTitle, design: .serif, weight: .medium).italic())
-                                .tracking(-1.6)
+                                .font(.largeTitle.bold())
                                 .fixedSize()
                                 .padding(.leading, 12)
                                 .transition(.opacity)

@@ -25,9 +25,9 @@ struct MobileTakeDetail: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.undoManager) private var undoManager
     @AccessibilityFocusState private var titleFocused: Bool
-    @ScaledMetric(relativeTo: .title) private var compactTitle = 34.0
-    @ScaledMetric(relativeTo: .largeTitle) private var regularTitle = 46.0
-    @ScaledMetric(relativeTo: .title2) private var longTitle = 28.0
+    @ScaledMetric(relativeTo: .title) private var compactTitle = 28.0
+    @ScaledMetric(relativeTo: .largeTitle) private var regularTitle = 34.0
+    @ScaledMetric(relativeTo: .title2) private var longTitle = 22.0
     @State private var savingFavorite = false
     @State private var favoriteError: String?
     @State private var showingDetails = false
@@ -266,8 +266,8 @@ struct MobileTakeDetail: View {
     @ViewBuilder private var drawnCoverSuggestion: some View {
         if let intelligence, intelligence.suggestsDrawnCover(run.id) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Printed while it rendered. Image Playground can draw this take a cover with you.")
-                    .font(.system(.footnote, design: .serif).italic())
+                Text("This take has a studio print. You can draw it a cover with Image Playground.")
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
@@ -553,7 +553,7 @@ struct MobileTakeDetail: View {
                     .disabled(savingFavorite)
             }
             Text(run.libraryTitle)
-                .font(.system(size: run.libraryTitle.count > 52 ? longTitle : (wide ? regularTitle : compactTitle), weight: .semibold, design: .serif).italic())
+                .font(.system(size: run.libraryTitle.count > 52 ? longTitle : (wide ? regularTitle : compactTitle), weight: .bold))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 4)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)

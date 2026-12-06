@@ -86,7 +86,7 @@ struct TakeCoverStage: View {
                                                                       removal: .opacity.combined(with: .offset(y: 30))))
             } else if let caption = chosen?.spec.caption ?? artist.spec?.caption, !caption.isEmpty {
                 Text(caption)
-                    .font(.system(size: 15, design: .serif).italic())
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
@@ -135,8 +135,8 @@ struct TakeCoverStage: View {
 
     private var heading: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(choosing ? (session.replacing ? "A new cover" : "A cover for this take") : "Printing the cover")
-                .font(.system(size: 17, weight: .medium, design: .serif).italic())
+            Text(choosing ? (session.replacing ? "New cover" : "Cover") : "Printing the cover")
+                .font(.headline)
                 .contentTransition(.opacity)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)

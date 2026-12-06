@@ -58,7 +58,7 @@ struct SoundVersionRow: View {
                 }
                 Text(details(advanced: advanced)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 if advanced, !version.note.isEmpty {
-                    Text(version.note).font(.caption).italic().foregroundStyle(.secondary).lineLimit(2)
+                    Text(version.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

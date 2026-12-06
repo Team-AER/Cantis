@@ -15,8 +15,7 @@ struct StudioMasthead<Details: View, Artwork: View>: View {
     /// Below this width the artwork fades out and gives its room to the title, rather than shrinking to a remnant.
     private static var artworkMinimumWidth: CGFloat { detailsMinimum + spacing + artworkMinimum }
 
-    let lead: String
-    let accent: String
+    let title: String
     @ViewBuilder let details: Details
     @ViewBuilder let artwork: Artwork
 
@@ -34,7 +33,7 @@ struct StudioMasthead<Details: View, Artwork: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: Self.spacing) {
             VStack(alignment: .leading, spacing: 12) {
-                StudioTitle(lead: lead, accent: accent, size: 46)
+                StudioTitle(title, size: 34)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 details

@@ -36,7 +36,7 @@ struct LyricEditorView: View {
                 .onDisappear { desk.fieldShown(false, for: draft) }
             LyricPenBar()
             if settings.ditVariant.usesCFGDistillation && !lyrics.isEmpty {
-                Text("For longer lyrics, the SFT model follows verses more closely.")
+                Text("For longer lyrics, the Detailed model follows verses more closely.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -45,7 +45,7 @@ struct LyricEditorView: View {
 }
 
 /// The pen under the lyric field: Write lyrics, Refine and Undo on the left in the studio's ink, and on the right a
-/// quiet line in the serif italic saying what the pen will do, what it is writing or why it can't write. One row
+/// short line saying what the pen will do, what it is writing or why it can't write. One row
 /// whatever it shows, so the page below never moves. Hidden entirely on a Mac that can't run Apple Intelligence.
 struct LyricPenBar: View {
     @Environment(GenerationViewModel.self) private var draft
@@ -204,7 +204,7 @@ struct LyricPenBar: View {
                 }
             }
         }
-        .font(.system(size: 13, design: .serif).italic())
+        .font(.callout)
         .lineLimit(2)
         .multilineTextAlignment(.trailing)
         .transition(.opacity)

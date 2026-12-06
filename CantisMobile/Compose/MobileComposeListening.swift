@@ -36,7 +36,7 @@ struct MobileComposeListening: View {
                 .accessibilityIdentifier("compose-listening-toggle")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(take.libraryTitle)
-                        .font(.system(.headline, design: .serif).italic())
+                        .font(.headline)
                         .lineLimit(2)
                     Text("\(MobilePreviewControls.timeLabel(player.currentTime)) / \(MobilePreviewControls.timeLabel(player.duration))")
                         .font(.caption.monospacedDigit())
