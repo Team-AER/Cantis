@@ -323,7 +323,16 @@ final class CoverArtist {
                 }
                 guard let capability = self?.capability else { return }
                 if case .unavailable(let issue) = capability { throw issue }
-                let directed = try await engine.direct(brief, steering)
+                let directed: CoverSpec
+                do {
+                    directed = try await engine.direct(brief, steering)
+                } catch let error where !(error is CancellationError) && !Task.isCancelled
+                    && (self?.route).map(Self.drawsWithoutDirection) == true {
+                    // Image generation doesn't need the language model's direction: a refusal, an unsupported language
+                    // or an overlong brief draws from the take alone rather than ending the session (Image
+                    // Playground's route has no Try again).
+                    directed = CoverSpec.fallback(for: brief)
+                }
                 try Task.checkCancellation()
                 guard let self, self.generation == run else { return }
                 self.directed = directed
@@ -449,6 +458,11 @@ final class CoverArtist {
     static let pressedNote = "Image Playground isn’t available here, so these are studio prints."
     static let fallbackNote = "Apple Intelligence couldn’t draw images here, so these are studio prints."
 
+    /// Routes whose covers can be drawn from the take alone when Apple Intelligence's direction fails.
+    static func drawsWithoutDirection(_ route: Route) -> Bool {
+        route == .generated || route == .playground
+    }
+
     /// Issues that mean image generation can't work on this device, as opposed to one that failed this time.
     static func fallsBackToPress(_ issue: IntelligenceIssue) -> Bool {
         [.imagesNotSupported, .imagesUnavailable, .appleIntelligenceOff, .deviceNotEligible, .modelNotReady].contains(issue.kind)
@@ -526,7 +540,9 @@ struct CoverEngine: Sendable {
 /// Art direction with Foundation Models.
 enum CoverDirection {
     /// Apple Intelligence's direction for the brief. Where the language model can't answer but image generation can
-    /// still work, the direction comes from the brief alone (`CoverSpec.fallback(for:)`).
+    /// still work, the direction comes from the brief alone (`CoverSpec.fallback(for:)`). Errors (a guardrail refusal,
+    /// an unsupported language, an overlong brief) are thrown; `CoverArtist` falls back to the brief on the routes that
+    /// draw (`drawsWithoutDirection(_:)`).
     static func make(_ brief: CoverBrief, steering: CoverSteering) async throws -> CoverSpec {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, iOS 26.0, *) {

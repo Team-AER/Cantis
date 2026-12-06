@@ -278,12 +278,13 @@ final class CoverArtistTests: XCTestCase {
                                  subject: "a pale moon", caption: "a pale moon on still water", phrases: ["mist", "a pale moon"])
 
     private func engine(capability: CoverArtist.Capability, directions: Counter = Counter(), draws: Bool = true,
-                        failure: IntelligenceIssue? = nil) -> CoverEngine {
+                        failure: IntelligenceIssue? = nil, directionFailure: IntelligenceIssue? = nil) -> CoverEngine {
         let picture = CoverEngine.Image(image: image())
         let spec = spec
         return CoverEngine(prepare: { capability },
                            direct: { _, steering in
                                directions.increment()
+                               if let directionFailure { throw directionFailure }
                                return steering.trimmedNudge.isEmpty ? spec : CoverSpec(motif: .sea, composition: .horizon, palette: .tide,
                                                                                         texture: .grain, mood: .bright, caption: "the sea")
                            },
@@ -444,6 +445,31 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertEqual(chosen?.source, .generated)
         XCTAssertEqual(chosen?.image.width, CoverPress.side, "Studio print on: printed in the inks")
         XCTAssertEqual(artist.state, .finished)
+    }
+
+    func testAFailedDirectionStillDrawsFromTheTake() async {
+        let refusal = IntelligenceIssue(.failed, message: "The model declined this brief.")
+        let brief = CoverBrief(description: "rain on a night bus", tags: ["lofi"], title: "Night bus")
+
+        let playground = CoverArtist(engine: engine(capability: .playground, directionFailure: refusal))
+        await playground.prepare()
+        playground.make(brief)
+        for _ in 0..<500 where playground.state != .inPlayground { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(playground.state, .inPlayground, "Image Playground has no Try again: a refusal mustn't end the session")
+        XCTAssertEqual(playground.spec, CoverSpec.fallback(for: brief))
+        XCTAssertNotNil(playground.plan)
+
+        let automatic = CoverArtist(engine: engine(capability: .automatic, directionFailure: refusal))
+        automatic.make(brief)
+        await waitWhileWorking(automatic)
+        XCTAssertEqual(automatic.state, .finished)
+        XCTAssertEqual(automatic.candidates.count, CoverArtist.candidateCount)
+        XCTAssertTrue(automatic.candidates.allSatisfy { $0.source == .generated })
+
+        let pressed = CoverArtist(engine: engine(capability: .pressed, directionFailure: refusal))
+        pressed.make(brief)
+        await waitWhileWorking(pressed)
+        XCTAssertEqual(pressed.issue, refusal, "The press needs the direction, and has Try again")
     }
 
     func testChosenImagesAreOfferedPlainAndTreated() async {
