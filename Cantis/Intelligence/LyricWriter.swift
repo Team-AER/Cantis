@@ -191,12 +191,19 @@ struct LyricEngine: Sendable {
     /// Readies the model for the next request. Nothing for engines with nothing to load.
     var prewarm: @Sendable () -> Void = {}
 
-    /// Apple's model, or the stand-in under `--ui-demo-intelligence` in Debug builds.
+    /// Apple's model, or the stand-in under `--ui-demo-intelligence` in Debug builds. In Debug builds
+    /// `--ui-demo-intelligence-issue` reports that issue instead, with or without the stand-in.
     static var automatic: LyricEngine {
         #if DEBUG
-        if IntelligenceDemo.isEnabled { return IntelligenceDemo.lyricEngine }
-        #endif
+        var engine = IntelligenceDemo.isEnabled ? IntelligenceDemo.lyricEngine : foundationModels
+        if let issue = IntelligenceDemo.forcedIssue,
+           ![.imagesNotSupported, .imagesUnavailable, .imagesNeedPerson].contains(issue.kind) {
+            engine.availability = { .unavailable(issue) }
+        }
+        return engine
+        #else
         return foundationModels
+        #endif
     }
 
     static var foundationModels: LyricEngine {

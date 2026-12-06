@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-autorender`: writes a brief and starts a demo render two seconds after launch. With
 ///   `--ui-render-check` (see `RenderCheck`) it presses one 15-second take with the real model instead.
 /// - `--ui-demo-renders <n>`: presses n takes one after another (with `--ui-demo-autorender`).
+/// - `--ui-demo-starter <n>`: the renders write the nth bundled starter, as the Compose shelf shows them (1 is Piano
+///   Sonata), at its own length, instead of the demo briefs. With `--ui-render-check` it hears a starter for real.
 /// - `--ui-demo-autocancel`: cancels the first render partway through.
 /// - `--ui-demo-library`: opens Library before the renders, so takes land on its shelf.
 /// - `--ui-demo-page <compose|sounds|library|recordings|mix>`: opens a page after any renders.
@@ -53,17 +55,23 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-cover <n>[,<m>…]`: after any renders, opens the nth take in the player and makes a cover for it, then
 ///   the next.
 ///   `--ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:<words>` then steers the crate,
-///   `--ui-demo-cover-use <m>` chooses the mth candidate (default 1), `--ui-demo-cover-remix` remixes it first, and
-///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover. On the Image Playground route the desk
+///   `--ui-demo-cover-use <m>` chooses the mth candidate (default 1), and `--ui-demo-cover-hold` leaves the crate
+///   open instead of using the cover. On the Image Playground route the desk
 ///   holds Image Playground seeded (steering gives it a new revision; `print:on` turns on the studio print finish);
 ///   `--ui-demo-cover-playground-done <image path>` hands it an image as its Done would; without it, the driver
 ///   reports whether Image Playground's Done is in view, and `--ui-demo-snapshot <path>` draws the window into a PNG
 ///   (`--ui-demo-snapshot-after <seconds>` waits longer first, 3 by default); `--ui-demo-cover-press-done` then
 ///   presses Image Playground's own Done through accessibility. Add
-///   `--ui-cover-capability <automatic|playground|pressed>` to choose the route (see `IntelligenceDemo`).
-/// - `--ui-demo-cover-gallery`: presses four candidates for each of nine briefs (with the real art direction unless
-///   `--ui-demo-intelligence`) into a temporary folder and prints its path.
+///   `--ui-cover-capability <automatic|playground>` to choose the route, and `--ui-demo-intelligence-issue
+///   appleIntelligenceOff` to see covers and lyrics as they are with Apple Intelligence off (see `IntelligenceDemo`).
+/// - `--ui-demo-cover-gallery`: lays out the four source-sleeve compositions for each of nine briefs (with the real art
+///   direction unless `--ui-demo-intelligence`) into a temporary folder and prints its path.
 /// - `--ui-demo-remove-cover <n>`: after everything above, removes the nth take's cover.
+///
+/// Sheets, for captures (ignored without `--ui-layout-audit`, so they never open over the real settings and models):
+/// - `--ui-demo-welcome`: opens the welcome tour.
+/// - `--ui-demo-model-sheet <turbo|sft|base|xl-turbo|xl-sft|xl-base>`: opens the model sheet for that model, as the
+///   studio's model button does.
 enum DemoDriver {
     private static let arguments = ProcessInfo.processInfo.arguments
 
@@ -73,6 +81,15 @@ enum DemoDriver {
     }
 
     private static func has(_ flag: String) -> Bool { arguments.contains(flag) }
+
+    /// `--ui-demo-welcome`.
+    static var opensWelcome: Bool { CantisApp.isLayoutAudit && has("--ui-demo-welcome") }
+
+    /// `--ui-demo-model-sheet <variant>`.
+    static var modelSheet: DiTVariant? {
+        guard CantisApp.isLayoutAudit else { return nil }
+        return value(after: "--ui-demo-model-sheet").flatMap(DiTVariant.init(rawValue:))
+    }
 
     private static let briefs = [
         ("synthwave track with pulsing bass arpeggios and gated snare", ["electronic", "synth", "driving"]),
@@ -108,10 +125,16 @@ enum DemoDriver {
             let count = max(1, value(after: "--ui-demo-renders").flatMap(Int.init) ?? 1)
             for index in 0..<count {
                 try? await Task.sleep(for: .seconds(2))
-                let brief = briefs[index % briefs.count]
-                draft.prompt = brief.0
-                draft.tags = brief.1
-                if CantisApp.isRenderCheck { draft.duration = 15 }
+                let starters = StudioStarterPreset.bundled
+                if let n = value(after: "--ui-demo-starter").flatMap(Int.init), starters.indices.contains(n - 1) {
+                    // A starter keeps its own length, so the check hears it as the shelf would press it.
+                    starters[n - 1].apply(to: draft)
+                } else {
+                    let brief = briefs[index % briefs.count]
+                    draft.prompt = brief.0
+                    draft.tags = brief.1
+                    if CantisApp.isRenderCheck { draft.duration = 15 }
+                }
                 draft.generate(in: context)
                 if CantisApp.isRenderCheck { await RenderCheck.followPhases(of: draft) }
                 if has("--ui-demo-autocancel") {
@@ -260,7 +283,7 @@ enum DemoDriver {
         guard let session = intelligence.session else { return reportIntelligence("cover", "no session") }
         _ = await waitFor(90) { !intelligence.artist.isWorking }
         let artist = intelligence.artist
-        reportIntelligence("cover direction", describeSpec(artist.spec) + " route=\(artist.route) state=\(artist.state) candidates=\(artist.candidates.count) note=\(artist.note ?? "none")")
+        reportIntelligence("cover direction", describeSpec(artist.spec) + " route=\(artist.route) state=\(artist.state) candidates=\(artist.candidates.count) issue=\(artist.issue?.kind.rawValue ?? "none")")
         if let plan = artist.plan {
             reportIntelligence("cover plan", "genre=\(plan.genre.rawValue) style=\(plan.style.rawValue) caption=\"\(plan.caption)\" source=\(artist.source.map { "\($0.width)px" } ?? "none") concepts=\(plan.concepts)")
         }
@@ -268,7 +291,13 @@ enum DemoDriver {
             await playground(intelligence, session: session, take: take, index: index)
             return
         }
-        guard artist.candidates.count > 0 else { return }
+        guard artist.candidates.count > 0 else {
+            if has("--ui-demo-cover-hold"), let snapshot = value(after: "--ui-demo-snapshot") {
+                try? await Task.sleep(for: .seconds(value(after: "--ui-demo-snapshot-after").flatMap(Double.init) ?? 3))
+                snapshotStudio(to: snapshot)
+            }
+            return
+        }
         // --ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:a postcard from the seaside
         if let steering = value(after: "--ui-demo-cover-steer") {
             try? await Task.sleep(for: .seconds(1.6))
@@ -293,14 +322,6 @@ enum DemoDriver {
         let pick = min(artist.candidates.count - 1, value(after: "--ui-demo-cover-use").flatMap(Int.init) ?? 1)
         try? await Task.sleep(for: .seconds(1.4))
         session.selection = artist.candidates[pick].id
-        if has("--ui-demo-cover-remix") {
-            try? await Task.sleep(for: .seconds(1.6))
-            reportIntelligence("cover remix", "candidate \(pick)")
-            artist.remix(candidate: artist.candidates[pick])
-            _ = await waitFor(30) { !artist.isWorking }
-            try? await Task.sleep(for: .seconds(1.2))
-            session.selection = artist.candidates[min(1, artist.candidates.count - 1)].id
-        }
         if has("--ui-demo-cover-hold") { return }
         try? await Task.sleep(for: .seconds(2.2))
         guard let chosen = artist.candidates.first(where: { $0.id == session.selection }) else { return }
@@ -378,7 +399,8 @@ enum DemoDriver {
         ("space", "cosmic techno pulse, drifting between planets", ["techno", "space"]),
     ]
 
-    /// Presses four candidates for each gallery brief into a temporary folder, with the real art direction.
+    /// Lays out the four source-sleeve compositions for each gallery brief into a temporary folder, with the real art
+    /// direction.
     @MainActor private static func pressGallery() async {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Cantis-Audit-Cover-Gallery-\(UUID())", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -422,7 +444,6 @@ enum DemoDriver {
         case .unknown: "unknown"
         case .automatic: "automatic"
         case .playground: "playground"
-        case .pressed: "pressed"
         case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
         }
     }

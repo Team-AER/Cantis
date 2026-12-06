@@ -2,13 +2,13 @@
 
 Music generation in this version of Cantis requires Apple silicon, macOS 27 or later, and a compatible Apple Core AI pack. A pack contains its text, conditioning, denoising and audio-codec programs. The active Cantis model supplies the external checkpoints and tokenizer. Sound training uses MLX to learn a rank-eight LoRA adapter against the built-in Turbo checkpoint. The generator can load that adapter without rebuilding the pack.
 
-## Install an existing pack
+## How Cantis gets a pack
 
-1. Select the matching model in Cantis Settings and finish its normal download or local-model setup.
-2. Choose **Install Core AI pack…** in the model settings. Select the pack folder that contains `dit`, `text` and `vae`.
-3. Wait for Cantis to confirm installation. Loading the model for the next render selects Core AI.
+Built-in models (Fast, Detailed and Exploratory) download their prebuilt pack from Hugging Face together with the model files, under the same progress bar. A model that is already installed without its pack shows **Download Core AI pack** in the model sheet, Settings ▸ Models, the welcome tour, the Sounds versions shelf and the studio toolbar. Each pack lives in a `coreai/` folder in its model's own repo, in the layout below. `Cantis/Resources/CoreAIPacks.json` pins the upload commit and lists every file's size and SHA-256, so the app shows the download size up front and rejects any file that differs. Until a pack is published and recorded there, Cantis says it isn't available to download yet and keeps the model installed.
 
-Cantis copies all four components into Application Support, checks the checkpoint bindings and loads the functions. It changes the active installation only after verification succeeds. A failed or interrupted replacement leaves the previous selection usable. Each installed weights directory has its own selection. On macOS 26, the library and supported MLX training features remain available. To generate music on that system, use an earlier Cantis release with MLX generation. On macOS 27 or later, install a matching pack to enable generation for the selected model.
+Custom models have no hosted pack. For those, choose **Choose a pack folder…** and select the folder from `build_pack.py` that contains `dit`, `text` and `vae`.
+
+Either way, Cantis copies all four components into Application Support, checks the checkpoint bindings and loads the functions. It changes the active installation only after verification succeeds. A failed or interrupted replacement leaves the previous selection usable. Each installed weights directory has its own selection. On macOS 26, the library and supported MLX training features remain available. To generate music on that system, use an earlier Cantis release with MLX generation. On macOS 27 or later, install a matching pack to enable generation for the selected model.
 
 For a developer preview that includes packs in the app bundle, see [Package a local app preview](../../docs/DEVELOPMENT.md#package-a-local-app-preview).
 
@@ -17,8 +17,8 @@ For a developer preview that includes packs in the app bundle, see [Package a lo
 Use the full Cantis-format FP16 model folder for the selected variant. The converter reads `dit/dit_weights.safetensors`, `text/text_weights.safetensors` and `vae/vae_weights.safetensors`. Set up a development environment once on Apple silicon. The following versions were used for the production checkpoint checks on macOS 27.2.1 with Xcode 27.2.
 
 ```sh
-python3.13 -m venv /tmp/cantis-pack-env
-/tmp/cantis-pack-env/bin/python -m pip install \
+uv venv --python 3.13 /tmp/cantis-pack-env
+uv pip install --python /tmp/cantis-pack-env \
   torch==2.12.1 coreai-core==1.0.0 coreai-torch==0.4.4 safetensors==0.8.0
 ```
 
@@ -39,6 +39,26 @@ vae/CoreAIAudioVAE/      Codec.aimodel, manifest.json
 ```
 
 A built-in 2B pack occupies approximately 3.17 GB of logical storage. It contains exported model parameters in its Core AI assets. Keep the original model installed for the decoder, tokenization, silence latent and checkpoint verification. Clips, prompts, training examples, adapter files, raw safetensors and the optional LM are separate from the pack.
+
+## Publish the built-in packs
+
+`publish_packs.py` builds each built-in pack, uploads it to `coreai/` in that model's repo with the `hf` CLI and records the commit, sizes and SHA-256s in `Cantis/Resources/CoreAIPacks.json`. It uses your existing Hugging Face login (`uvx --from huggingface_hub hf auth login`) and runs `hf` through `uvx` when it isn't installed. It never reads or prints a token. It uploads only the files the app installs, then checks the uploaded tree against the local files before recording anything. Commit the updated catalog so the app offers the packs.
+
+```sh
+hf auth login   # once, with write access to the Team-AER repos
+
+/tmp/cantis-pack-env/bin/python -B tools/coreai/publish_packs.py --dry-run \
+  --turbo '/path/to/converted/turbo' --sft '/path/to/converted/sft' --base '/path/to/converted/base' \
+  --out '/path/to/new/packs'
+```
+
+Run the same command without `--dry-run` to build and publish. SFT and Base reuse compatible stages from the Turbo pack built in the same run. To publish packs you have already built, pass the folder that holds them instead:
+
+```sh
+python3 -B tools/coreai/publish_packs.py --from-packs '/path/to/packs'
+```
+
+The folder may hold `Turbo Core AI`, `SFT Core AI` and `Base Core AI`, or `turbo`, `sft` and `base`. Any subset works, and the catalog keeps entries for packs you don't republish. Each upload is equivalent to `hf upload Team-AER/<repo> <pack> coreai --repo-type model`.
 
 ## Share compatible stages across packs
 

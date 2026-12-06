@@ -20,13 +20,13 @@ Use an Apple Silicon Mac with macOS 26 or later for playback and editing. Music 
 
 On first launch, the welcome tour opens on a two-minute piano sonata. It stays silent until you press play, press Space or drag on the full-width waveform to hear a passage. When playback is paused, each move sounds a short preview. Space toggles continuous playback. Choose **Try a piano edit** to start a loop at the playhead. Drag the highlighted eight- or sixteen-second region, nudge it with the arrow keys, or use **Listen within loop** to scrub inside it. Choose **Full** to use the entire piece. **Open in editor** saves your choice in a piano mix. You can return to that mix or replay the tour from **Help → Welcome to Cantis…**.
 
-When you want to generate music, choose **Download** on either tour page. The download continues while you edit or after you close the tour. SFT is the starting model. A first installation needs about 6.32 GB of weights, including the shared audio and text files. If another built-in model is already installed, SFT adds about 4.79 GB. If prompted, choose **Install Core AI pack…** and select the matching pack folder. Allow space for the pack, temporary downloads and your tracks. Once setup finishes you can generate offline.
+When you want to generate music, choose **Download** on either tour page. The download continues while you edit or after you close the tour. SFT is the starting model. A first installation needs about 6.32 GB of weights, including the shared audio and text files. If another built-in model is already installed, SFT adds about 4.79 GB. The download includes the model's Core AI pack, which lets Cantis make music. If a model is already installed without its pack, choose **Download Core AI pack**. Allow space for the pack, temporary downloads and your tracks. Once setup finishes you can generate offline.
 
 The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and **Mix** (⌘4). Hover a tab for its name and shortcut; in a narrow window the tabs show icons only, and the player docks as a strip below the page instead of beside it. Player (⌥⌘P) and Settings (⌘,) sit at the trailing end of the toolbar. Settings opens in its own window. **Compose** holds the brief, the starting-point menu and any source clip. Until a music model is installed its main action reads **Download model** with the download size; afterward it reads **Generate**, which changes to **Cancel** during generation.
 
 ## Create a track
 
-1. Open **Compose**. Easy opens with **Start with words** and an empty brief. Describe what you want to hear, or choose a jacket under **Start with a preset** to fill the draft with a starting sound. An empty **Library** or **Sounds** page offers the same three starter jackets; choosing one opens Compose with its brief. You can edit the prompt, style, lyrics and length afterward.
+1. Open **Compose**. Easy opens with **Start with words** and an empty brief. Describe what you want to hear, or choose a jacket under **Start with a preset** to fill the draft with a small instrumental sketch: a piano sonata, a short jingle, a guitar strum or a soft drum groove. Grow it from there with styles, instruments, lyrics and length. An empty **Library** or **Sounds** page offers three of the same jackets; choosing one opens Compose with its brief. You can edit the prompt, style, lyrics and length afterward.
 2. Pick a length. Add style tags or open **Add lyrics** for vocals.
 3. Choose **Generate** below the brief or press **⌘G**. The player opens when your track is ready.
 4. Choose **Advanced** to open the sampling controls below the brief: **Steps**, **Schedule shift** and **Seed**, each with a one-line explanation. SFT and Base also expose **Guidance**, how closely to follow the brief. Switching between Easy and Advanced keeps your draft and remembers your preferred interface for next time.
@@ -55,13 +55,13 @@ Open **Mix** (⌘4). Choose **Add audio…**, drop recordings onto the editor, o
 
 ## Models and memory
 
-Choose a music model in **Settings → General**. Cantis remembers your choice.
+Choose a music model in **Settings → General**. Cantis remembers your choice. The technical name, step count and source of each model are under **Model details** in its sheet.
 
-| Model | When to choose it | Default sampling |
+| Model (technical name) | When to choose it | Default sampling |
 | --- | --- | --- |
-| **SFT** | Start here for a finished track. It spends more time on musical detail and following your description. | 60 steps with adjustable prompt guidance |
-| **Turbo** | Hear an idea quickly, try several arrangements, or generate with a trained personal sound. | 8 steps with guidance built in |
-| **Base** | Explore different interpretations of an open-ended prompt. Try it with the same brief and seed to compare its character with SFT. | 60 steps with adjustable prompt guidance |
+| **Detailed** (SFT) | Start here for a finished track. It spends more time on musical detail and following your description. | 60 steps with adjustable prompt guidance |
+| **Fast** (Turbo) | Hear an idea quickly, try several arrangements, or generate with a trained personal sound. | 8 steps with guidance built in |
+| **Exploratory** (Base) | Explore different interpretations of an open-ended prompt. Try it with the same brief and seed to compare its character with Detailed. | 60 steps with adjustable prompt guidance |
 
 The Settings window has three panes. **General** holds the music model, the Easy or Advanced studio controls, the export format, memory use and the welcome tour. **Models** starts with a setup card for the selected model: what it does, its download size against the free space on your Mac, the steps that remain, one **Download model** button with its progress, and what already works without a model. Below the card you can download, select, redownload or delete each model and add custom models. **Advanced** holds the generation defaults. Each built-in model has its own weights. All three reuse one copy of the text encoder and audio codec on your Mac.
 

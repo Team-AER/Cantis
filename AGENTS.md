@@ -94,7 +94,7 @@ Both `tools/convert_weights.py` and `tools/coreai/build_pack.py` run offline dur
 
 Heavy work (weight load, generation) is dispatched via `Task.detached(priority: .userInitiated)` so the main actor stays responsive. Generation progress is streamed back via `AsyncThrowingStream<GenerationProgress, Error>` (`preparing` / `step` / `saving` / `completed`).
 
-`DiTVariant` (in `Cantis/Models/DiTVariant.swift`) is the source of truth for variant metadata: display name, MLX directory name, default num steps, default CFG scale, max steps, CFG-distillation flag, and `canDownloadInApp`.
+`DiTVariant` (in `Cantis/Models/DiTVariant.swift`) is the source of truth for variant metadata: the plain name musicians see (Detailed, Fast, Exploratory) and its one-line summary, the technical name shown in Model details, MLX directory name, default num steps, default CFG scale, max steps, CFG-distillation flag, and `canDownloadInApp`.
 
 Variants:
 
@@ -170,6 +170,7 @@ The `ModelContainer` is created once in `CantisApp.init()` and injected via `.mo
 - **Service injection** in `CantisApp.init()` via `.environment(...)`
 - **No singletons** for business logic (only `AppLogger.shared`)
 - **Graceful guard**: Generate is disabled until `modelState == .ready`. `SetupView` overlays `ContentView` whenever `engine.isOnboarding` is true.
+- **Interface voice**: the studio's typography is part of its identity. Keep the serif italic display face where it is used (page titles' accent words, take, recording and mix names, section titles, the brief, captions). Avoid eyebrow captions that restate a heading, technical model names as primary values (show `DiTVariant.plainName`; SFT, Turbo and steps live in Model details), em-dash asides and decorative chrome around plain content.
 - **Training memory hygiene**: `MLX.Memory.cacheLimit` is capped by `MLXMemoryBudget` when local training starts (1 GB; 512 MB in low-memory mode) because MLX otherwise retains every buffer it has allocated.
 
 ### Git & branch conventions

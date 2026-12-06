@@ -28,7 +28,7 @@ struct ModelSetupCard: View {
     var body: some View {
         let stage = stage
         VStack(alignment: .leading, spacing: 16) {
-            title(ready: stage == .ready)
+            title
             Text(summary(for: stage))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -82,28 +82,11 @@ struct ModelSetupCard: View {
 
     // MARK: - Parts
 
-    private func title(ready: Bool) -> some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(engine.activeCustomModel?.displayName ?? settings.ditVariant.studioRole)
-                    .font(.system(.title2, design: .default, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(engine.activeCustomModel == nil ? settings.ditVariant.shortName + " · Music model" : "Custom music model")
-                    .font(.caption.weight(.medium))
-                    .textCase(.uppercase)
-                    .tracking(0.8)
-                    .foregroundStyle(StudioPalette.ink)
-            }
-            .accessibilityElement(children: .combine)
+    private var title: some View {
+        Text(engine.activeCustomModel?.displayName ?? settings.ditVariant.modelName)
+            .font(.system(.title2, design: .default, weight: .semibold))
+            .foregroundStyle(.white)
             .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 12)
-            if ready {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.title)
-                    .foregroundStyle(StudioPalette.ink)
-                    .accessibilityHidden(true)
-            }
-        }
     }
 
     private func summary(for stage: Stage) -> String {
@@ -111,8 +94,8 @@ struct ModelSetupCard: View {
         case .unsupported:
             "Making new music needs macOS 27 with Core AI. Everything else in Cantis works on this Mac now."
         case .setup, .ready:
-            engine.activeCustomModel.map { "A custom model based on " + $0.baseVariant.shortName + "." }
-                ?? settings.ditVariant.studioDescription
+            engine.activeCustomModel.map { "A custom model based on the " + $0.baseVariant.modelName + "." }
+                ?? settings.ditVariant.summary
         case .review:
             engine.selectedCustomModelMissing
                 ? "Your selected custom model is unavailable. Choose another model below, or add it again."
@@ -140,15 +123,16 @@ struct ModelSetupCard: View {
 
     private var steps: some View {
         let request = request
-        let size = (request.customModel?.isHFManaged == true ? "About " : "") + request.downloadSize
+        let modelBytes = request.remainingBytes - request.packBytes
+        let size = (request.customModel?.isHFManaged == true ? "About " : "") + Self.size(modelBytes)
         return VStack(alignment: .leading, spacing: 14) {
             ModelSetupStep(number: 1, title: "Download the model",
-                           detail: request.remainingBytes > 0 && !request.installed
+                           detail: modelBytes > 0 && !request.installed
                                ? size + " from Hugging Face, including the shared audio and text files."
                                : "The model files are on this Mac.",
-                           done: request.installed)
-            ModelSetupStep(number: 2, title: "Add its Core AI pack",
-                           detail: "Choose the pack folder made with the Cantis model tools. Cantis checks it before use.",
+                           done: modelBytes == 0 && engine.weightsExist)
+            ModelSetupStep(number: 2, title: request.customModel == nil ? "Download its Core AI pack" : "Add its Core AI pack",
+                           detail: packStepDetail(request),
                            done: request.installed && engine.hasCoreAIPack)
             ModelSetupStep(number: 3, title: "Compose",
                            detail: "Write a brief and choose Generate. Music is made on this Mac, offline.",
@@ -156,22 +140,39 @@ struct ModelSetupCard: View {
         }
     }
 
+    private func packStepDetail(_ request: ModelDownloadRequest) -> String {
+        if request.customModel != nil { return CoreAIPackFolderButton.explanation }
+        switch engine.packOffer(for: request.variant) {
+        case .unavailable:
+            return CoreAIPackDownloadError.notPublished(request.variant).localizedDescription
+        case .download(let bytes) where !request.installed:
+            return Self.size(bytes) + ", downloaded with the model. It lets Cantis make music on this Mac."
+        case .download(let bytes) where bytes > 0:
+            return Self.size(bytes) + " from Hugging Face. It lets Cantis make music on this Mac."
+        case .download:
+            return "Its files are here. Finish setting it up to make music on this Mac."
+        case .none, .update, .repair:
+            return "It lets Cantis make music on this Mac."
+        }
+    }
+
     @ViewBuilder private var action: some View {
         let request = request
         VStack(alignment: .leading, spacing: 8) {
             if request.installed {
-                CoreAIPackInstallButton(replacing: false)
+                CoreAIPackSetupAction()
                     .buttonStyle(.studioPrimary)
             } else if let name = request.downloadingName {
                 let percent = engine.downloadProgress.formatted(.percent.precision(.fractionLength(0)))
                 VStack(alignment: .leading, spacing: 6) {
-                    ProgressView(value: engine.downloadProgress)
+                    let title = request.progressTitle ?? "Downloading " + name
+                    ProgressView(value: engine.packStage == .checking ? nil : engine.downloadProgress)
                         .progressViewStyle(.linear)
                         .tint(StudioPalette.ink)
-                        .accessibilityLabel("Downloading " + name)
+                        .accessibilityLabel(title)
                         .accessibilityValue(percent)
                     HStack {
-                        Text("Downloading " + name)
+                        Text(title)
                         Spacer()
                         Text(percent)
                     }
@@ -219,8 +220,14 @@ struct ModelSetupCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            CoreAIPackInstallButton(replacing: true)
-                .buttonStyle(.studioSecondary)
+            if engine.activeCustomModel != nil {
+                CoreAIPackFolderButton(replacing: true)
+                    .buttonStyle(.studioSecondary)
+            } else if engine.packOffer(for: settings.ditVariant).bytes != nil || engine.activeDownloadVariant == settings.ditVariant {
+                // A newer pack, or a fresh copy when this one won't load, so Retry loading is never the only way on.
+                CoreAIPackDownloadButton(variant: settings.ditVariant)
+                    .buttonStyle(.studioSecondary)
+            }
         }
         .font(.callout)
     }
@@ -292,28 +299,9 @@ private struct ModelSetupStep: View {
 /// What works on this Mac before any music model is installed.
 private struct ModelSetupWithoutModel: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Already works without a model")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                chip("Play takes", systemImage: "play.fill")
-                chip("Library", systemImage: "clock.arrow.circlepath")
-                chip("Mix", systemImage: "slider.horizontal.3")
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Already works without a model: play takes, the Library and Mix.")
-    }
-
-    private func chip(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.white.opacity(0.86))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background(.white.opacity(0.07), in: Capsule())
-            .overlay { Capsule().strokeBorder(StudioPalette.rule) }
-            .fixedSize()
+        Text("Playback, the Library and Mix work without a model.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

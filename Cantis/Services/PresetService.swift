@@ -9,37 +9,24 @@ final class PresetService {
         self.context = context
     }
 
-    func bootstrapFromBundleIfNeeded() throws {
-        let existing = try context.fetchCount(FetchDescriptor<Preset>())
-        guard existing == 0 else { return }
-
-        #if SWIFT_PACKAGE
-        let bundle = Bundle.module
-        #else
-        let bundle = Bundle.main
-        #endif
-        let url = bundle.url(forResource: "starter_presets", withExtension: "json", subdirectory: "Presets")
-            ?? bundle.url(forResource: "starter_presets", withExtension: "json")
-        guard let url else { return }
-
-        let data = try Data(contentsOf: url)
-        let presets = try JSONDecoder().decode([PresetSeed].self, from: data)
-
-        for seed in presets {
-            context.insert(
-                Preset(
-                    name: seed.name,
-                    summary: seed.summary,
-                    prompt: seed.prompt,
-                    lyricTemplate: seed.lyricTemplate,
-                    tags: seed.tags,
-                    duration: seed.duration,
-                    variance: seed.variance
-                )
-            )
-        }
+    /// Earlier builds copied the bundled starters into the store, which froze them there: the shelves showed the
+    /// stored copies ahead of the bundle. The shelves now read the starters from the bundle
+    /// (`StudioStarterPreset.bundled`), so the copies of the retired starters go. The Mac cannot save or edit a
+    /// preset, so a stored row with a retired starter's name and brief can only be one of those copies.
+    func retireSeededStarters() throws {
+        let stored = try context.fetch(FetchDescriptor<Preset>())
+        let copies = stored.filter { Self.retiredStarters[$0.name] == $0.prompt }
+        guard !copies.isEmpty else { return }
+        for copy in copies { context.delete(copy) }
         try context.save()
     }
+
+    /// The starters earlier builds seeded, by name, with their briefs.
+    static let retiredStarters = [
+        "Cinematic Lift": "cinematic orchestral build with deep percussion and hopeful climax",
+        "Late Night Lofi": "lofi beat with dusty drums, soft keys, and tape wobble",
+        "Neon Drive": "synthwave track with pulsing bass arpeggios and gated snare",
+    ]
 
     func fetchAll() throws -> [Preset] {
         try context.fetch(
@@ -61,14 +48,4 @@ final class PresetService {
         context.delete(preset)
         try context.save()
     }
-}
-
-private struct PresetSeed: Codable {
-    var name: String
-    var summary: String
-    var prompt: String
-    var lyricTemplate: String
-    var tags: [String]
-    var duration: TimeInterval
-    var variance: Double
 }

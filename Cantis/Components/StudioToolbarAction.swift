@@ -71,7 +71,7 @@ struct StudioToolbarAction: View {
                     MusicModelPicker().padding(16).frame(width: 320)
                 }
         case .installPack:
-            CoreAIPackInstallButton(replacing: false, builtinVariant: generation.mode == .instrumentLayer ? .base : nil)
+            CoreAIPackSetupAction(variant: generation.mode == .instrumentLayer ? .base : nil, compact: true)
         case .requiresCoreAI:
             Label("Requires macOS 27", systemImage: "info.circle")
                 .font(.callout)
@@ -137,7 +137,7 @@ struct StudioToolbarAction: View {
     /// The first-run action names what it fetches and how much, using the
     /// same forecast as the download sheet.
     private var setupTitle: String {
-        if generation.mode == .instrumentLayer { return "Set up Base…" }
+        if generation.mode == .instrumentLayer { return "Set up the Exploratory model…" }
         guard engine.activeCustomModel == nil else { return "Set up model…" }
         return downloadSize.map { "Download model · " + $0 } ?? "Download model…"
     }

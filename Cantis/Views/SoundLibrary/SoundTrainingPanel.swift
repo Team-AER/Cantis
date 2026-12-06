@@ -127,8 +127,8 @@ struct SoundTrainingPanel: View {
     @ViewBuilder private func pressedStatus(_ version: SoundVersion) -> some View {
         let landed = arrival.stage == .landed
         Label("\(version.name) pressed", systemImage: "checkmark.circle").font(.headline)
-        Text(landed ? "On the shelf below, now the active version. Drafts keep the version they use."
-                    : "Printing its sleeve and placing it on the shelf…")
+        Text(landed ? "It’s now the active version. Drafts keep the version they use."
+                    : "Saving the new version…")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
             .animation(reduceMotion ? nil : StudioMotion.layout, value: landed)
@@ -206,9 +206,9 @@ struct SoundTrainingPanel: View {
     @ViewBuilder private var turboSetup: some View {
         if engine.activeDownloadVariant == .turbo {
             PressingGroove(fraction: engine.downloadProgress)
-            Text("Downloading Turbo…").font(.caption).foregroundStyle(.secondary)
+            Text("Downloading the Fast model…").font(.caption).foregroundStyle(.secondary)
         } else {
-            Button("Set up Turbo…", systemImage: "arrow.down.circle") { setUpTurbo() }
+            Button("Set up the Fast model…", systemImage: "arrow.down.circle") { setUpTurbo() }
                 .buttonStyle(.studioSecondary)
         }
     }

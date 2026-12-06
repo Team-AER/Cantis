@@ -9,7 +9,6 @@ struct SoundVersionsShelf: View {
     let canListen: Bool
     let editable: Bool
     let actions: SoundVersionActions
-    let selectTurbo: () -> Void
 
     @Environment(SettingsViewModel.self) private var settings
     @Environment(NativeInferenceEngine.self) private var engine
@@ -86,12 +85,15 @@ struct SoundVersionsShelf: View {
     /// What stands between the musician and hearing a version.
     @ViewBuilder private var listeningNotice: some View {
         if !engine.isDownloaded(.turbo) {
-            Text("Set up Turbo to listen to your versions and use them in a draft.").font(.callout).foregroundStyle(.secondary)
+            Text("Set up the Fast model to listen to your versions and use them in a draft.").font(.callout).foregroundStyle(.secondary)
         } else if MusicRenderer.isAvailable {
-            HStack(spacing: 12) {
-                Text("Add the Turbo model’s Core AI pack to listen and generate.").font(.callout).foregroundStyle(.secondary)
-                if settings.ditVariant == .turbo && settings.activeCustomModelID == nil { CoreAIPackInstallButton(replacing: false) }
-                else { Button("Select Turbo") { selectTurbo() }.disabled(!engine.canBeginModelOperation) }
+            if engine.packOffer(for: .turbo) == .unavailable {
+                CoreAIPackDownloadButton(variant: .turbo)
+            } else {
+                HStack(spacing: 12) {
+                    Text("Download the Fast model’s Core AI pack to listen and generate.").font(.callout).foregroundStyle(.secondary)
+                    CoreAIPackDownloadButton(variant: .turbo, compact: true)
+                }
             }
         } else {
             Text("Listening and generation require macOS 27 or later. Your versions are saved on this Mac.")

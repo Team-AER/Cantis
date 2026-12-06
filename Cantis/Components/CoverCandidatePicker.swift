@@ -8,15 +8,15 @@ import SwiftUI
 /// Image Playground draws in place. Its Done hands the image back, and it develops onto the jacket like a chosen
 /// sleeve.
 ///
-/// While Apple Intelligence art-directs and the press prints, blank sleeves stand in the crate behind its front edge.
-/// Each candidate pulls its sleeve up into the fan and develops onto it (`DevelopingCover`). The chosen sleeve lifts
-/// forward and its neighbours lean aside. Steering, trying again or remixing drops the sleeves back into the crate and
-/// pulls a fresh set. Pointer hover lifts a sleeve slightly; arrow keys move the choice and Return uses it. Reduce
+/// While Apple Intelligence art-directs and draws, blank sleeves stand in the crate behind its front edge. Each
+/// candidate pulls its sleeve up into the fan and develops onto it (`DevelopingCover`). The chosen sleeve lifts
+/// forward and its neighbours lean aside. Steering or trying again drops the sleeves back into the crate and pulls a
+/// fresh set. Pointer hover lifts a sleeve slightly; arrow keys move the choice and Return uses it. Reduce
 /// Motion keeps the sleeves in place: candidates fade in, and the choice is marked with a cobalt rule instead of a lift.
 ///
 /// `showsControls` adds the steering (mood, a palette of studio inks, motif and finish chips prefilled from the art
-/// direction, the Studio print finish for generated covers, and a "more like…" nudge), then Try again, Remix and Use
-/// cover, each only where the session's route can use it (`CoverControl`). Integrators that place their own controls
+/// direction, the Studio print finish for generated covers, and a "more like…" nudge), then Try again and Use cover,
+/// each only where the session's route can use it (`CoverControl`). Integrators that place their own controls
 /// can hide them and call the artist.
 struct CoverCandidatePicker: View {
     let artist: CoverArtist
@@ -81,7 +81,6 @@ struct CoverCandidatePicker: View {
     /// Image Playground itself.
     @ViewBuilder private var playground: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 14).fill(StudioPalette.backdrop)
             if artist.state == .inPlayground || (artist.state == .finished && artist.plan != nil), let plan = artist.plan {
                 #if os(macOS)
                 // Image Playground's content has one size on the Mac. Where the stage is narrower (the smallest
@@ -108,8 +107,7 @@ struct CoverCandidatePicker: View {
                     .transition(.opacity)
             }
         }
-        .clipShape(.rect(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
+        // Image Playground sits straight on the page, without a frame of its own.
         #if os(macOS)
         // Image Playground's content has one size on the Mac; the frame is exactly that.
         .frame(maxWidth: ImagePlaygroundSurface.macSize.width)
@@ -220,8 +218,8 @@ struct CoverCandidatePicker: View {
             }
             #endif
             .accessibilityElement()
-            .accessibilityLabel(arrived ? "Cover \(index + 1) of \(artist.candidates.count)" : "Cover \(index + 1), pressing")
-            .accessibilityValue(candidate.map { [$0.source == .generated ? "Drawn by Apple Intelligence" : $0.source == .chosen ? "Your image" : "Pressed",
+            .accessibilityLabel(arrived ? "Cover \(index + 1) of \(artist.candidates.count)" : "Cover \(index + 1), drawing")
+            .accessibilityValue(candidate.map { [$0.source == .generated ? "Drawn by Apple Intelligence" : "Your image",
                                                  $0.spec.palette.title, $0.spec.texture.title].joined(separator: ", ") } ?? "")
             .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : arrived ? .isButton : [])
             .accessibilityAction { if let candidate { selection = candidate.id } }
@@ -262,7 +260,8 @@ struct CoverCandidatePicker: View {
                     .disabled(artist.state == .directing)
                     .transition(.opacity)
             }
-            if offers(.tryAgain) || offers(.remix) || offers(.useCover) { actions }
+            // A failure's Try again stands under the caption, and there is nothing to use.
+            if offers(.tryAgain) || offers(.useCover), artist.issue == nil { actions }
         }
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec == nil)
     }
@@ -314,8 +313,8 @@ struct CoverCandidatePicker: View {
             }
             HStack(spacing: 8) {
                 Text("More like")
-                    .font(.system(size: 13, design: .serif).italic())
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .semibold, design: .serif).italic())
+                    .foregroundStyle(.primary)
                 TextField("a postcard from the seaside…", text: $nudge)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
@@ -355,12 +354,6 @@ struct CoverCandidatePicker: View {
                     .buttonStyle(CoverActionStyle(primary: false))
                     .disabled(artist.isWorking || artist.spec == nil)
                     .help("Make a fresh set in the same direction")
-            }
-            if offers(.remix) {
-                Button("Remix", systemImage: "circle.hexagongrid") { if let selected { artist.remix(candidate: selected) } }
-                    .buttonStyle(CoverActionStyle(primary: false))
-                    .disabled(artist.isWorking || selected?.source != .pressed)
-                    .help("Keep this cover’s composition and vary its details")
             }
             if offers(.useCover) {
                 Button("Use cover", systemImage: "checkmark") { if let selected { onUse(selected) } }
@@ -473,13 +466,19 @@ private struct ChipFlowLayout: Layout {
     }
 }
 
-/// The cover's caption in the studio's serif italic, with one quiet line under it: why these are studio prints, or
-/// how Image Playground's Done finishes. Centred under the crate, or leading beside a thumbnail of the jacket.
+/// The cover's caption in the studio's serif italic, with one quiet line under it on how Image Playground's Done
+/// finishes. When Apple Intelligence couldn't direct or draw, the caption says why, with Try again (and, on the Mac, a
+/// way to System Settings where that is where it's fixed). Centred under the crate, or leading beside a thumbnail of
+/// the jacket.
 struct CoverCaption: View {
+    /// The studio's serif italic, in the primary colour so it reads a step above the note beneath it.
+    static var captionFont: Font { .system(size: 15, design: .serif).italic() }
+
     let artist: CoverArtist
     var alignment: HorizontalAlignment = .center
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
 
     private var textAlignment: TextAlignment { alignment == .leading ? .leading : .center }
 
@@ -487,8 +486,28 @@ struct CoverCaption: View {
         VStack(alignment: alignment, spacing: alignment == .leading ? 3 : 6) {
             caption
             note
+            recovery
         }
         .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
+    }
+
+    /// Try again after a failure, and System Settings where Apple Intelligence is fixed there.
+    @ViewBuilder private var recovery: some View {
+        if let issue = artist.issue, artist.canTryAgain || issue.settingsURL != nil {
+            HStack(spacing: 8) {
+                if artist.canTryAgain {
+                    Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
+                        .buttonStyle(CoverChipStyle(selected: false))
+                        .accessibilityIdentifier("cover-retry")
+                }
+                if let url = issue.settingsURL {
+                    Button("Open System Settings…") { openURL.intelligenceSettings(url) }
+                        .buttonStyle(CoverChipStyle(selected: false))
+                }
+            }
+            .padding(.top, 4)
+            .transition(.opacity)
+        }
     }
 
     @ViewBuilder private var caption: some View {
@@ -502,8 +521,8 @@ struct CoverCaption: View {
                 if let caption = artist.plan?.caption ?? artist.spec?.caption, !caption.isEmpty { Text(caption) }
             }
         }
-        .font(.system(size: 15, design: .serif).italic())
-        .foregroundStyle(.secondary)
+        .font(Self.captionFont)
+        .foregroundStyle(.primary)
         .multilineTextAlignment(textAlignment)
         .lineLimit(2)
         .contentTransition(.opacity)
@@ -513,9 +532,7 @@ struct CoverCaption: View {
 
     @ViewBuilder private var note: some View {
         Group {
-            if let note = artist.note {
-                Text(note)
-            } else if artist.route == .playground && artist.state == .inPlayground {
+            if artist.route == .playground && artist.state == .inPlayground {
                 Text("Choose Done to put it on the jacket.")
             }
         }

@@ -36,7 +36,7 @@ struct LyricEditorView: View {
                 .onDisappear { desk.fieldShown(false, for: draft) }
             LyricPenBar()
             if settings.ditVariant.usesCFGDistillation && !lyrics.isEmpty {
-                Text("For longer lyrics, the SFT model follows verses more closely.")
+                Text("For longer lyrics, the Detailed model follows verses more closely.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -52,6 +52,7 @@ struct LyricPenBar: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(StudioIntelligence.self) private var intelligence
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var desk: LyricDesk { intelligence.lyricDesk }
@@ -186,7 +187,16 @@ struct LyricPenBar: View {
                 case .hidden:
                     EmptyView()
                 case .unavailable(let issue), .instrumental(let issue):
-                    quiet(issue)
+                    HStack(spacing: 8) {
+                        quiet(issue)
+                        // Apple Intelligence off or still downloading: its pane in System Settings.
+                        if let url = issue.settingsURL {
+                            Button("Open System Settings…") { openURL.intelligenceSettings(url) }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(StudioPalette.ink)
+                        }
+                    }
                 case .ready:
                     if serving, let issue = desk.issue {
                         HStack(spacing: 8) {

@@ -44,7 +44,7 @@ private struct GeneralSettingsPane: View {
 
     var body: some View {
         SettingsForm {
-            SettingsSection("Generation", systemImage: "waveform") {
+            SettingsSection("Generation") {
                 SettingsRow("Music model") { MusicModelPicker(showsLabel: false) }
                 if let modelStep {
                     SettingsRow(nil) {
@@ -61,21 +61,20 @@ private struct GeneralSettingsPane: View {
                 }
                 SettingsRow("Studio controls") { StudioModePicker() }
             }
-            SettingsSection("Apple Intelligence", systemImage: "apple.intelligence") {
+            SettingsSection("Apple Intelligence") {
                 SettingsRow("Lyrics") {
                     IntelligenceStatusView(feature: .lyrics, status: .lyrics(intelligence.lyricAvailability))
                 }
                 SettingsRow("Covers") {
                     IntelligenceStatusView(feature: .covers, status: .covers(intelligence.coverCapability))
                 }
-                if intelligence.coverCapability.canMake {
+                // Only where Apple Intelligence draws unattended: Image Playground's view controller needs you there.
+                if intelligence.coverCapability.drawsUnattended {
                     SettingsRow("New takes") {
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Make a cover for each new take", isOn: Bindable(viewModel).coverEachTake)
                                 .toggleStyle(.checkbox)
-                            Text(intelligence.coverCapability.drawsUnattended
-                                 ? "Drawn by Apple Intelligence while the take renders, then developed onto its jacket."
-                                 : "A studio print pressed while the take renders. Image Playground can’t draw unattended, so the take then offers an Apple Intelligence cover.")
+                            Text("Apple Intelligence draws the cover while the take renders.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -83,7 +82,7 @@ private struct GeneralSettingsPane: View {
                 }
             }
             .task { await intelligence.refresh() }
-            SettingsSection("Export", systemImage: "square.and.arrow.up") {
+            SettingsSection("Export") {
                 SettingsRow("Default format") {
                     Picker("Default format", selection: Bindable(viewModel).defaultExportFormat) {
                         ForEach(AudioExportFormat.allCases.filter(\.isAvailable)) { format in
@@ -104,7 +103,7 @@ private struct GeneralSettingsPane: View {
                     }
                 }
             }
-            SettingsSection("Performance", systemImage: "gauge.with.dots.needle.50percent") {
+            SettingsSection("Performance") {
                 SettingsRow("Use less memory") {
                     Toggle("Use less memory", isOn: Bindable(viewModel).lowMemoryMode)
                         .labelsHidden()
@@ -112,7 +111,7 @@ private struct GeneralSettingsPane: View {
                         .controlSize(.small)
                 }
             }
-            SettingsSection("Welcome", systemImage: "pianokeys") {
+            SettingsSection("Welcome") {
                 SettingsRow("Welcome tour") {
                     Button("Replay the tour", action: replayTour)
                         .buttonStyle(.studioSecondary)
@@ -138,7 +137,7 @@ private struct GeneralSettingsPane: View {
             return "Download this model to make new music. Playback, your library and Mix work without it."
         }
         if !engine.hasCoreAIPack {
-            return "Add this model’s Core AI pack to make new music. Playback, your library and Mix work without it."
+            return engine.missingPackMessage + " Playback, your library and Mix work without it."
         }
         return nil
     }
@@ -178,7 +177,7 @@ private struct ModelsSettingsPane: View {
             VStack(alignment: .leading, spacing: 22) {
                 ModelSetupCard()
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("All models", systemImage: "internaldrive")
+                    Text("All models")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     ModelSettingsView()
@@ -195,7 +194,7 @@ private struct AdvancedSettingsPane: View {
 
     var body: some View {
         SettingsForm {
-            SettingsSection("Generation defaults", systemImage: "waveform") {
+            SettingsSection("Generation defaults") {
                 SettingsRow("Default starting point") {
                     Picker("Default starting point", selection: Bindable(viewModel).defaultMode) {
                         ForEach(GenerationMode.studioModes) { mode in
@@ -235,13 +234,13 @@ private struct AdvancedSettingsPane: View {
                         .disabled(!viewModel.ditVariant.respectsCFG)
                         Text(viewModel.ditVariant.respectsCFG
                              ? "How closely to follow the brief."
-                             : "SFT and Base support adjustable guidance.")
+                             : "The Fast model sets its own guidance.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
-            SettingsSection("Performance", systemImage: "gauge.with.dots.needle.50percent") {
+            SettingsSection("Performance") {
                 SettingsRow("Quantization") {
                     Text("FP16").foregroundStyle(.secondary)
                 }
@@ -268,18 +267,16 @@ struct SettingsForm<Content: View>: View {
 
 struct SettingsSection<Content: View>: View {
     let title: String
-    let systemImage: String
     let content: Content
 
-    init(_ title: String, systemImage: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.systemImage = systemImage
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: systemImage)
+            Text(title)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 12) { content }

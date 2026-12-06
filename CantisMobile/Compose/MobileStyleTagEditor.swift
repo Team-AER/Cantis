@@ -11,8 +11,9 @@ struct MobileStyleTagEditor: View {
     let commit: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let suggestions = ["electronic", "lofi", "cinematic", "piano", "ambient", "jazz",
-                                      "orchestral", "acoustic", "driving", "intimate"]
+    /// Simple instrumental building blocks first; the four not yet chosen show.
+    private static let suggestions = ["piano", "guitar", "soft drums", "bells", "bass", "strings",
+                                      "gentle", "calm", "warm", "ambient"]
 
     private var available: [String] {
         let chosen = Set(tags.map { $0.lowercased() })
@@ -27,6 +28,9 @@ struct MobileStyleTagEditor: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            // The box always takes the height its rows need. Offered less, a frame with only a minimum height took
+            // the offer, and a second row of tags spilled over the heading and the suggestions.
+            .fixedSize(horizontal: false, vertical: true)
             .background(StudioPalette.panel, in: .rect(cornerRadius: 9))
             .overlay {
                 RoundedRectangle(cornerRadius: 9)
@@ -85,7 +89,7 @@ struct MobileStyleTagEditor: View {
     }
 
     private var addField: some View {
-        TextField("Add style tag", text: $pending, prompt: Text(tags.isEmpty ? "Add a style, like synth" : "Add"))
+        TextField("Add style tag", text: $pending, prompt: Text(tags.isEmpty ? "Add a style, like gentle" : "Add"))
             .font(.subheadline)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()

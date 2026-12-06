@@ -94,16 +94,16 @@ final class WorkspaceTests: XCTestCase {
         let browser = app.buttons["Choose a preset"]
         reveal(browser, in: app)
         browser.tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Late Night Lofi'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Campfire Strum'")).firstMatch.tap()
         let short = app.buttons["15 seconds"]
         reveal(short, in: app)
         short.tap()
-        let jacket = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Neon Drive'")).firstMatch
+        let jacket = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Piano Sonata'")).firstMatch
         XCTAssertTrue(jacket.isHittable)
         jacket.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.35)).tap()
         XCTAssertTrue(app.buttons["30 seconds"].isSelected)
         let brief = app.descendants(matching: .any)["composeBrief"].firstMatch
-        XCTAssertTrue((brief.value as? String)?.contains("synthwave") == true)
+        XCTAssertTrue((brief.value as? String)?.contains("piano") == true)
     }
 
     func testPresetAndMixHandoffSurviveRelaunch() {
@@ -115,7 +115,7 @@ final class WorkspaceTests: XCTestCase {
         let presets = app.buttons["Choose a preset"]
         reveal(presets, in: app)
         presets.tap()
-        let starter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Late Night Lofi")).firstMatch
+        let starter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Campfire Strum")).firstMatch
         XCTAssertTrue(starter.waitForExistence(timeout: 5))
         starter.tap()
         XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 5))

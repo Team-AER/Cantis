@@ -44,6 +44,7 @@ struct PlayerView: View {
     private var isPlaying: Bool { isLoaded && viewModel.isPlaying }
 
     private static let stageAnchor = "cover-stage"
+    private static let headerAnchor = "player-header"
 
     /// The cover session for this take, while its jacket is on the stage.
     private var coverSession: TakeCoverSession? {
@@ -74,14 +75,17 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: drawsInPlayground)
             }
+            // The toolbar floats over the player: a hard edge keeps the take's title from showing through it.
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .onChange(of: coverSession?.id) { _, session in
                 // The cover stage is taller than the space under the header, Image Playground most of all: the
-                // player glides up to it as it opens.
+                // player glides up as it opens. Image Playground fills the player, so the stage leads; otherwise the
+                // header leads, with the jacket's place and the title in view below the toolbar rather than under it.
                 guard session != nil else { return }
                 Task {
                     try? await Task.sleep(for: .milliseconds(450))
                     withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout) {
-                        reader.scrollTo(Self.stageAnchor, anchor: .top)
+                        reader.scrollTo(drawsInPlayground ? Self.stageAnchor : Self.headerAnchor, anchor: .top)
                     }
                 }
             }
@@ -97,18 +101,8 @@ struct PlayerView: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Playback", systemImage: "waveform")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(StudioPalette.ink)
-                    Spacer()
-                    Text(track.format.uppercased())
-                        .font(.caption.monospaced().weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-                header.padding(.top, 6)
-            }
+            header
+                .id(Self.headerAnchor)
             if let coverSession {
                 TakeCoverStage(track: track, session: coverSession, jacket: jacket)
                     .id(Self.stageAnchor)
@@ -117,7 +111,6 @@ struct PlayerView: View {
             notices
             instrument
             takeActions
-            drawnCoverSuggestion
             secondaryControls
             Divider()
             details
@@ -140,7 +133,6 @@ struct PlayerView: View {
                     header
                     notices
                     takeActions
-                    drawnCoverSuggestion
                     secondaryControls
                 }
                 .frame(width: 260)
@@ -175,7 +167,7 @@ struct PlayerView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("track-title")
-                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
+                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened) + " · " + track.format.uppercased())
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -205,36 +197,6 @@ struct PlayerView: View {
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: coverSession == nil)
     }
 
-    /// A quiet offer under a new take that got a studio print while it rendered because Image Playground can't draw
-    /// unattended on this Mac: it says so, and opens the cover desk with Image Playground in it.
-    @ViewBuilder private var drawnCoverSuggestion: some View {
-        if intelligence.suggestsDrawnCover(for: track) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "apple.intelligence")
-                    .foregroundStyle(StudioPalette.ink)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Printed while it rendered. Image Playground can draw this take a cover with you here.")
-                        .font(.system(size: 13, design: .serif).italic())
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 10) {
-                        Button("Make an Apple Intelligence cover") {
-                            intelligence.makeCover(for: track, in: modelContext, undoManager: undoManager)
-                        }
-                        .buttonStyle(.studioSecondary)
-                        .accessibilityIdentifier("player-drawn-cover")
-                        Button("Not now") { intelligence.dismissDrawnCoverSuggestion(for: track) }
-                            .buttonStyle(.plain)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .transition(.opacity)
-        }
-    }
-
     private var addToMixButton: some View {
         Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(track) }
             .buttonStyle(.studioSecondary)
@@ -250,7 +212,7 @@ struct PlayerView: View {
         if coverSession == nil, track.audioFilePath != nil {
             let actions = intelligence.coverActions(hasCover: track.coverURL != nil)
             Menu {
-                TakeCoverMenuItems(track: track, actions: actions, perform: perform)
+                TakeCoverMenuItems(track: track, actions: actions, capability: intelligence.coverCapability, perform: perform)
             } label: {
                 Label("Cover", systemImage: "photo.artframe")
             }

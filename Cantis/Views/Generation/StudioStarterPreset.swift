@@ -57,11 +57,11 @@ struct StudioStarterPreset: Identifiable, Equatable {
     }
 
     /// Stored presets first, topped up with the bundled starters so every shelf
-    /// shows at least three jackets. Compose and the empty libraries share this.
+    /// shows every starter, up to its limit. Compose and the empty libraries share this.
     static func shelf(from stored: [Preset], limit: Int) -> [Self] {
         var items = stored.prefix(limit).map(Self.init)
         let names = Set(items.map(\.name))
-        for starter in bundled where items.count < min(3, limit) && !names.contains(starter.name) {
+        for starter in bundled where items.count < min(max(3, bundled.count), limit) && !names.contains(starter.name) {
             items.append(starter)
         }
         return items

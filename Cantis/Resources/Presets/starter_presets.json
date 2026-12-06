@@ -1,29 +1,38 @@
 [
   {
-    "name": "Cinematic Lift",
-    "summary": "Wide, emotional trailer cue",
-    "prompt": "cinematic orchestral build with deep percussion and hopeful climax",
-    "lyricTemplate": "[verse]\nInstrumental\n[chorus]\nInstrumental",
-    "tags": ["cinematic", "orchestral", "uplifting"],
-    "duration": 45,
-    "variance": 0.4
+    "name": "Soft Groove",
+    "summary": "A short brushed drum groove",
+    "prompt": "short soft drum groove, brushed snare and a light kick at a relaxed tempo, steady and simple",
+    "lyricTemplate": "[Instrumental]",
+    "tags": ["soft drums", "relaxed", "instrumental"],
+    "duration": 15,
+    "variance": 0.35
   },
   {
-    "name": "Late Night Lofi",
-    "summary": "Warm vinyl and mellow keys",
-    "prompt": "lofi beat with dusty drums, soft keys, and tape wobble",
-    "lyricTemplate": "",
-    "tags": ["lofi", "jazz", "intimate"],
+    "name": "Campfire Strum",
+    "summary": "A simple acoustic guitar strum",
+    "prompt": "simple acoustic guitar strum, warm open chords at an easy tempo",
+    "lyricTemplate": "[Instrumental]",
+    "tags": ["guitar", "acoustic", "instrumental"],
+    "duration": 20,
+    "variance": 0.45
+  },
+  {
+    "name": "Little Jingle",
+    "summary": "A subtle sonic logo",
+    "prompt": "subtle short jingle, a rising four-note motif on soft bells that settles on one warm chord",
+    "lyricTemplate": "[Instrumental]",
+    "tags": ["bells", "bright", "instrumental"],
+    "duration": 12,
+    "variance": 0.3
+  },
+  {
+    "name": "Piano Sonata",
+    "summary": "A gentle solo piano piece",
+    "prompt": "gentle solo piano sonata, one simple melody over soft chords, slow and calm",
+    "lyricTemplate": "[Instrumental]",
+    "tags": ["piano", "gentle", "instrumental"],
     "duration": 30,
-    "variance": 0.55
-  },
-  {
-    "name": "Neon Drive",
-    "summary": "Retro electronic momentum",
-    "prompt": "synthwave track with pulsing bass arpeggios and gated snare",
-    "lyricTemplate": "",
-    "tags": ["electronic", "synth", "driving"],
-    "duration": 35,
-    "variance": 0.6
+    "variance": 0.4
   }
 ]

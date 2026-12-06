@@ -52,7 +52,7 @@ struct MobileComposeAction {
     }
 
     /// The model the draft will use, for the dock and the masthead status.
-    var modelName: String { studio.profile.variant.shortName }
+    var modelName: String { studio.profile.variant.plainName }
 
     func perform(openModels: () -> Void) {
         guard isEnabled else { return }

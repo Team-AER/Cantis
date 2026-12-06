@@ -11,14 +11,14 @@ import SwiftData
 /// - `lyricDesk` writes and refines a draft's lyrics with `LyricWriter`, lands them in the draft's lyrics in the
 ///   bracketed form the music model reads, and keeps one step of undo.
 /// - `makeCover(for:in:undoManager:)` opens a cover session on a take's jacket in the player: Apple Intelligence
-///   art-directs, Cantis's press fills the crate, the musician steers and picks, and the chosen sleeve is saved beside
-///   the take's audio, where every jacket that shows the take develops it. `present(_:on:in:undoManager:)` does the
-///   same for an image the musician chose, offered plain and in the press's treatment.
-/// - With "Make a cover for each new take" on, `followRender(of:settings:in:)` makes a cover alongside each render
-///   and puts it on the take once the pressing has finished. Where Apple Intelligence draws unattended
-///   (`.automatic`) that cover is drawn by Image Playground. Where Image Playground needs the musician's hands
-///   (`.playground`) the new take gets a studio print, and the player offers "Make an Apple Intelligence cover"
-///   for it (`suggestsDrawnCover(for:)`).
+///   art-directs and Image Playground draws (into the crate, or inline in the stage), the musician steers and picks,
+///   and the chosen cover is saved beside the take's audio, where every jacket that shows the take develops it.
+///   `present(_:on:in:undoManager:)` does the same for an image the musician chose, offered plain and in the press's
+///   treatment.
+/// - With "Make a cover for each new take" on, `followRender(of:settings:in:)` has Image Playground draw a cover
+///   alongside each render and puts it on the take once the pressing has finished. Only where Apple Intelligence
+///   draws unattended (`.automatic`): Image Playground's view controller needs the musician, so where that is the
+///   route the setting isn't offered and nothing is made for a new take.
 ///
 /// `lyricAvailability` and `coverCapability` say what this Mac can do; `refresh()` checks again, as when the musician
 /// comes back from System Settings.
@@ -52,10 +52,27 @@ final class StudioIntelligence {
         TakeCoverAction.offered(for: coverCapability, hasCover: hasCover)
     }
 
-    /// Finds out what this Mac can do. Call once at launch and again when the app becomes active.
+    /// Apple Intelligence is still downloading or getting Image Playground ready, so its status is worth checking
+    /// again while Cantis stays in front (`followReadiness()`).
+    var awaitsReadiness: Bool {
+        coverCapability.issue?.mayClearUp == true || lyricAvailability.issue?.mayClearUp == true
+    }
+
+    /// Checks again about every 30 seconds while `awaitsReadiness`. Run it in a task keyed on `awaitsReadiness`, so it
+    /// stops once the status clears up or the view goes away.
+    func followReadiness(every interval: Duration = .seconds(30)) async {
+        while awaitsReadiness, !Task.isCancelled {
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled else { return }
+            await refresh()
+        }
+    }
+
+    /// Finds out what this Mac can do. Call once at launch and again when the app becomes active. A cover being made
+    /// keeps the capability it started with until it's done; one that failed or waits in Image Playground doesn't.
     func refresh() async {
         lyricAvailability = lyricDesk.writer.availability
-        guard session == nil, autoCover == nil else { return }
+        guard !artist.isWorking, autoCover == nil else { return }
         await artist.prepare()
     }
 
@@ -69,7 +86,6 @@ final class StudioIntelligence {
         let session = TakeCoverSession(track: track, context: context, replacing: track.coverURL != nil)
         session.undoManager = undoManager
         self.session = session
-        printedTakes.remove(track.id)
         artist.reset()
         artist.make(Self.brief(for: track))
     }
@@ -78,20 +94,6 @@ final class StudioIntelligence {
     static func brief(for track: GeneratedTrack) -> CoverBrief {
         let sound = [track.soundName, track.soundVersionName].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
         return CoverBrief(description: track.prompt, tags: track.tags, lyrics: track.lyrics, title: track.title, sound: sound)
-    }
-
-    /// New takes that got a studio print while they rendered because Image Playground can't draw unattended here.
-    private(set) var printedTakes: Set<UUID> = []
-
-    /// Whether the player should offer to draw an Apple Intelligence cover for this take: it got a studio print as a
-    /// new take, and Image Playground is here to draw one with the musician.
-    func suggestsDrawnCover(for take: GeneratedTrack) -> Bool {
-        coverCapability == .playground && printedTakes.contains(take.id) && session?.take != take.id
-    }
-
-    /// The musician set the suggestion aside.
-    func dismissDrawnCoverSuggestion(for take: GeneratedTrack) {
-        printedTakes.remove(take.id)
     }
 
     /// Puts the chosen candidate on the take.
@@ -242,8 +244,7 @@ final class StudioIntelligence {
         stopAutoCover()
         autoCover = AutoCoverRun()
         autoArtist.reset()
-        // Image Playground's view controller can't run unattended: a new take gets a studio print there instead.
-        autoArtist.make(brief, route: AutoCoverRun.route(for: coverCapability))
+        autoArtist.make(brief, route: .generated)
         autoPollTask = Task { [weak self] in
             // One cover is enough: keep the first and stop drawing.
             while let self, !Task.isCancelled, self.autoCover != nil, self.autoArtist.candidates.isEmpty, self.autoArtist.isWorking {
@@ -269,7 +270,6 @@ final class StudioIntelligence {
         do {
             try HistoryService(context: context).setCover(image, for: take)
             autoCoverApplied = (take.id, .now)
-            if coverCapability == .playground { printedTakes.insert(take.id) }
         } catch {
             AppLogger.shared.error("Couldn’t save the new take’s cover: \(error.localizedDescription)", category: .app)
         }
@@ -290,7 +290,8 @@ final class StudioIntelligence {
 @MainActor @Observable
 final class TakeCoverSession: Identifiable {
     enum Phase: Equatable {
-        /// Art direction, pressing and steering: the crate is out and the chosen candidate shows on the jacket.
+        /// Art direction, drawing and steering: the crate (or Image Playground) is out and the chosen candidate shows
+        /// on the jacket.
         case choosing
         /// The chosen cover is going onto the take: the crate drops away and every jacket for the take develops it.
         case developing
@@ -324,7 +325,7 @@ final class TakeCoverSession: Identifiable {
 /// What the player and Library offer for a take's cover. A control that could only fail is never offered: making a
 /// cover appears only where Apple Intelligence can make one here, while an image of the musician's own always can.
 enum TakeCoverAction: Hashable {
-    /// Make a cover with Apple Intelligence: drawn by Image Playground where it can, otherwise pressed by Cantis.
+    /// Make a cover with Apple Intelligence, drawn by Image Playground.
     case make
     /// Make a new cover over the current one.
     case replace
@@ -382,14 +383,9 @@ struct AutoCoverRun: Equatable {
 
     var shouldApply: Bool { take != nil && pressed && imageReady }
 
+    /// Only where Image Playground draws unattended: with nobody at the controls there is no other way to draw one.
     static func shouldStart(enabled: Bool, capability: CoverArtist.Capability) -> Bool {
-        enabled && capability.canMake
-    }
-
-    /// How a new take's cover is made with nobody at the controls: drawn where Image Playground can draw
-    /// unattended, otherwise pressed.
-    static func route(for capability: CoverArtist.Capability) -> CoverArtist.Route {
-        capability.unattendedRoute
+        enabled && capability.drawsUnattended
     }
 
     static func == (lhs: AutoCoverRun, rhs: AutoCoverRun) -> Bool {

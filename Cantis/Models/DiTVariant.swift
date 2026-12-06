@@ -9,11 +9,43 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     case xlSft   = "xl-sft"
     case xlBase  = "xl-base"
 
+    /// Fast on the Mac, so a first take is ready quickly; Detailed on iPhone and iPad.
+    #if os(macOS)
+    static let defaultGenerationVariant: Self = .turbo
+    #else
     static let defaultGenerationVariant: Self = .sft
+    #endif
 
     var id: String { rawValue }
 
-    var shortName: String {
+    /// The name musicians see: what the model is good at, in a word. Pickers and lists show this.
+    var plainName: String {
+        switch self {
+        case .sft: "Detailed"
+        case .turbo: "Fast"
+        case .base: "Exploratory"
+        case .xlSft: "Detailed XL"
+        case .xlTurbo: "Fast XL"
+        case .xlBase: "Exploratory XL"
+        }
+    }
+
+    /// The plain name as a noun, for titles and sentences: "Detailed model".
+    var modelName: String { plainName + " model" }
+
+    /// One plain line on what the model is for.
+    var summary: String {
+        switch self {
+        case .sft: "Best for finished tracks that follow your description closely."
+        case .turbo: "Sketches ideas quickly. Personal sounds use this model."
+        case .xlTurbo: "Sketches ideas quickly."
+        case .base, .xlBase: "Gives varied takes on a style from a loose description."
+        case .xlSft: "A larger Detailed model for tracks that follow your description closely."
+        }
+    }
+
+    /// The ACE-Step checkpoint's own name, for Model details and logs: "SFT", "XL Turbo".
+    var technicalName: String {
         switch self {
         case .turbo: "Turbo"
         case .sft: "SFT"
@@ -24,15 +56,9 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var displayName: String {
-        switch self {
-        case .turbo:   return "Turbo (8 steps, CFG-distilled)"
-        case .sft:     return "SFT (60 steps)"
-        case .base:    return "Base (60 steps)"
-        case .xlTurbo: return "XL Turbo (8 steps, CFG-distilled)"
-        case .xlSft:   return "XL SFT (60 steps)"
-        case .xlBase:  return "XL Base (60 steps)"
-        }
+    /// The checkpoint and its sampling, for Model details: "SFT · 60 steps".
+    var technicalDescription: String {
+        technicalName + " · \(defaultNumSteps) steps" + (usesCFGDistillation ? ", CFG-distilled" : "")
     }
 
     /// Local model directory name and HF repo suffix.

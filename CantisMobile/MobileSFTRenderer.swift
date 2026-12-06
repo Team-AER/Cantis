@@ -13,7 +13,7 @@ enum MobileRenderProfile: String, Identifiable, Codable, Sendable {
     var id: Self { self }
     var variant: DiTVariant { self == .turbo ? .turbo : .sft }
     var steps: Int { self == .sft32 ? 32 : variant.defaultNumSteps }
-    var label: String { "\(variant.shortName) · \(steps) steps" }
+    var label: String { variant.plainName }
 }
 
 enum MobileDecoderCompute: String, CaseIterable, Identifiable, Codable, Sendable {

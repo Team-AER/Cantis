@@ -43,13 +43,12 @@ struct OnboardingModelStep: View {
                 row("Another model is downloading", "You can set up this model when it finishes.", icon: "arrow.down") { EmptyView() }
             } else if !request.packages.isEmpty {
                 let problem = failure ?? engineError
-                let name = request.canDownloadTarget ? request.name : "Shared files and Turbo"
+                let name = request.canDownloadTarget ? request.name : "Shared files and the Fast model"
                 let size = (request.customModel?.isHFManaged == true ? "about " : "") + request.downloadSize
-                let title = request.customModel == nil ? name + " · " + request.variant.studioRole : name
                 let cached = request.remainingBytes == 0
                 let note = cached ? "Your files are here. Finish setup to connect them."
-                    : size.prefix(1).uppercased() + size.dropFirst() + " download. Needed to make new music; everything else works now."
-                row(problem == nil ? title : "Download interrupted",
+                    : size.prefix(1).uppercased() + size.dropFirst() + " download. You only need it to make new music."
+                row(problem == nil ? name : "Download interrupted",
                     problem ?? note, icon: "arrow.down.circle") {
                     Button(problem != nil ? "Retry" : cached ? "Finish setup" : "Download", action: download)
                         .disabled(requested || !engine.canBeginModelOperation)
@@ -75,9 +74,17 @@ struct OnboardingModelStep: View {
 
     @ViewBuilder
     private var installedContent: some View {
-        if !engine.hasCoreAIPack {
-            row("Add the pack for " + request.name, "Your model files are here. Choose its Core AI pack folder to make new music.", icon: "shippingbox") {
-                CoreAIPackInstallButton(replacing: false)
+        if !engine.hasCoreAIPack, request.customModel != nil {
+            row("Add the pack for " + request.name, CoreAIPackFolderButton.explanation, icon: "shippingbox") {
+                CoreAIPackFolderButton(replacing: false, explains: false)
+            }
+        } else if !engine.hasCoreAIPack, engine.packOffer(for: request.variant) == .unavailable {
+            row(request.name + " is installed", CoreAIPackDownloadError.notPublished(request.variant).localizedDescription,
+                icon: "clock") { EmptyView() }
+        } else if !engine.hasCoreAIPack {
+            row(request.name + " needs its Core AI pack", "Your model files are here. The pack lets Cantis make new music.",
+                icon: "shippingbox") {
+                CoreAIPackDownloadButton(variant: request.variant, compact: true)
             }
         } else if let message = engineError {
             row("The model needs another try", message, icon: "arrow.clockwise") {

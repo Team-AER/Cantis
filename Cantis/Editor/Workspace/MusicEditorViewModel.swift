@@ -179,7 +179,7 @@ final class MusicEditorViewModel {
                     for i in newTracks.indices { newTracks[i].offset = max(0, offset) }
                     tracks.append(contentsOf: newTracks)
                 } catch is CancellationError { throw CancellationError() }
-                catch { failures.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
+                catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
                 self.progress = Double(number + 1) / Double(files.count)
             }
             try Task.checkCancellation()

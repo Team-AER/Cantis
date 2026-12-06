@@ -46,7 +46,7 @@ final class ModelDownloadRequestTests: XCTestCase {
             XCTAssertTrue(request.installed)
             XCTAssertFalse(engine.isDownloaded(.turbo))
         }
-        XCTAssertEqual(settings.ditVariant, .sft)
+        XCTAssertEqual(settings.ditVariant, .defaultGenerationVariant)
     }
 
     func testLocalCustomModelRetainsItsExplicitTurboPrerequisite() throws {

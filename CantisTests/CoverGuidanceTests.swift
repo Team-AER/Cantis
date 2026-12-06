@@ -228,19 +228,37 @@ final class CoverGuidanceTests: XCTestCase {
         XCTAssertEqual(Capability.route(languageModel: .available, creatorWorks: true, playgroundAvailable: true), .automatic)
         XCTAssertEqual(Capability.route(languageModel: .available, creatorWorks: false, playgroundAvailable: true), .playground,
                        "ImageCreator notSupported but the view controller available: the 27 releases")
-        XCTAssertEqual(Capability.route(languageModel: .unavailable(off), creatorWorks: false, playgroundAvailable: true), .playground,
-                       "Image generation works without the language model; the guidance comes from the take")
-        XCTAssertEqual(Capability.route(languageModel: .available, creatorWorks: false, playgroundAvailable: false), .pressed)
+        XCTAssertEqual(Capability.route(languageModel: .unavailable(off), creatorWorks: false, playgroundAvailable: true), .unavailable(off),
+                       "Every cover is art-directed first: without the language model, the musician hears why")
+        XCTAssertEqual(Capability.route(languageModel: .unavailable(off), creatorWorks: true, playgroundAvailable: true), .unavailable(off))
+        XCTAssertEqual(Capability.route(languageModel: .available, creatorWorks: false, playgroundAvailable: false),
+                       .unavailable(IntelligenceIssue(.imagesUnavailable)), "No image generation: no covers, and no stand-in")
         XCTAssertEqual(Capability.route(languageModel: .unavailable(off), creatorWorks: false, playgroundAvailable: false), .unavailable(off))
 
         XCTAssertEqual(Capability.automatic.route, .generated)
         XCTAssertEqual(Capability.playground.route, .playground)
-        XCTAssertEqual(Capability.pressed.route, .pressed)
         XCTAssertNil(Capability.unknown.route)
         XCTAssertFalse(Capability.unavailable(off).canMake)
-        XCTAssertEqual(Capability.automatic.unattendedRoute, .generated)
-        XCTAssertEqual(Capability.playground.unattendedRoute, .pressed, "Image Playground's view controller can't run unattended")
-        XCTAssertEqual(Capability.pressed.unattendedRoute, .pressed)
+        XCTAssertEqual(Capability.unavailable(off).issue, off)
+        XCTAssertTrue(Capability.automatic.drawsUnattended)
+        XCTAssertFalse(Capability.playground.drawsUnattended, "Image Playground's view controller can't run unattended")
+    }
+
+    func testUnavailableCoversSayWhatToDo() {
+        #if os(macOS)
+        XCTAssertEqual(IntelligenceIssue(.appleIntelligenceOff).coverLine, "Turn on Apple Intelligence in System Settings to draw covers.")
+        XCTAssertEqual(IntelligenceIssue(.appleIntelligenceOff).settingsURL?.scheme, "x-apple.systempreferences")
+        #endif
+        XCTAssertNil(IntelligenceIssue(.modelNotReady).settingsURL, "A model still downloading needs nothing from the musician")
+        XCTAssertTrue(IntelligenceIssue(.modelNotReady).mayClearUp)
+        XCTAssertTrue(IntelligenceIssue(.imagesUnavailable).mayClearUp)
+        XCTAssertFalse(IntelligenceIssue(.appleIntelligenceOff).mayClearUp)
+        XCTAssertTrue(IntelligenceIssue(.imagesUnavailable).coverLine.contains("Screen Time"),
+                      "Image Playground's absence may be lasting, so it isn't promised to clear up")
+        XCTAssertTrue(IntelligenceIssue(.tooLong).forCovers.recovery?.contains("Compose") == true)
+        XCTAssertTrue(IntelligenceIssue(.unsupportedLanguage).forCovers.recovery?.contains("Compose") == true)
+        XCTAssertNil(IntelligenceIssue(.refusal).settingsURL, "Only what Settings can fix goes there")
+        XCTAssertNil(IntelligenceIssue(.deviceNotEligible).settingsURL)
     }
 
     // MARK: Seeds and the source sleeve
@@ -270,16 +288,12 @@ final class CoverGuidanceTests: XCTestCase {
 
     func testNoDeadControlsPerRoute() {
         XCTAssertEqual(CoverControl.offered(for: .generated), [.mood, .inks, .motif, .finish, .studioPrint, .moreLike, .tryAgain, .useCover])
-        XCTAssertFalse(CoverControl.offered(for: .generated).contains(.remix), "Remix varies a pressing; there is none")
         XCTAssertFalse(CoverControl.offered(for: .playground).contains(.useCover), "Image Playground's Done uses the cover")
-        XCTAssertFalse(CoverControl.offered(for: .playground).contains(.remix))
         XCTAssertFalse(CoverControl.offered(for: .playground).contains(.tryAgain),
                        "Image Playground draws more images itself; steering is what starts it again")
         XCTAssertTrue(CoverControl.offered(for: .playground).contains(.studioPrint))
-        XCTAssertFalse(CoverControl.offered(for: .pressed).contains(.studioPrint), "A pressing is already a print")
-        XCTAssertTrue(CoverControl.offered(for: .pressed).contains(.remix))
         XCTAssertEqual(CoverControl.offered(for: .treating), [.useCover])
-        for capability in [CoverArtist.Capability.automatic, .playground, .pressed] {
+        for capability in [CoverArtist.Capability.automatic, .playground] {
             guard let route = capability.route else { return XCTFail("\(capability) makes covers") }
             let controls = CoverControl.offered(for: route)
             XCTAssertTrue(controls.contains(.mood) && controls.contains(.moreLike), "\(capability) can be steered")

@@ -176,7 +176,7 @@ struct LossSparkline: View {
     let values: [Double]
     var range: ClosedRange<Double>? = nil
 
-    static let help = "Training loss — lower is closer to your recordings"
+    static let help = "Training loss. Lower is closer to your recordings."
 
     var body: some View {
         Canvas { context, size in

@@ -21,11 +21,14 @@ enum AppConstants {
     static let generatedDirectoryName = "Generated"
     static let diagnosticsDirectoryName = "Diagnostics"
 
+    /// Compose's style chips. The first seven show at once: simple instrumental building blocks a starting piece
+    /// is made of. Genres and the larger forms a piece grows into follow under More styles; vocal comes last.
     static let suggestedTags = [
-        "ambient", "cinematic", "lofi", "electronic", "jazz", "piano", "guitar", "synth",
-        "uplifting", "melancholic", "driving", "intimate", "orchestral", "vocal", "instrumental",
-        "pop", "rock", "hip-hop", "classical", "folk", "r&b", "dance", "country", "reggae",
-        "blues", "soul", "metal", "punk", "latin", "world", "acoustic", "experimental"
+        "piano", "guitar", "soft drums", "bells", "bass", "strings", "gentle",
+        "calm", "warm", "instrumental", "acoustic", "synth", "music box", "ambient",
+        "lofi", "jazz", "folk", "classical", "electronic", "cinematic", "orchestral",
+        "uplifting", "melancholic", "driving", "intimate", "pop", "rock", "hip-hop", "r&b", "dance", "country",
+        "reggae", "blues", "soul", "metal", "punk", "latin", "world", "experimental", "vocal"
     ]
 
     // MARK: - Machine memory tiers

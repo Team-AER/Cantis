@@ -35,7 +35,7 @@ enum MobileSetupFacts {
 }
 
 extension MobilePack {
-    var plainName: String { self == .sft ? "Detailed model" : "Fast model" }
+    var plainName: String { (self == .sft ? DiTVariant.sft : .turbo).modelName }
 }
 
 /// One numbered step of the setup card. VoiceOver reads the number, title and detail together.
@@ -89,7 +89,7 @@ struct MobileSetupPanel<Content: View>: View {
     }
 }
 
-/// The name block shared by the setup and ready cards: plain name first, variant as small print.
+/// The name block shared by the setup and ready cards. The add-on says it is optional.
 struct MobileSetupTitle: View {
     let pack: MobilePack
     let large: Bool
@@ -100,11 +100,11 @@ struct MobileSetupTitle: View {
                 .font(large ? .system(.title, design: .default, weight: .semibold) : .headline)
                 .tracking(large ? -0.6 : 0)
                 .foregroundStyle(.white)
-            Text(pack == .sft ? pack.rawValue : "\(pack.rawValue) · Optional add-on")
-                .font(.caption.weight(.medium))
-                .textCase(.uppercase)
-                .tracking(0.8)
-                .foregroundStyle(StudioPalette.ink)
+            if pack == .turbo {
+                Text("Optional")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -114,33 +114,9 @@ struct MobileSetupTitle: View {
 /// What a musician can do before any model is installed.
 struct MobileSetupWithoutModel: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Already works without a model")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { chips }
-                VStack(alignment: .leading, spacing: 8) { chips }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Already works without a model: play takes and recordings, import recordings, and Mix.")
-    }
-
-    @ViewBuilder private var chips: some View {
-        chip("Play", systemImage: "play.fill")
-        chip("Import recordings", systemImage: "square.and.arrow.down")
-        chip("Mix", systemImage: "slider.horizontal.3")
-    }
-
-    private func chip(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.white.opacity(0.86))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(.white.opacity(0.07), in: Capsule())
-            .overlay { Capsule().strokeBorder(StudioPalette.rule) }
-            .fixedSize()
+        Text("Playback, importing recordings and Mix work without a model.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

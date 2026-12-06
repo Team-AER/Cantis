@@ -315,7 +315,7 @@ struct HistoryBrowserView: View {
         let tracks = viewModel.tracks
         if tracks.isEmpty {
             return viewModel.query.isEmpty
-                ? "Tracks you generate land here. Start from a jacket, or write your own brief."
+                ? "Tracks you generate appear here. Start from a preset, or write your own brief."
                 : "Nothing in your library matches “\(viewModel.query)”."
         }
         let total = Duration.seconds(tracks.reduce(0) { $0 + $1.duration })
@@ -356,7 +356,8 @@ struct HistoryBrowserView: View {
                 }
                 if track.audioFilePath != nil {
                     Divider()
-                    TakeCoverMenuItems(track: track, actions: intelligence.coverActions(hasCover: track.coverURL != nil)) {
+                    TakeCoverMenuItems(track: track, actions: intelligence.coverActions(hasCover: track.coverURL != nil),
+                                       capability: intelligence.coverCapability) {
                         cover(track, $0)
                     }
                 }

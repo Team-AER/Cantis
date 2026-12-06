@@ -21,8 +21,13 @@ struct WelcomePhraseView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
-                Label(editing ? "Loop" : "Waveform", systemImage: editing ? "repeat" : "waveform")
-                    .font(.callout.weight(.semibold))
+                // The waveform needs no name; the loop does, beside its range.
+                if editing {
+                    Label("Loop", systemImage: "repeat")
+                        .font(.callout.weight(.semibold))
+                } else {
+                    Text("Drag to listen").font(.caption).foregroundStyle(.secondary)
+                }
                 if hasLoop {
                     Text(selectionText).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -37,8 +42,6 @@ struct WelcomePhraseView: View {
                     }
                     .labelsHidden().pickerStyle(.segmented).frame(width: 158)
                     .accessibilityIdentifier("welcome-loop-length")
-                } else {
-                    Text("Drag to listen").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .frame(height: 25)

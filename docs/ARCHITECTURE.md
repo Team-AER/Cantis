@@ -105,8 +105,8 @@ The Swift `MusicRenderer` boundary reports availability to the studio on either 
 
 | Variant | Steps | CFG-distilled | App download | Notes |
 |---------|-------|---------------|--------------|-------|
-| `turbo` | 8 (≤20) | yes | yes | Fast drafting and personal sounds. Includes DiT, VAE and text |
-| `sft` | 60 (≤100) | no | yes | Default for new installations. Symlinks `vae/` and `text/` from Turbo |
+| `turbo` | 8 (≤20) | yes | yes | Fast drafting and personal sounds. Default for new installations on the Mac. Includes DiT, VAE and text |
+| `sft` | 60 (≤100) | no | yes | Default for new installations on iPhone and iPad. Symlinks `vae/` and `text/` from Turbo |
 | `base` | 60 (≤100) | no | yes | DiT-only; symlinks shared components |
 | `xl-turbo` / `xl-sft` / `xl-base` | — | — | no | Converter targets; not available in the standard model picker |
 
@@ -148,7 +148,7 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
 |-------|---------|-----------|
 | `notDownloaded` | The active converted checkpoint is missing | Review the model download |
 | `downloading(progress)` | `ModelDownloader` is fetching required files | View download progress |
-| `downloaded` | Converted weights are available | Install the matching Core AI pack or start generation with an installed pack |
+| `downloaded` | Converted weights are available | Download the model's Core AI pack, or generate with an installed pack |
 | `loading` | Opening the four Core AI components and verifying weights | View preparation progress |
 | `ready` | The selected generator is resident | Generate or compare audio |
 | `error(message)` | Download, validation or load failed | Read the cause and retry |
@@ -191,6 +191,8 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
 - `ModelDownloader.manifest(for:)` is the source of truth for files and approximate sizes (used to weight overall download progress).
 - Non-turbo variants only ship `dit/` files in their HF repo. Their `vae/` and `text/` directories are created as symlinks pointing at the turbo directory after download.
 - Downloads are sequential, file-level resumable (already-present files are skipped), and emit a single weighted progress value in `[0, 1]`.
+
+Built-in models download their prebuilt pack from the `coreai/` folder of their Hugging Face repo after the model files, folded into the same progress value. `CoreAIPackCatalog` reads `Resources/CoreAIPacks.json`, written by `tools/coreai/publish_packs.py`, for the pinned commit and each file's size and SHA-256. Files collect in `CoreAIPackDownloads/` and land there only once their whole-file SHA-256 verifies. An interrupted file keeps its partial bytes and resumes with an HTTP Range request. The installed pack records its catalog revision, so a newer upload is offered as an update, and deleting a model removes its pack and partial downloads. A 404 marks the pack as not yet published and leaves the model installed. The finished download installs through `CoreAIPackStore.installDownload`, which reuses the folder installer below.
 
 Installed Core AI packs live under Application Support in `CoreAIPacks/` with a separate selection for each weights directory. The installer copies the four components, validates them against the model, and atomically updates its active selection. Failure before publication preserves the previous pack. The three graphs containing learned parameters bind to the original checkpoint SHA-256. The decoder validates the architecture and reads the active model’s learned tensors at runtime.
 

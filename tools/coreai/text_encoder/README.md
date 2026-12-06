@@ -14,8 +14,8 @@ The Swift wrapper accepts the tokenizer’s original IDs, pads on the right and 
 Use an isolated Python environment on Apple silicon. The verified versions are Python 3.13, PyTorch 2.12.1, safetensors 0.8.0 and coreai-torch 0.4.4. Run from the Cantis repository root. Set `text_dir` to the active model’s `text` directory.
 
 ```sh
-python3.13 -m venv /tmp/cantis-encoder-env
-/tmp/cantis-encoder-env/bin/pip install torch==2.12.1 safetensors==0.8.0 coreai-torch==0.4.4
+uv venv --python 3.13 /tmp/cantis-encoder-env
+uv pip install --python /tmp/cantis-encoder-env torch==2.12.1 safetensors==0.8.0 coreai-torch==0.4.4
 /tmp/cantis-encoder-env/bin/python tools/coreai/text_encoder/export.py \
   "$text_dir/text_weights.safetensors" "$text_dir/CoreAITextEncoder"
 ```

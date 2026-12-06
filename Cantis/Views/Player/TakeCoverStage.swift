@@ -3,8 +3,8 @@ import SwiftUI
 /// A take's cover being made, on its jacket in the player.
 ///
 /// The jacket lifts out of the player's header and grows onto the stage with its record standing out. Apple
-/// Intelligence art-directs the sleeve and Cantis's press fills the crate below; the caption sits between them in the
-/// studio's serif italic, and the guidance chips steer the next pressing. Whichever candidate is chosen develops onto
+/// Intelligence art-directs the sleeve and Image Playground fills the crate below; the caption sits between them in
+/// the studio's serif italic, and the guidance chips steer the next round. Whichever candidate is chosen develops onto
 /// the big jacket over the take's print, so the musician sees the sleeve as it will be. Use cover drops the crate
 /// away, every other jacket for the take develops the cover, and the jacket settles back into the header wearing it.
 /// Escape or the close button leaves the take as it was.
@@ -86,8 +86,8 @@ struct TakeCoverStage: View {
                                                                       removal: .opacity.combined(with: .offset(y: 30))))
             } else if let caption = chosen?.spec.caption ?? artist.spec?.caption, !caption.isEmpty {
                 Text(caption)
-                    .font(.system(size: 15, design: .serif).italic())
-                    .foregroundStyle(.secondary)
+                    .font(CoverCaption.captionFont)
+                    .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
             }
@@ -102,9 +102,8 @@ struct TakeCoverStage: View {
         // Image Playground needs every point of the player's width it can get.
         .padding(drawing ? 10 : 16)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: steersInline)
+        // Straight on the player's page, not in a card.
         .frame(maxWidth: .infinity)
-        .background(StudioPalette.backdrop, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.rule) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: session.phase)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: session.problem)

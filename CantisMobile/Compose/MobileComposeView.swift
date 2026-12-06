@@ -406,7 +406,7 @@ struct MobileComposeView: View {
             HStack(spacing: 6) {
                 Image(systemName: ready ? "checkmark.circle.fill" : "shippingbox")
                     .foregroundStyle(ready ? StudioPalette.ink : .secondary)
-                Text(ready ? "\(name) · ready" : "\(name) · not set up")
+                Text(ready ? "\(name) model" : "\(name) model · not set up")
                     .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
@@ -605,7 +605,7 @@ struct MobileComposeView: View {
             .padding(.vertical, 3)
             Divider().overlay(ink.opacity(0.25))
             let font = Font.system(compact ? .title3 : .title, design: .serif).italic()
-            let placeholder = isAudio ? "Bring the drums forward" : "Felt piano and brushed drums"
+            let placeholder = isAudio ? "Bring the drums forward" : "Gentle solo piano, slow and warm"
             // The placeholder is drawn below, because a field's own prompt keeps to one line and ends in an
             // ellipsis when the serif runs wider than the column.
             TextField(label, text: $studio.draft.prompt, prompt: Text(verbatim: ""), axis: .vertical)

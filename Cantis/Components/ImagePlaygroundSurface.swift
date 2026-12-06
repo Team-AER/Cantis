@@ -44,15 +44,6 @@ struct ImagePlaygroundSurface: View {
     /// frame its view is given (measured on macOS 27.2: smaller, its Done and prompt are cut off; resizing its content
     /// by hand sends SwiftUI's layout round in circles), so the desk gives it exactly this.
     static let macSize = CGSize(width: 800, height: 600)
-
-    /// Whether this device can show Image Playground's view controller at all.
-    static var isAvailable: Bool {
-        #if canImport(ImagePlayground)
-        ImagePlaygroundViewController.isAvailable
-        #else
-        false
-        #endif
-    }
 }
 
 #if canImport(ImagePlayground)

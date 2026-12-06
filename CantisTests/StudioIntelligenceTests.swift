@@ -14,7 +14,7 @@ final class CoverPressTests: XCTestCase {
     }
 
     func testTheSameSpecAndSeedAlwaysPressTheSameSleeve() {
-        let spec = CoverSpec.fallback(for: CoverBrief(description: "", tags: ["synth"]))
+        let spec = CoverSpec(motif: .sun, composition: .horizon, palette: .neonDusk, texture: .grain, mood: .nocturnal)
         let first = CoverPress.render(spec, seed: 7, variant: 1, side: 96)
         XCTAssertEqual(first?.width, 96)
         XCTAssertEqual(bytes(first), bytes(CoverPress.render(spec, seed: 7, variant: 1, side: 96)), "Deterministic")
@@ -74,7 +74,7 @@ final class CoverPressTests: XCTestCase {
                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor(srgbRed: 1, green: 0.4, blue: 0.1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: 300, height: 120))
-        let treated = CoverPress.treat(try XCTUnwrap(context.makeImage()), with: CoverSpec.fallback(for: CoverBrief(description: "")))
+        let treated = CoverPress.treat(try XCTUnwrap(context.makeImage()), with: CoverSpec.treatment(in: .paperInk))
         XCTAssertEqual(treated?.width, CoverPress.side)
         XCTAssertEqual(treated?.height, CoverPress.side)
     }
@@ -94,17 +94,6 @@ final class CoverPressTests: XCTestCase {
         XCTAssertEqual(captioned.applying(CoverSteering(palette: .rust, motif: .city)).caption, "neon over wet streets",
                        "The same motif keeps Apple Intelligence's caption")
         XCTAssertEqual(spec.steering.palette, .neonDusk, "The chips start from the direction")
-    }
-
-    func testFallbackDirectionFollowsTheStyle() {
-        func spec(_ tags: [String]) -> CoverSpec { .fallback(for: CoverBrief(description: "", tags: tags)) }
-        XCTAssertEqual(spec(["synth"]).composition, .horizon)
-        XCTAssertEqual(spec(["lofi"]).motif, .rain)
-        XCTAssertEqual(spec(["rock"]).texture, .riso)
-        XCTAssertEqual(spec(["ambient"]).palette, .haze)
-        XCTAssertEqual(spec(["folk"]).palette, .moss)
-        XCTAssertEqual(spec([]), spec([]), "Stable for a brief")
-        XCTAssertEqual(CoverSpec.fallback(for: CoverBrief(description: "a rainy piano night")).motif, .rain, "Words count too")
     }
 
     func testDirectionPromptCarriesTheBriefChipsAndNudge() {
@@ -158,9 +147,25 @@ final class StudioIntelligenceTests: XCTestCase {
         })
     }
 
-    private let coverEngine = CoverEngine(prepare: { .pressed },
-                                          direct: { brief, _ in CoverSpec.fallback(for: brief) },
-                                          generate: { _, _, _ in AsyncThrowingStream { $0.finish() } })
+    nonisolated private static let direction = CoverSpec(motif: .moon, composition: .field, palette: .haze, texture: .clean, mood: .dreamy,
+                                             subject: "a pale moon", caption: "a pale moon on still water")
+
+    /// Draws a plain image for each cover asked for, as `ImageCreator` would.
+    nonisolated private static func drawing(limit: Int) -> AsyncThrowingStream<CoverEngine.Image, Error> {
+        let context = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(srgbRed: 0.1, green: 0.4, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let picture = CoverEngine.Image(image: context.makeImage()!)
+        return AsyncThrowingStream { continuation in
+            for _ in 0..<limit { continuation.yield(picture) }
+            continuation.finish()
+        }
+    }
+
+    private let coverEngine = CoverEngine(prepare: { .automatic },
+                                          direct: { _, _ in StudioIntelligenceTests.direction },
+                                          generate: { _, _, limit in StudioIntelligenceTests.drawing(limit: limit) })
 
     private func until(_ condition: () -> Bool) async {
         for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
@@ -230,7 +235,6 @@ final class StudioIntelligenceTests: XCTestCase {
     }
 
     func testOnlyCoverActionsThatCanWorkAreOffered() {
-        XCTAssertEqual(TakeCoverAction.offered(for: .pressed, hasCover: false), [.make, .chooseImage, .choosePhoto])
         XCTAssertEqual(TakeCoverAction.offered(for: .automatic, hasCover: true), [.replace, .chooseImage, .choosePhoto, .remove])
         XCTAssertEqual(TakeCoverAction.offered(for: .playground, hasCover: false), [.make, .chooseImage, .choosePhoto])
         XCTAssertEqual(TakeCoverAction.offered(for: .unavailable(IntelligenceIssue(.appleIntelligenceOff)), hasCover: true),
@@ -239,13 +243,11 @@ final class StudioIntelligenceTests: XCTestCase {
     }
 
     func testANewTakesCoverWaitsForItsTakeThePressingAndItsImage() {
-        XCTAssertTrue(AutoCoverRun.shouldStart(enabled: true, capability: .pressed))
-        XCTAssertFalse(AutoCoverRun.shouldStart(enabled: false, capability: .pressed))
+        XCTAssertTrue(AutoCoverRun.shouldStart(enabled: true, capability: .automatic), "Drawn unattended where Image Playground can")
+        XCTAssertFalse(AutoCoverRun.shouldStart(enabled: false, capability: .automatic))
         XCTAssertFalse(AutoCoverRun.shouldStart(enabled: true, capability: .unavailable(IntelligenceIssue(.appleIntelligenceOff))))
-        XCTAssertTrue(AutoCoverRun.shouldStart(enabled: true, capability: .playground), "Image Playground's Macs still get a print")
-        XCTAssertEqual(AutoCoverRun.route(for: .automatic), .generated, "Drawn unattended where Image Playground can")
-        XCTAssertEqual(AutoCoverRun.route(for: .playground), .pressed, "Image Playground's view controller needs the musician")
-        XCTAssertEqual(AutoCoverRun.route(for: .pressed), .pressed)
+        XCTAssertFalse(AutoCoverRun.shouldStart(enabled: true, capability: .playground),
+                       "Image Playground's view controller needs the musician, and nothing stands in for it")
         var run = AutoCoverRun()
         run.imageReady = true
         XCTAssertFalse(run.shouldApply)
@@ -259,7 +261,7 @@ final class StudioIntelligenceTests: XCTestCase {
         let (track, context) = try take()
         let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: coverEngine)
         await studio.refresh()
-        XCTAssertEqual(studio.coverCapability, .pressed)
+        XCTAssertEqual(studio.coverCapability, .automatic)
         let undo = UndoManager()
         undo.groupsByEvent = false
 
@@ -325,15 +327,29 @@ final class StudioIntelligenceTests: XCTestCase {
         XCTAssertNil(quiet.coverURL)
     }
 
+    func testWhereImagePlaygroundNeedsTheMusicianANewTakeGetsNoCover() async throws {
+        let (track, context) = try take()
+        let playground = CoverEngine(prepare: { .playground }, direct: { _, _ in StudioIntelligenceTests.direction },
+                                     generate: { _, _, limit in StudioIntelligenceTests.drawing(limit: limit) })
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: playground)
+        await studio.refresh()
+        studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, in: context)
+        XCTAssertNil(studio.autoCover, "No unattended Apple generation here, so nothing is made")
+        studio.followRender(state: .completed, take: track, brief: renderBrief, enabled: true, in: context)
+        try await Task.sleep(for: .milliseconds(1_200))
+        XCTAssertNil(track.coverURL, "and no stand-in sleeve goes on the take")
+        XCTAssertTrue(coverFiles.isEmpty)
+    }
+
     func testASecondRenderBeforeTheImageIsReadyNeverPutsItOnTheWrongTake() async throws {
         let (first, context) = try take()
         let second = try addTake("second", to: context)
-        let slow = CoverEngine(prepare: { .pressed },
-                               direct: { brief, _ in
+        let slow = CoverEngine(prepare: { .automatic },
+                               direct: { _, _ in
                                    try await Task.sleep(for: .milliseconds(600))
-                                   return CoverSpec.fallback(for: brief)
+                                   return StudioIntelligenceTests.direction
                                },
-                               generate: { _, _, _ in AsyncThrowingStream { $0.finish() } })
+                               generate: { _, _, limit in StudioIntelligenceTests.drawing(limit: limit) })
         let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: slow)
         await studio.refresh()
         studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, in: context)
@@ -388,6 +404,27 @@ final class StudioIntelligenceTests: XCTestCase {
         undo.undo()
         XCTAssertFalse(undo.canRedo, "A step that couldn't happen registers no redo")
         XCTAssertTrue(coverFiles.isEmpty, "and writes nothing")
+    }
+
+    func testStatusIsCheckedAgainWhileAppleIntelligenceGetsReady() async {
+        let ready = Flag(false)
+        let engine = CoverEngine(prepare: { ready.value ? .playground : .unavailable(IntelligenceIssue(.modelNotReady)) },
+                                 direct: { _, _ in StudioIntelligenceTests.direction },
+                                 generate: { _, _, limit in StudioIntelligenceTests.drawing(limit: limit) })
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: engine)
+        await studio.refresh()
+        XCTAssertTrue(studio.awaitsReadiness)
+        let following = Task { await studio.followReadiness(every: .milliseconds(20)) }
+        ready.value = true
+        await following.value
+        XCTAssertEqual(studio.coverCapability, .playground, "Caught up without the app being reactivated")
+        XCTAssertFalse(studio.awaitsReadiness, "and stopped checking once it cleared up")
+
+        let off = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: CoverEngine(
+            prepare: { .unavailable(IntelligenceIssue(.appleIntelligenceOff)) }, direct: { _, _ in StudioIntelligenceTests.direction },
+            generate: { _, _, limit in StudioIntelligenceTests.drawing(limit: limit) }))
+        await off.refresh()
+        XCTAssertFalse(off.awaitsReadiness, "Off waits for the musician, not a timer")
     }
 
     func testCoverEachTakeIsRemembered() throws {

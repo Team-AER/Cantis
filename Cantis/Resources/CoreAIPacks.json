@@ -1,0 +1,278 @@
+{
+  "formatVersion": 1,
+  "packs": {
+    "base": {
+      "repo": "Team-AER/ace-step-v1.5-base-mlx",
+      "revision": "0404f1d9630d73b2aa4120140ba797d7cdff284f",
+      "files": [
+        {
+          "path": "dit/CoreAIDecoder/manifest.json",
+          "bytes": 3423,
+          "sha256": "5cd1c91659fdc9a495aefcd0c9f714e4bf52552b956f9fe9f67000bee565da0a"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "7f5824e10cf2ad7d471137a8cd4b796a902c32a0bcd569aa7a119f55e75281a7"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.mlirb",
+          "bytes": 105923,
+          "sha256": "bf9e10cccd48856b2c3926d7ba44c8b058fada2b6cc5909e5d3c8065474181e7"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "478dff68933731d5f03f0422c3c0db537e7a4ca5ff96281af02a87a1e098e822"
+        },
+        {
+          "path": "dit/CoreAIConditioner/manifest.json",
+          "bytes": 106,
+          "sha256": "e04c24de4eebf7faadd14d1acc86247bb46a15f455b9ccfee23d01f0847e133d"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "27ce9dae49967a5b57517c69a188d4260df7f2e18db9a49457a79b2a0692e82e"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.mlirb",
+          "bytes": 1638340610,
+          "sha256": "0a4eb87b8e3316d711fb71e1607d56517abf3ce0965f7e28150e211494f029af"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "b99d11ce7d433b07d1c25a31ad8aeebda9b75bd4a1a22622ae3ff8aa26c555e8"
+        },
+        {
+          "path": "dit/CoreAIConditioner/null.f32",
+          "bytes": 8192,
+          "sha256": "1c2173b51b23cc0cf0b09d816ac53b55a8ec32cd09cd06ff1ee7d367dfa3a66e"
+        },
+        {
+          "path": "text/CoreAITextEncoder/manifest.json",
+          "bytes": 319,
+          "sha256": "85a37aa781823947a9d55d2ee41dc44fcf047b66e4bf8420da031dec11fe5917"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "3674ebf7efb382bbf9152e27455cde91135ca010069289eab275d48dd8ae25ad"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.mlirb",
+          "bytes": 1192777647,
+          "sha256": "65740dae102d2c81976031d5a028516103c45fb8ca943b12beb210c09758dbdc"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "18739759937e88d8bd4a9ac8d572b9ffd4bb925914bb28e20caf093da5ae8bd7"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/manifest.json",
+          "bytes": 106,
+          "sha256": "728e14b1a840be5b617b24cf6f1415514ec54f46b18653a021a7fb8d78e2301d"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "b529091ecc702404b39fe7441897d307fbe1da936aeeb69c51e2d51327750b6c"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.mlirb",
+          "bytes": 341902690,
+          "sha256": "40e8333934b1608b1f5e6dd2a9721d36f23628004e49a376abe4d333e9ffc6e5"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "3fd518859a7ebb346d115e6a10d80b03e931c6968916e432285feadc5df6b406"
+        }
+      ]
+    },
+    "sft": {
+      "repo": "Team-AER/ace-step-v1.5-sft-mlx",
+      "revision": "69db13c9e9b48f45747088f2f072b2edfa9ed294",
+      "files": [
+        {
+          "path": "dit/CoreAIDecoder/manifest.json",
+          "bytes": 3423,
+          "sha256": "5cd1c91659fdc9a495aefcd0c9f714e4bf52552b956f9fe9f67000bee565da0a"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "7f5824e10cf2ad7d471137a8cd4b796a902c32a0bcd569aa7a119f55e75281a7"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.mlirb",
+          "bytes": 105923,
+          "sha256": "bf9e10cccd48856b2c3926d7ba44c8b058fada2b6cc5909e5d3c8065474181e7"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "478dff68933731d5f03f0422c3c0db537e7a4ca5ff96281af02a87a1e098e822"
+        },
+        {
+          "path": "dit/CoreAIConditioner/manifest.json",
+          "bytes": 106,
+          "sha256": "d72ece8b84ea1406350d42154a9a9ce5fc6929bce226dcad2721b0ac9fb81d03"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "025115a4a70ec0fc81386be19959f331cef8c7e6b9d6e6379f7a4f0c0576d4e0"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.mlirb",
+          "bytes": 1638340594,
+          "sha256": "72a63c36dcd746d80abb7d5721e213f5bda0ce37d508b3905e625269e34a6f45"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "05a0062c1248ec815ce988d3c27b5e8925518a4632458e84cf5098cfd54921ab"
+        },
+        {
+          "path": "dit/CoreAIConditioner/null.f32",
+          "bytes": 8192,
+          "sha256": "523f94d90c10bb0b6a60aa54a1521c69a47e4ff8e25c0da6774e479b45a76414"
+        },
+        {
+          "path": "text/CoreAITextEncoder/manifest.json",
+          "bytes": 319,
+          "sha256": "85a37aa781823947a9d55d2ee41dc44fcf047b66e4bf8420da031dec11fe5917"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "3674ebf7efb382bbf9152e27455cde91135ca010069289eab275d48dd8ae25ad"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.mlirb",
+          "bytes": 1192777647,
+          "sha256": "65740dae102d2c81976031d5a028516103c45fb8ca943b12beb210c09758dbdc"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "18739759937e88d8bd4a9ac8d572b9ffd4bb925914bb28e20caf093da5ae8bd7"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/manifest.json",
+          "bytes": 106,
+          "sha256": "728e14b1a840be5b617b24cf6f1415514ec54f46b18653a021a7fb8d78e2301d"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "b529091ecc702404b39fe7441897d307fbe1da936aeeb69c51e2d51327750b6c"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.mlirb",
+          "bytes": 341902690,
+          "sha256": "40e8333934b1608b1f5e6dd2a9721d36f23628004e49a376abe4d333e9ffc6e5"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "3fd518859a7ebb346d115e6a10d80b03e931c6968916e432285feadc5df6b406"
+        }
+      ]
+    },
+    "turbo": {
+      "repo": "Team-AER/ace-step-v1.5-mlx",
+      "revision": "202177219eb26581cb1163a00d1d4c9790bf90dd",
+      "files": [
+        {
+          "path": "dit/CoreAIDecoder/manifest.json",
+          "bytes": 3423,
+          "sha256": "5cd1c91659fdc9a495aefcd0c9f714e4bf52552b956f9fe9f67000bee565da0a"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "7f5824e10cf2ad7d471137a8cd4b796a902c32a0bcd569aa7a119f55e75281a7"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.mlirb",
+          "bytes": 105923,
+          "sha256": "bf9e10cccd48856b2c3926d7ba44c8b058fada2b6cc5909e5d3c8065474181e7"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "478dff68933731d5f03f0422c3c0db537e7a4ca5ff96281af02a87a1e098e822"
+        },
+        {
+          "path": "dit/CoreAIConditioner/manifest.json",
+          "bytes": 106,
+          "sha256": "2d8ccc9d6469dbe2bbeeb2ff6317461e178ddc20dd1e904c2adc4059c1fd706f"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "e4e70f009c29cddc4625ce70bcd25a9eb12ae3cb48b238914a26a632d8c97a48"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.mlirb",
+          "bytes": 1638340587,
+          "sha256": "69c1d570e1953a19d3ad506fe661e3d967a9d9179d4393b69ad60afdcc540890"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "ca77121e7ea54bb8e4206b408605fd81845b1c7f2b648ad86457da6467c8c448"
+        },
+        {
+          "path": "dit/CoreAIConditioner/null.f32",
+          "bytes": 8192,
+          "sha256": "523f94d90c10bb0b6a60aa54a1521c69a47e4ff8e25c0da6774e479b45a76414"
+        },
+        {
+          "path": "text/CoreAITextEncoder/manifest.json",
+          "bytes": 319,
+          "sha256": "85a37aa781823947a9d55d2ee41dc44fcf047b66e4bf8420da031dec11fe5917"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "3674ebf7efb382bbf9152e27455cde91135ca010069289eab275d48dd8ae25ad"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.mlirb",
+          "bytes": 1192777647,
+          "sha256": "65740dae102d2c81976031d5a028516103c45fb8ca943b12beb210c09758dbdc"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "18739759937e88d8bd4a9ac8d572b9ffd4bb925914bb28e20caf093da5ae8bd7"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/manifest.json",
+          "bytes": 106,
+          "sha256": "728e14b1a840be5b617b24cf6f1415514ec54f46b18653a021a7fb8d78e2301d"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "b529091ecc702404b39fe7441897d307fbe1da936aeeb69c51e2d51327750b6c"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.mlirb",
+          "bytes": 341902690,
+          "sha256": "40e8333934b1608b1f5e6dd2a9721d36f23628004e49a376abe4d333e9ffc6e5"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "3fd518859a7ebb346d115e6a10d80b03e931c6968916e432285feadc5df6b406"
+        }
+      ]
+    }
+  }
+}

@@ -69,7 +69,7 @@ struct ModelSettingsView: View {
 
     private var customList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Custom Models")
+            Text("Custom models")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
             VStack(spacing: 0) {
@@ -101,13 +101,11 @@ struct ModelSettingsView: View {
             // Name + description
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(variant.shortName + " · " + variant.studioRole)
+                    Text(variant.plainName)
                         .font(.body.weight(.medium))
-                    if isActive {
-                        StudioMark(title: "Selected", systemImage: "smallcircle.filled.circle")
-                    }
+                    if isActive { selectedMark }
                 }
-                Text(rowSubtitle(variant: variant, downloaded: downloaded, downloading: isDownloading))
+                Text(variant.summary + " " + rowSubtitle(variant: variant, downloaded: downloaded, downloading: isDownloading))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -129,6 +127,14 @@ struct ModelSettingsView: View {
         .contentShape(Rectangle())
     }
 
+    /// The model new takes use, marked as a menu marks its choice.
+    private var selectedMark: some View {
+        Image(systemName: "checkmark")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(StudioPalette.ink)
+            .accessibilityLabel("Selected")
+    }
+
     private func rowDotColor(downloaded: Bool, downloading: Bool) -> Color {
         if downloading  { return StudioPalette.cobalt }
         if downloaded   { return StudioPalette.ink.opacity(0.7) }
@@ -137,11 +143,19 @@ struct ModelSettingsView: View {
 
     private func rowSubtitle(variant: DiTVariant, downloaded: Bool, downloading: Bool) -> String {
         if downloading {
-            return "Downloading \(Int(engine.downloadProgress * 100))%…"
+            let subject = engine.packStage == nil ? "Downloading" : engine.packStage == .checking ? "Checking the Core AI pack" : "Downloading the Core AI pack"
+            return subject + " \(Int(engine.downloadProgress * 100))%…"
         }
-        if downloaded { return "Downloaded" }
+        if downloaded {
+            switch engine.packOffer(for: variant) {
+            case .download: return "Downloaded. Core AI pack not downloaded yet."
+            case .update: return "Downloaded. A newer Core AI pack is available."
+            case .unavailable: return "Downloaded. Its Core AI pack isn’t available to download yet."
+            case .repair, .none: return "Downloaded."
+            }
+        }
         let request = ModelDownloadRequest(variant: variant, customModel: nil, engine: engine)
-        return request.remainingBytes == 0 ? "Files ready to connect" : "\(request.downloadSize) to download"
+        return request.remainingBytes == 0 ? "Files ready to connect." : "\(request.downloadSize) to download."
     }
 
     @ViewBuilder
@@ -161,6 +175,14 @@ struct ModelSettingsView: View {
                 if settings.activeCustomModelID != nil || settings.ditVariant != variant {
                     Button("Use this model") { _ = settings.selectModel(variant, engine: engine) }
                 }
+                if let title = CoreAIPackDownloadButton.title(for: engine.packOffer(for: variant)) {
+                    Button {
+                        Task { await engine.downloadCoreAIPack(for: variant) }
+                    } label: {
+                        Label(title, systemImage: "arrow.down.circle")
+                    }
+                    .disabled(!engine.canBeginModelOperation)
+                }
                 Button {
                     pendingRedownload = variant
                 } label: {
@@ -179,7 +201,7 @@ struct ModelSettingsView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Manage \(variant.shortName)")
+            .help("Manage the \(variant.modelName)")
             .disabled(!engine.canBeginModelOperation)
         }
     }
@@ -193,7 +215,7 @@ struct ModelSettingsView: View {
         }
         .controlSize(.small)
         .disabled(!engine.canBeginModelOperation)
-        .accessibilityLabel(action + " for " + variant.shortName)
+        .accessibilityLabel(action + " the " + variant.modelName)
     }
 
     // MARK: - Custom row
@@ -213,15 +235,7 @@ struct ModelSettingsView: View {
                 HStack(spacing: 6) {
                     Text(model.displayName)
                         .font(.body.weight(.medium))
-                    if isActive {
-                        StudioMark(title: "Selected", systemImage: "smallcircle.filled.circle")
-                    }
-                    Text("base: \(model.baseVariant.rawValue)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(.quaternary.opacity(0.4), in: Capsule())
+                    if isActive { selectedMark }
                 }
                 Text(customRowSubtitle(model: model, downloaded: downloaded, downloading: isDownloading))
                     .font(.caption)
@@ -259,16 +273,17 @@ struct ModelSettingsView: View {
     }
 
     private func customRowSubtitle(model: CustomModel, downloaded: Bool, downloading: Bool) -> String {
+        let base = "Based on " + model.baseVariant.plainName
         if downloading {
             return "Downloading \(Int(engine.downloadProgress * 100))%…"
         }
         if downloaded {
-            return "Downloaded · \(model.sourceDescription)"
+            return "\(base) · \(model.sourceDescription)"
         }
         if case .localFolder = model.source {
-            return "Folder missing required files — \(model.sourceDescription)"
+            return "Folder is missing files · \(model.sourceDescription)"
         }
-        return "Not downloaded — \(model.sourceDescription)"
+        return "\(base) · Not downloaded · \(model.sourceDescription)"
     }
 
     @ViewBuilder
@@ -337,11 +352,11 @@ struct ModelSettingsView: View {
     // MARK: - Helpers
 
     private func deleteMessage(for variant: DiTVariant) -> String {
-        "Removes " + variant.shortName + " from this Mac. Files shared with other installed models stay available."
+        "Removes the " + variant.modelName + " from this Mac. Files shared with other installed models stay available."
     }
 
     private func redownloadMessage(for variant: DiTVariant) -> String {
-        "Removes " + variant.shortName + " and downloads it again. Files shared with other installed models stay available."
+        "Removes the " + variant.modelName + " and downloads it again. Files shared with other installed models stay available."
     }
 }
 
@@ -396,7 +411,7 @@ private struct VariantModelDialogs: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
-                pendingDelete.map { "Delete \($0.displayName)?" } ?? "",
+                pendingDelete.map { "Delete the \($0.modelName)?" } ?? "",
                 isPresented: Binding(
                     get: { pendingDelete != nil },
                     set: { if !$0 { pendingDelete = nil } }
@@ -411,7 +426,7 @@ private struct VariantModelDialogs: ViewModifier {
                 Text(deleteMessage(variant))
             }
             .confirmationDialog(
-                pendingRedownload.map { "Redownload \($0.displayName)?" } ?? "",
+                pendingRedownload.map { "Redownload the \($0.modelName)?" } ?? "",
                 isPresented: Binding(
                     get: { pendingRedownload != nil },
                     set: { if !$0 { pendingRedownload = nil } }

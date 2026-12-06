@@ -224,18 +224,11 @@ final class LyricWriterTests: XCTestCase {
 }
 
 final class CoverConceptTests: XCTestCase {
-    func testPromptCarriesBriefTagsAndLyricExcerpt() {
-        let brief = CoverBrief(description: "rain on a night bus", tags: ["lofi", "jazz"],
-                               lyrics: "[verse]\nRain draws maps along the glass\n[chorus]\nStay a while", title: "Night bus")
-        let prompt = CoverConceptPrompt.make(brief)
-        XCTAssertTrue(prompt.contains("Song description: rain on a night bus"))
-        XCTAssertTrue(prompt.contains("Style: lofi, jazz"))
-        XCTAssertTrue(prompt.contains("Rain draws maps along the glass\nStay a while"))
-        XCTAssertFalse(prompt.contains("[verse]"), "Section tags are not part of the picture")
-        XCTAssertTrue(CoverConceptPrompt.instructions.contains("never include text"))
-        XCTAssertTrue(CoverConceptPrompt.instructions.contains("Never describe people"))
+    func testLyricExcerptDropsSectionTagsAndStaysShort() {
+        let excerpt = CoverSpecPrompt.lyricExcerpt("[verse]\nRain draws maps along the glass\n[chorus]\nStay a while")
+        XCTAssertEqual(excerpt, "Rain draws maps along the glass\nStay a while", "Section tags are not part of the picture")
         let long = String(repeating: "A line of lyrics here\n", count: 100)
-        XCTAssertLessThanOrEqual(CoverConceptPrompt.lyricExcerpt(long).count, 420)
+        XCTAssertLessThanOrEqual(CoverSpecPrompt.lyricExcerpt(long).count, 420)
     }
 
     func testSanitizingRemovesLetteringPeopleAndFiller() {
@@ -253,15 +246,6 @@ final class CoverConceptTests: XCTestCase {
         XCTAssertEqual(kept, ["of a neon city at night", "Rain on a dark window", "glowing violet haze", "a low magenta sun"])
     }
 
-    func testTooFewPhrasesAreToppedUpFromTheBrief() {
-        let brief = CoverBrief(description: "", tags: ["cinematic"])
-        let concept = CoverConcept(sanitizing: ["a portrait of the singer"], brief: brief)
-        XCTAssertGreaterThanOrEqual(concept.phrases.count, 2)
-        XCTAssertTrue(concept.phrases.contains("a vast mountain valley at dawn"))
-        XCTAssertEqual(CoverConcept.fallback(for: CoverBrief(description: "", tags: ["synth"])),
-                       CoverConcept.fallback(for: CoverBrief(description: "", tags: ["synth"])), "Stable for a brief")
-        XCTAssertEqual(CoverConcept(phrases: ["a", "b"]).summary, "a · b")
-    }
 }
 
 @MainActor
@@ -278,13 +262,14 @@ final class CoverArtistTests: XCTestCase {
                                  subject: "a pale moon", caption: "a pale moon on still water", phrases: ["mist", "a pale moon"])
 
     private func engine(capability: CoverArtist.Capability, directions: Counter = Counter(), draws: Bool = true,
-                        failure: IntelligenceIssue? = nil, directionFailure: IntelligenceIssue? = nil) -> CoverEngine {
+                        failure: IntelligenceIssue? = nil, directionFailure: IntelligenceIssue? = nil,
+                        failsWhile failing: Flag = Flag(true)) -> CoverEngine {
         let picture = CoverEngine.Image(image: image())
         let spec = spec
         return CoverEngine(prepare: { capability },
                            direct: { _, steering in
                                directions.increment()
-                               if let directionFailure { throw directionFailure }
+                               if let directionFailure, failing.value { throw directionFailure }
                                return steering.trimmedNudge.isEmpty ? spec : CoverSpec(motif: .sea, composition: .horizon, palette: .tide,
                                                                                         texture: .grain, mood: .bright, caption: "the sea")
                            },
@@ -302,9 +287,9 @@ final class CoverArtistTests: XCTestCase {
         for _ in 0..<1_000 where artist.isWorking { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
-    func testDirectsThenPressesCandidates() async {
+    func testDirectsThenDrawsCandidatesAndTryAgainDrawsAFreshRound() async {
         let directions = Counter()
-        let artist = CoverArtist(engine: engine(capability: .pressed, directions: directions))
+        let artist = CoverArtist(engine: engine(capability: .automatic, directions: directions))
         await artist.prepare()
         artist.make(CoverBrief(description: "ambient", title: "Still"))
         XCTAssertEqual(artist.state, .directing)
@@ -312,24 +297,23 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertEqual(artist.state, .finished)
         XCTAssertEqual(artist.spec, spec)
         XCTAssertEqual(artist.candidates.count, CoverArtist.candidateCount)
-        XCTAssertTrue(artist.candidates.allSatisfy { $0.source == .pressed && $0.image.width == CoverPress.side })
-        XCTAssertEqual(Set(artist.candidates.map(\.seed)).count, CoverArtist.candidateCount, "Each candidate has its own seed")
-        XCTAssertEqual(Set(artist.candidates.map(\.variant)).count, CoverPress.variants, "and the composition moves")
-        let firstSeeds = artist.candidates.map(\.seed)
+        XCTAssertTrue(artist.candidates.allSatisfy { $0.source == .generated })
+        let firstSource = artist.plan?.source
 
         artist.tryAgain()
         await waitWhileWorking(artist)
-        XCTAssertNotEqual(artist.candidates.map(\.seed), firstSeeds, "Trying again presses fresh seeds")
+        XCTAssertEqual(artist.candidates.count, CoverArtist.candidateCount)
+        XCTAssertNotEqual(artist.plan?.source.seed, firstSource?.seed, "Trying again starts from a fresh sleeve")
         XCTAssertEqual(directions.value, 1, "from the same direction")
     }
 
-    func testSteeringRepressesAndANudgeDirectsAgain() async {
+    func testSteeringRedrawsAndANudgeDirectsAgain() async {
         let directions = Counter()
-        let artist = CoverArtist(engine: engine(capability: .pressed, directions: directions))
+        let artist = CoverArtist(engine: engine(capability: .automatic, directions: directions))
         artist.make(CoverBrief(description: "ambient"))
         await waitWhileWorking(artist)
         artist.steer(CoverSteering(palette: .emberGlow, texture: .riso))
-        XCTAssertEqual(artist.state, .pressing, "Chips press again at once")
+        XCTAssertEqual(artist.state, .generating, "Chips draw again at once")
         await waitWhileWorking(artist)
         XCTAssertEqual(artist.spec?.palette, .emberGlow)
         XCTAssertEqual(artist.spec?.texture, .riso)
@@ -345,31 +329,17 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertEqual(artist.spec?.palette, .emberGlow, "The musician's chips still win")
     }
 
-    func testRemixKeepsTheCompositionAndVariesTheDetails() async {
-        let artist = CoverArtist(engine: engine(capability: .pressed))
-        artist.make(CoverBrief(description: "ambient"))
-        await waitWhileWorking(artist)
-        let chosen = artist.candidates[1]
-        artist.remix(candidate: chosen)
-        await waitWhileWorking(artist)
-        XCTAssertEqual(artist.candidates.first, chosen)
-        XCTAssertEqual(artist.candidates.count, CoverArtist.candidateCount)
-        XCTAssertTrue(artist.candidates.allSatisfy { $0.variant == chosen.variant && $0.spec == chosen.spec })
-        XCTAssertEqual(Set(artist.candidates.map(\.seed)).count, CoverArtist.candidateCount)
-    }
-
-    func testAutomaticDrawsIntoTheCrateFromThePressedSleeve() async {
+    func testAutomaticDrawsIntoTheCrateFromTheSourceSleeve() async {
         let artist = CoverArtist(engine: engine(capability: .automatic))
         await artist.prepare()
         XCTAssertEqual(artist.route, .generated, "Image generation is the default where it works")
         artist.make(CoverBrief(description: "ambient", title: "Still"))
         await waitWhileWorking(artist)
         XCTAssertEqual(artist.state, .finished)
-        XCTAssertEqual(artist.source?.width, CoverPress.side, "Image Playground starts from a Cantis pressed sleeve")
+        XCTAssertEqual(artist.source?.width, CoverPress.side, "Image Playground starts from a sleeve laid out by the press")
         XCTAssertEqual(artist.candidates.count, CoverArtist.candidateCount)
         XCTAssertTrue(artist.candidates.allSatisfy { $0.source == .generated })
         XCTAssertEqual(artist.candidates.first?.image.width, 64, "Covers arrive as drawn: the studio print finish is off by default")
-        XCTAssertNil(artist.note)
         XCTAssertNotNil(artist.plan)
 
         let drawn = artist.candidates.map(\.id)
@@ -384,35 +354,16 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertEqual(artist.candidates.first?.image.width, 64)
     }
 
-    func testImageGenerationThatCantWorkFallsBackToPrintsWithANote() async {
-        let artist = CoverArtist(engine: engine(capability: .automatic, failure: IntelligenceIssue(.imagesNotSupported)))
-        artist.make(CoverBrief(description: "ambient"))
-        await waitWhileWorking(artist)
-        XCTAssertEqual(artist.state, .finished)
-        XCTAssertEqual(artist.route, .pressed)
-        XCTAssertEqual(artist.note, CoverArtist.fallbackNote)
-        XCTAssertTrue(artist.candidates.allSatisfy { $0.source == .pressed })
-        XCTAssertEqual(artist.candidates.count, CoverArtist.candidateCount)
-
-        let once = CoverArtist(engine: engine(capability: .automatic, failure: IntelligenceIssue(.imagesNeedPerson)))
-        once.make(CoverBrief(description: "ambient"))
-        await waitWhileWorking(once)
-        XCTAssertEqual(once.issue?.kind, .imagesNeedPerson, "A failure about this cover says so instead of falling back")
-    }
-
-    func testStudioPrintsSayWhyInOneLine() async {
-        let artist = CoverArtist(engine: engine(capability: .pressed))
-        artist.make(CoverBrief(description: "ambient"))
-        await waitWhileWorking(artist)
-        XCTAssertEqual(artist.route, .pressed)
-        XCTAssertEqual(artist.note, CoverArtist.pressedNote)
-
-        let unattended = CoverArtist(engine: engine(capability: .playground))
-        await unattended.prepare()
-        unattended.make(CoverBrief(description: "ambient"), route: unattended.capability.unattendedRoute)
-        await waitWhileWorking(unattended)
-        XCTAssertEqual(unattended.route, .pressed, "A new take's cover is a print where Image Playground needs hands")
-        XCTAssertNil(unattended.note, "and is not explained as a missing feature")
+    func testImageGenerationThatFailsShowsItsIssueWithTryAgain() async {
+        for kind in [IntelligenceIssue.Kind.imagesNotSupported, .imagesNeedPerson] {
+            let artist = CoverArtist(engine: engine(capability: .automatic, failure: IntelligenceIssue(kind)))
+            artist.make(CoverBrief(description: "ambient"))
+            await waitWhileWorking(artist)
+            XCTAssertEqual(artist.issue?.kind, kind, "Nothing stands in for a drawing that failed")
+            XCTAssertEqual(artist.route, .generated)
+            XCTAssertTrue(artist.candidates.isEmpty)
+            XCTAssertTrue(artist.canTryAgain)
+        }
     }
 
     func testImagePlaygroundIsSeededAndAFreshControllerFollowsSteering() async {
@@ -447,29 +398,86 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertEqual(artist.state, .finished)
     }
 
-    func testAFailedDirectionStillDrawsFromTheTake() async {
-        let refusal = IntelligenceIssue(.failed, message: "The model declined this brief.")
+    func testAFailedDirectionShowsItsIssueAndTryAgainDirectsAgain() async {
+        let refusal = IntelligenceIssue(.refusal)
         let brief = CoverBrief(description: "rain on a night bus", tags: ["lofi"], title: "Night bus")
+        for capability in [CoverArtist.Capability.playground, .automatic] {
+            let directions = Counter()
+            let failing = Flag(true)
+            let artist = CoverArtist(engine: engine(capability: capability, directions: directions, directionFailure: refusal,
+                                                    failsWhile: failing))
+            await artist.prepare()
+            artist.make(brief)
+            await waitWhileWorking(artist)
+            XCTAssertEqual(artist.issue, refusal, "\(capability): no direction is invented when Apple Intelligence declines")
+            XCTAssertNil(artist.spec)
+            XCTAssertNil(artist.plan, "Image Playground isn't seeded without a direction")
+            XCTAssertTrue(artist.candidates.isEmpty)
+            XCTAssertTrue(artist.canTryAgain)
 
-        let playground = CoverArtist(engine: engine(capability: .playground, directionFailure: refusal))
-        await playground.prepare()
-        playground.make(brief)
-        for _ in 0..<500 where playground.state != .inPlayground { try? await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(playground.state, .inPlayground, "Image Playground has no Try again: a refusal mustn't end the session")
-        XCTAssertEqual(playground.spec, CoverSpec.fallback(for: brief))
-        XCTAssertNotNil(playground.plan)
+            failing.value = false
+            artist.tryAgain()
+            XCTAssertEqual(artist.state, .directing, "Try again asks Apple Intelligence again")
+            for _ in 0..<500 where artist.isWorking || artist.state == .idle { try? await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(directions.value, 2)
+            XCTAssertEqual(artist.spec, spec)
+            XCTAssertEqual(artist.state, capability == .playground ? .inPlayground : .finished)
+        }
+    }
 
-        let automatic = CoverArtist(engine: engine(capability: .automatic, directionFailure: refusal))
-        automatic.make(brief)
-        await waitWhileWorking(automatic)
-        XCTAssertEqual(automatic.state, .finished)
-        XCTAssertEqual(automatic.candidates.count, CoverArtist.candidateCount)
-        XCTAssertTrue(automatic.candidates.allSatisfy { $0.source == .generated })
+    func testTheTakesOwnWordsSayWhatToChangeRatherThanOfferTryAgain() async {
+        for kind in [IntelligenceIssue.Kind.tooLong, .unsupportedLanguage] {
+            let artist = CoverArtist(engine: engine(capability: .playground, directionFailure: IntelligenceIssue(kind)))
+            await artist.prepare()
+            artist.make(CoverBrief(description: "ambient"))
+            await waitWhileWorking(artist)
+            XCTAssertEqual(artist.issue?.kind, kind)
+            XCTAssertFalse(artist.canTryAgain, "\(kind): asking again with the same words can't work")
+            XCTAssertTrue(artist.issue?.recovery?.contains("Compose") == true, "and the issue says where to change them")
+        }
+    }
 
-        let pressed = CoverArtist(engine: engine(capability: .pressed, directionFailure: refusal))
-        pressed.make(brief)
-        await waitWhileWorking(pressed)
-        XCTAssertEqual(pressed.issue, refusal, "The press needs the direction, and has Try again")
+    func testTryAgainAfterImageGenerationWentAwayChecksTheDeviceAgain() async {
+        let creatorGone = Flag(false)
+        let spec = spec
+        let artist = CoverArtist(engine: CoverEngine(
+            prepare: { creatorGone.value ? .playground : .automatic },
+            direct: { _, _ in spec },
+            generate: { _, _, _ in AsyncThrowingStream { $0.finish(throwing: IntelligenceIssue(.imagesNotSupported)) } }))
+        await artist.prepare()
+        artist.make(CoverBrief(description: "ambient"))
+        await waitWhileWorking(artist)
+        XCTAssertEqual(artist.issue?.kind, .imagesNotSupported)
+        XCTAssertTrue(artist.canTryAgain)
+
+        creatorGone.value = true
+        artist.tryAgain()
+        for _ in 0..<500 where artist.state != .inPlayground { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(artist.capability, .playground, "The stale automatic route isn't retried")
+        XCTAssertEqual(artist.route, .playground)
+        XCTAssertEqual(artist.state, .inPlayground)
+    }
+
+    func testTryAgainChecksAgainOnceAppleIntelligenceIsOn() async {
+        let off = IntelligenceIssue(.appleIntelligenceOff)
+        let available = Flag(false)
+        let spec = spec
+        let artist = CoverArtist(engine: CoverEngine(prepare: { available.value ? .playground : .unavailable(off) },
+                                                     direct: { _, _ in spec },
+                                                     generate: { _, _, _ in AsyncThrowingStream { $0.finish() } }))
+        await artist.prepare()
+        XCTAssertFalse(artist.capability.canMake)
+        artist.make(CoverBrief(description: "ambient"))
+        await waitWhileWorking(artist)
+        XCTAssertEqual(artist.issue, off)
+        XCTAssertEqual(off.settingsURL != nil, IntelligenceSettings.url != nil, "Off says where to turn it on")
+
+        available.value = true
+        artist.tryAgain()
+        for _ in 0..<500 where artist.state != .inPlayground { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(artist.capability, .playground)
+        XCTAssertEqual(artist.route, .playground)
+        XCTAssertEqual(artist.state, .inPlayground)
     }
 
     func testAPlaygroundDrawingFinishedAfterSteeringIsDropped() async {
@@ -491,7 +499,7 @@ final class CoverArtistTests: XCTestCase {
     }
 
     func testChosenImagesAreOfferedPlainAndTreated() async {
-        let artist = CoverArtist(engine: engine(capability: .pressed))
+        let artist = CoverArtist(engine: engine(capability: .unavailable(IntelligenceIssue(.appleIntelligenceOff))))
         let photo = image()
         artist.present(chosen: photo)
         await waitWhileWorking(artist)
@@ -501,6 +509,7 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertEqual(artist.controls, [.useCover], "Nothing to steer on the musician's own image")
         XCTAssertTrue(artist.candidates.first?.image === photo, "First as it is")
         XCTAssertEqual(Set(artist.candidates.dropFirst().map(\.spec.palette)).count, CoverArtist.candidateCount - 1)
+        XCTAssertFalse(artist.canTryAgain)
     }
 
     func testUnavailableReportsItsReason() async {
@@ -511,13 +520,16 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertNil(artist.spec)
         XCTAssertTrue(artist.candidates.isEmpty)
         XCTAssertFalse(artist.capability.canMake)
+        XCTAssertFalse(artist.canTryAgain, "Not a device Cantis is for")
     }
 
     #if DEBUG
-    func testStandInDirectionUsesTheRealPress() async {
+    func testTheStandInDrawsAutomatically() async {
         let spec = try? await IntelligenceDemo.coverEngine.direct(CoverBrief(description: "", tags: ["lofi"]), .none)
         XCTAssertEqual(spec?.motif, .rain)
-        XCTAssertEqual(IntelligenceDemo.nudged(CoverSpec.fallback(for: CoverBrief(description: "")), by: "warm seaside").motif, .sea)
+        XCTAssertEqual(IntelligenceDemo.nudged(IntelligenceDemo.cannedSpec(for: CoverBrief(description: "")), by: "warm seaside").motif, .sea)
+        let capability = await IntelligenceDemo.coverEngine.prepare()
+        XCTAssertEqual(capability, .automatic, "The stand-in draws; it never stands in with prints")
     }
     #endif
 }
@@ -706,4 +718,15 @@ final class Counter: @unchecked Sendable {
     private var count = 0
     var value: Int { lock.withLock { count } }
     func increment() { lock.withLock { count += 1 } }
+}
+
+/// A switch a test flips while an engine reads it from any thread.
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on: Bool
+    init(_ on: Bool) { self.on = on }
+    var value: Bool {
+        get { lock.withLock { on } }
+        set { lock.withLock { on = newValue } }
+    }
 }
