@@ -287,7 +287,8 @@ struct MobileTakeDetail: View {
 
     @ViewBuilder private var coverCrate: some View {
         if let intelligence {
-            MobileCoverCrate(artist: intelligence.artist, selection: coverSelectionBinding, use: use, cancel: closeDesk)
+            MobileCoverCrate(artist: intelligence.artist, selection: coverSelectionBinding, use: use, cancel: closeDesk,
+                             problem: { coverError = $0 })
         }
     }
 

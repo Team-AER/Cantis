@@ -264,11 +264,15 @@ final class CoverArtist {
     }
 
     /// Takes the image the musician chose in the embedded Image Playground: given the studio print finish when that
-    /// is on, and added to the candidates. Returns the candidate to use.
+    /// is on (as drawn if the finish can't be applied), and added to the candidates. Returns the candidate to use, or
+    /// nil when the session moved on while the finish was applied (a steering chip, Close, another take), so the
+    /// drawing never lands on a run it wasn't made for.
     func adopt(playgroundImage image: CGImage) async -> Candidate? {
         guard route == .playground, let spec = spec ?? plan?.source.spec else { return nil }
         let seed = plan?.source.seed ?? 0
-        guard let finished = await Self.finish(image, spec: spec, seed: seed, studioPrint: steering.studioPrint) else { return nil }
+        let run = generation, drawnIn = revision
+        let finished = await Self.finish(image, spec: spec, seed: seed, studioPrint: steering.studioPrint)
+        guard generation == run, revision == drawnIn, route == .playground else { return nil }
         let candidate = Candidate(image: finished, source: .generated, seed: seed, variant: 0, spec: spec, original: image)
         candidates.append(candidate)
         state = .finished
@@ -399,10 +403,8 @@ final class CoverArtist {
                 for try await drawn in engine.generate(plan, source.map(CoverEngine.Image.init), Self.candidateCount) {
                     let finished = await Self.finish(drawn.image, spec: spec, seed: plan.source.seed, studioPrint: studioPrint)
                     guard self.generation == run, !Task.isCancelled else { return }
-                    if let finished {
-                        self.candidates.append(Candidate(image: finished, source: .generated, seed: plan.source.seed, variant: 0,
-                                                         spec: spec, original: drawn.image))
-                    }
+                    self.candidates.append(Candidate(image: finished, source: .generated, seed: plan.source.seed, variant: 0,
+                                                     spec: spec, original: drawn.image))
                 }
                 guard self.generation == run else { return }
                 self.state = self.candidates.isEmpty ? .failed(IntelligenceIssue(.failed, message: "Image Playground drew nothing for this cover.")) : .finished
@@ -430,8 +432,8 @@ final class CoverArtist {
         task = Task { [weak self] in
             var refinished: [Candidate] = []
             for candidate in originals {
-                guard let original = candidate.original,
-                      let image = await Self.finish(original, spec: spec, seed: candidate.seed, studioPrint: studioPrint) else { continue }
+                guard let original = candidate.original else { continue }
+                let image = await Self.finish(original, spec: spec, seed: candidate.seed, studioPrint: studioPrint)
                 refinished.append(Candidate(image: image, source: .generated, seed: candidate.seed, variant: 0, spec: spec,
                                             original: original))
             }
@@ -482,9 +484,10 @@ final class CoverArtist {
     }
 
     /// A generated image as it goes on a sleeve: with the press's ink treatment when the studio print finish is on,
-    /// otherwise as drawn.
-    private static func finish(_ image: CGImage, spec: CoverSpec, seed: UInt64, studioPrint: Bool) async -> CGImage? {
-        studioPrint ? await treated(image, spec: spec, seed: seed) : image
+    /// otherwise as drawn. A drawing the press can't treat goes on as drawn rather than being lost.
+    private static func finish(_ image: CGImage, spec: CoverSpec, seed: UInt64, studioPrint: Bool) async -> CGImage {
+        guard studioPrint else { return image }
+        return await treated(image, spec: spec, seed: seed) ?? image
     }
 
     /// Seeds follow the take, so its covers are reproducible, and move on with each Try again.

@@ -16,18 +16,21 @@ import ImagePlayground
 ///
 /// Image Playground reads its concepts and source once, when it appears, and ignores later changes (checked on macOS
 /// 27.2), so each new `revision` makes a fresh controller. On the Mac its content has one size, `macSize`, which the
-/// desk makes room for. When the musician chooses Done, the image arrives through
-/// the delegate and `onImage` gets it, decoded off the main thread; Cancel calls `onCancel`.
+/// desk makes room for. When the musician chooses Done, the image arrives through the delegate and `onImage` gets it,
+/// decoded off the main thread, and Image Playground's file is removed; a file that can't be read calls
+/// `onUnreadable` instead. Cancel calls `onCancel`.
 struct ImagePlaygroundSurface: View {
     let plan: CoverGuidance.Plan
     let source: CGImage?
     let revision: Int
     let onImage: (CGImage) -> Void
     let onCancel: () -> Void
+    /// Done's drawing couldn't be read.
+    var onUnreadable: () -> Void = {}
 
     var body: some View {
         #if canImport(ImagePlayground)
-        Embedded(plan: plan, source: source, onImage: onImage, onCancel: onCancel)
+        Embedded(plan: plan, source: source, onImage: onImage, onCancel: onCancel, onUnreadable: onUnreadable)
             .id(revision)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Image Playground")
@@ -85,18 +88,22 @@ extension ImagePlaygroundSurface {
     @MainActor final class Coordinator: NSObject, ImagePlaygroundViewController.Delegate {
         var onImage: (CGImage) -> Void
         var onCancel: () -> Void
+        var onUnreadable: () -> Void
 
-        init(onImage: @escaping (CGImage) -> Void, onCancel: @escaping () -> Void) {
+        init(onImage: @escaping (CGImage) -> Void, onCancel: @escaping () -> Void, onUnreadable: @escaping () -> Void) {
             self.onImage = onImage
             self.onCancel = onCancel
+            self.onUnreadable = onUnreadable
         }
 
         func imagePlaygroundViewController(_ imagePlaygroundViewController: ImagePlaygroundViewController, didCreateImageAt imageURL: URL) {
             Task {
                 let box = await Task.detached(priority: .userInitiated) {
-                    TakeCoverFile.load(imageURL, maxPixelSize: TakeCoverFile.maximumSide).map(ImageBox.init)
+                    // Decoded, the drawing lives in memory; Image Playground's file isn't needed again.
+                    defer { try? FileManager.default.removeItem(at: imageURL) }
+                    return TakeCoverFile.load(imageURL, maxPixelSize: TakeCoverFile.maximumSide).map(ImageBox.init)
                 }.value
-                if let image = box?.image { onImage(image) }
+                if let image = box?.image { onImage(image) } else { onUnreadable() }
             }
         }
 
@@ -146,8 +153,9 @@ extension ImagePlaygroundSurface {
         let source: CGImage?
         let onImage: (CGImage) -> Void
         let onCancel: () -> Void
+        let onUnreadable: () -> Void
 
-        func makeCoordinator() -> Coordinator { Coordinator(onImage: onImage, onCancel: onCancel) }
+        func makeCoordinator() -> Coordinator { Coordinator(onImage: onImage, onCancel: onCancel, onUnreadable: onUnreadable) }
 
         func makeNSViewController(context: Context) -> Host {
             let controller = ImagePlaygroundViewController()
@@ -160,6 +168,7 @@ extension ImagePlaygroundSurface {
         func updateNSViewController(_ host: Host, context: Context) {
             context.coordinator.onImage = onImage
             context.coordinator.onCancel = onCancel
+            context.coordinator.onUnreadable = onUnreadable
         }
 
         /// Image Playground's own size, whatever the desk proposes.
@@ -207,8 +216,9 @@ extension ImagePlaygroundSurface {
         let source: CGImage?
         let onImage: (CGImage) -> Void
         let onCancel: () -> Void
+        let onUnreadable: () -> Void
 
-        func makeCoordinator() -> Coordinator { Coordinator(onImage: onImage, onCancel: onCancel) }
+        func makeCoordinator() -> Coordinator { Coordinator(onImage: onImage, onCancel: onCancel, onUnreadable: onUnreadable) }
 
         func makeUIViewController(context: Context) -> Host {
             let controller = ImagePlaygroundViewController()
@@ -221,6 +231,7 @@ extension ImagePlaygroundSurface {
         func updateUIViewController(_ host: Host, context: Context) {
             context.coordinator.onImage = onImage
             context.coordinator.onCancel = onCancel
+            context.coordinator.onUnreadable = onUnreadable
         }
 
         /// Image Playground takes exactly the desk's frame.

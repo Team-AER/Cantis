@@ -22,9 +22,12 @@ struct MobileCoverCrate: View {
     let use: (CoverArtist.Candidate) -> Void
     /// Image Playground's Cancel closes the desk.
     var cancel: () -> Void = {}
+    /// A problem to tell the musician about, such as Image Playground's drawing that couldn't be read.
+    var problem: (String) -> Void = { _ in }
 
     var body: some View {
-        CoverCandidatePicker(artist: artist, selection: $selection, showsControls: false, onUse: use, onCancel: cancel)
+        CoverCandidatePicker(artist: artist, selection: $selection, showsControls: false, onUse: use, onCancel: cancel,
+                             onProblem: problem)
             .accessibilityIdentifier("cover-crate")
     }
 }

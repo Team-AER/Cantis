@@ -31,6 +31,9 @@ struct CoverCandidatePicker: View {
     var onUse: (CoverArtist.Candidate) -> Void
     /// Image Playground's Cancel: leaves the take as it was.
     var onCancel: () -> Void = {}
+    /// Something the musician should hear about that the artist doesn't report: Image Playground's drawing couldn't
+    /// be read. The integrator shows it where its cover problems go.
+    var onProblem: (String) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: Int?
@@ -86,7 +89,7 @@ struct CoverCandidatePicker: View {
                 // edge so its Done and the drawing in its centre are in view.
                 ScrollView(.horizontal) {
                     ImagePlaygroundSurface(plan: plan, source: artist.source, revision: artist.revision, onImage: adopt,
-                                           onCancel: onCancel)
+                                           onCancel: onCancel, onUnreadable: unreadable)
                         .frame(width: ImagePlaygroundSurface.macSize.width, height: ImagePlaygroundSurface.macSize.height)
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -95,7 +98,7 @@ struct CoverCandidatePicker: View {
                 .transition(.opacity)
                 #else
                 ImagePlaygroundSurface(plan: plan, source: artist.source, revision: artist.revision, onImage: adopt,
-                                       onCancel: onCancel)
+                                       onCancel: onCancel, onUnreadable: unreadable)
                     .transition(.opacity)
                 #endif
             } else {
@@ -121,11 +124,18 @@ struct CoverCandidatePicker: View {
 
     private func adopt(_ image: CGImage) {
         Task {
+            // Nil only when the session moved on (steering, Close) while the drawing was finished: nothing to use.
             guard let candidate = await artist.adopt(playgroundImage: image) else { return }
             selection = candidate.id
             onUse(candidate)
         }
     }
+
+    private func unreadable() {
+        onProblem(Self.unreadableDrawing)
+    }
+
+    static let unreadableDrawing = "Cantis couldn’t open Image Playground’s drawing. Choose Done again, or steer for a fresh one."
 
     // MARK: Crate
 

@@ -472,6 +472,24 @@ final class CoverArtistTests: XCTestCase {
         XCTAssertEqual(pressed.issue, refusal, "The press needs the direction, and has Try again")
     }
 
+    func testAPlaygroundDrawingFinishedAfterSteeringIsDropped() async {
+        let artist = CoverArtist(engine: engine(capability: .playground))
+        await artist.prepare()
+        artist.make(CoverBrief(description: "ambient"), steering: CoverSteering(studioPrint: true))
+        for _ in 0..<500 where artist.state != .inPlayground { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(artist.state, .inPlayground)
+
+        // Done, then a steering chip while the studio print finish is still being applied.
+        let adopting = Task { await artist.adopt(playgroundImage: image()) }
+        await Task.yield()
+        artist.steer(CoverSteering(palette: .emberGlow, studioPrint: true))
+        let adopted = await adopting.value
+        XCTAssertNil(adopted, "The drawing belonged to the controller the chip replaced")
+        XCTAssertTrue(artist.candidates.isEmpty)
+        for _ in 0..<500 where artist.state != .inPlayground { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(artist.state, .inPlayground, "Image Playground draws again from the steered sleeve")
+    }
+
     func testChosenImagesAreOfferedPlainAndTreated() async {
         let artist = CoverArtist(engine: engine(capability: .pressed))
         let photo = image()

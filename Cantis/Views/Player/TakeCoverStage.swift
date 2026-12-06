@@ -191,7 +191,8 @@ struct TakeCoverStage: View {
 
     private var playground: some View {
         CoverCandidatePicker(artist: artist, selection: Bindable(session).selection, showsControls: false,
-                             showsCaption: false, onUse: intelligence.use, onCancel: intelligence.cancelCover)
+                             showsCaption: false, onUse: intelligence.use, onCancel: intelligence.cancelCover,
+                             onProblem: { session.problem = $0 })
     }
 
     /// The take's jacket, with the chosen candidate developing over its print or current cover.
