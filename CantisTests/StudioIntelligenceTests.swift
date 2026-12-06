@@ -561,6 +561,7 @@ final class IntelligenceIssueMappingTests: XCTestCase {
     #if canImport(FoundationModels)
     func testLanguageModelErrorsBecomeIssues() {
         func kind(_ error: any Error) -> IntelligenceIssue.Kind? { IntelligenceIssue.from(languageModelError: error)?.kind }
+        #if compiler(>=6.4) // `LanguageModelError` is in the 27 SDKs; the macOS 26 toolchain (Swift 6.3) lacks it.
         if #available(macOS 27.0, *) {
             XCTAssertEqual(kind(LanguageModelError.contextSizeExceeded(.init(contextSize: 4096, tokenCount: 5000, debugDescription: "long"))), .tooLong)
             XCTAssertEqual(kind(LanguageModelError.guardrailViolation(.init(debugDescription: "unsafe"))), .guardrail)
@@ -570,6 +571,7 @@ final class IntelligenceIssueMappingTests: XCTestCase {
                            .unsupportedLanguage)
             XCTAssertEqual(kind(LanguageModelError.timeout(.init(debugDescription: "late"))), .busy)
         }
+        #endif
         let context = LanguageModelSession.GenerationError.Context(debugDescription: "test")
         XCTAssertEqual(kind(LanguageModelSession.GenerationError.exceededContextWindowSize(context)), .tooLong)
         XCTAssertEqual(kind(LanguageModelSession.GenerationError.guardrailViolation(context)), .guardrail)
