@@ -4,7 +4,7 @@
 
 ![iPhone simulator screens showing Compose, an active render, browsing, playback, the track inspector and a saved brief after a failed take](mobile-storyboard/session/iphone-storyboard.jpg)
 
-1. **Write.** Start with a brief or tap a printed jacket. Neon Drive fills the field and selects 30 seconds. All presets opens the full browser. The tab bar holds Compose, Library and Mix. The model status beside *Compose studio.* opens Models, and a missing model sends the musician to setup with the draft saved. Once the masthead scrolls away a compact title replaces it under the status bar. With Style & lyrics or Advanced open, a dock above the tabs keeps the length, model and Generate in reach.
+1. **Write.** Start with a brief or tap a printed jacket. Piano Sonata fills the field and selects 30 seconds. All presets opens the full browser. The tab bar holds Compose, Library and Mix. The model status beside *Compose studio.* opens Models, and a missing model sends the musician to setup with the draft saved. Once the masthead scrolls away a compact title replaces it under the status bar. With Style & lyrics or Advanced open, a dock above the tabs keeps the length, model and Generate in reach.
 2. **Render.** The pressing sits above the brief. Its length, current stage, measured percentage and Cancel stay together. The activity above the tabs returns to the take.
 3. **Browse.** Takes appear as a two-column sleeve collection. An empty Library offers Open Compose. Recordings can be imported from Files and used as references.
 4. **Listen.** The chosen sleeve opens into the player above the recorded waveform. Drag the pink cursor to seek. Back returns to the collection.

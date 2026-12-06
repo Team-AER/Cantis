@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-autorender`: writes a brief and starts a demo render two seconds after launch. With
 ///   `--ui-render-check` (see `RenderCheck`) it presses one 15-second take with the real model instead.
 /// - `--ui-demo-renders <n>`: presses n takes one after another (with `--ui-demo-autorender`).
+/// - `--ui-demo-starter <n>`: the renders write the nth bundled starter, as the Compose shelf shows them (1 is Piano
+///   Sonata), at its own length, instead of the demo briefs. With `--ui-render-check` it hears a starter for real.
 /// - `--ui-demo-autocancel`: cancels the first render partway through.
 /// - `--ui-demo-library`: opens Library before the renders, so takes land on its shelf.
 /// - `--ui-demo-page <compose|sounds|library|recordings|mix>`: opens a page after any renders.
@@ -109,10 +111,16 @@ enum DemoDriver {
             let count = max(1, value(after: "--ui-demo-renders").flatMap(Int.init) ?? 1)
             for index in 0..<count {
                 try? await Task.sleep(for: .seconds(2))
-                let brief = briefs[index % briefs.count]
-                draft.prompt = brief.0
-                draft.tags = brief.1
-                if CantisApp.isRenderCheck { draft.duration = 15 }
+                let starters = StudioStarterPreset.bundled
+                if let n = value(after: "--ui-demo-starter").flatMap(Int.init), starters.indices.contains(n - 1) {
+                    // A starter keeps its own length, so the check hears it as the shelf would press it.
+                    starters[n - 1].apply(to: draft)
+                } else {
+                    let brief = briefs[index % briefs.count]
+                    draft.prompt = brief.0
+                    draft.tags = brief.1
+                    if CantisApp.isRenderCheck { draft.duration = 15 }
+                }
                 draft.generate(in: context)
                 if CantisApp.isRenderCheck { await RenderCheck.followPhases(of: draft) }
                 if has("--ui-demo-autocancel") {

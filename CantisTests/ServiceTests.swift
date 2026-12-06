@@ -296,6 +296,42 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(all.first?.prompt, "updated")
     }
 
+    @MainActor
+    func testRetiringSeededStartersKeepsEverythingElse() throws {
+        let container = try makeInMemoryContainer()
+        let service = PresetService(context: container.mainContext)
+        func preset(_ name: String, _ prompt: String) -> Preset {
+            Preset(name: name, summary: "", prompt: prompt, lyricTemplate: "", tags: [], duration: 30, variance: 0.5)
+        }
+        for (name, prompt) in PresetService.retiredStarters { try service.save(preset(name, prompt)) }
+        try service.save(preset("Neon Drive", "my own synth sketch"))
+        try service.save(preset("Piano Sonata", "gentle solo piano"))
+
+        try service.retireSeededStarters()
+
+        let left = try service.fetchAll().map(\.prompt).sorted()
+        XCTAssertEqual(left, ["gentle solo piano", "my own synth sketch"], "Only untouched copies of the old starters go")
+    }
+
+    func testBundledStartersAreSmallInstrumentalSketches() {
+        let starters = StudioStarterPreset.bundled
+        XCTAssertEqual(starters.map(\.name), ["Piano Sonata", "Little Jingle", "Campfire Strum", "Soft Groove"])
+        for starter in starters {
+            XCTAssertLessThanOrEqual(starter.duration, 30, starter.name)
+            XCTAssertEqual(starter.lyricTemplate, "[Instrumental]", starter.name)
+            XCTAssertTrue(starter.tags.contains("instrumental"), starter.name)
+            // Whole words, so "rising" is not singing.
+            let words = starter.prompt.lowercased().split { !$0.isLetter }
+            for vocal in ["vocal", "voice", "choir", "sing", "hum", "orchestr", "symphon", "cinematic"] {
+                XCTAssertFalse(words.contains { $0.hasPrefix(vocal) }, "\(starter.name) mentions \(vocal)")
+            }
+        }
+        let jingle = starters.first { $0.name == "Little Jingle" }
+        XCTAssertLessThanOrEqual(jingle?.duration ?? 0, 15)
+        XCTAssertEqual(StudioStarterPreset.shelf(from: [], limit: 6).count, starters.count, "Compose shows every starter")
+        XCTAssertEqual(StudioStarterPreset.shelf(from: [], limit: 3).count, 3)
+    }
+
     // MARK: - FileUtilities (after resolveAudioPath returns Optional)
 
     func testResolveAudioPathReturnsNilForMissingFile() {

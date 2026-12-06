@@ -72,7 +72,7 @@ struct CompositionBrief: View {
     private var promptCopy: (label: String, example: String) {
         switch draft.mode {
         case .text2music, .text2musicLM:
-            ("Describe your music", "Warm piano, a brushed snare, a rainy Sunday afternoon…")
+            ("Describe your music", "A gentle solo piano melody, slow and warm…")
         case .cover:
             ("How should your clip sound?", "Turn the melody into a slow jazz trio with upright bass…")
         case .repaint:

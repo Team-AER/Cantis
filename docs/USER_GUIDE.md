@@ -26,7 +26,7 @@ The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and 
 
 ## Create a track
 
-1. Open **Compose**. Easy opens with **Start with words** and an empty brief. Describe what you want to hear, or choose a jacket under **Start with a preset** to fill the draft with a starting sound. An empty **Library** or **Sounds** page offers the same three starter jackets; choosing one opens Compose with its brief. You can edit the prompt, style, lyrics and length afterward.
+1. Open **Compose**. Easy opens with **Start with words** and an empty brief. Describe what you want to hear, or choose a jacket under **Start with a preset** to fill the draft with a small instrumental sketch: a piano sonata, a short jingle, a guitar strum or a soft drum groove. Grow it from there with styles, instruments, lyrics and length. An empty **Library** or **Sounds** page offers three of the same jackets; choosing one opens Compose with its brief. You can edit the prompt, style, lyrics and length afterward.
 2. Pick a length. Add style tags or open **Add lyrics** for vocals.
 3. Choose **Generate** below the brief or press **⌘G**. The player opens when your track is ready.
 4. Choose **Advanced** to open the sampling controls below the brief: **Steps**, **Schedule shift** and **Seed**, each with a one-line explanation. SFT and Base also expose **Guidance**, how closely to follow the brief. Switching between Easy and Advanced keeps your draft and remembers your preferred interface for next time.

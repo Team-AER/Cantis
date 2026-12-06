@@ -133,13 +133,6 @@ final class GenerationViewModel {
         prompt = text
     }
 
-    func useLofiExample() {
-        let example = GenerationParameters.default
-        prompt = example.prompt
-        lyrics = example.lyrics
-        tags = example.tags
-    }
-
     /// Time-ranges (seconds) to repaint. Frames inside any range are
     /// regenerated; everything else is kept from the source audio.
     var repaintRanges: [RepaintRange] = []
