@@ -262,8 +262,11 @@ final class CoreAIPackDownloadTests: XCTestCase {
     private func makeEngine(catalog: CoreAIPackCatalog, server: FakeServer) throws -> (NativeInferenceEngine, UserDefaults, String) {
         let domain = "CoreAIPackDownloadTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        // The cases follow the Detailed model, whatever the platform's default.
+        let settings = SettingsViewModel(defaults: defaults)
+        settings.ditVariant = .sft
         let engine = NativeInferenceEngine(
-            settings: SettingsViewModel(defaults: defaults),
+            settings: settings,
             customModels: CustomModelRegistry(storeURL: root.appending(path: "registry.json")),
             modelDirectory: root.appending(path: "Models"),
             supportDirectory: root.appending(path: "Support"),

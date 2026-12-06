@@ -31,8 +31,8 @@ final class ModelTests: XCTestCase {
     }
 
     func testNewRequestsUseTheirCheckpointQualityAndLegacyRequestsKeepTheirSampling() throws {
-        XCTAssertEqual(GenerationParameters.default.numSteps, 60)
-        XCTAssertEqual(GenerationParameters.default.cfgScale, 15)
+        XCTAssertEqual(GenerationParameters.default.numSteps, DiTVariant.defaultGenerationVariant.defaultNumSteps)
+        XCTAssertEqual(GenerationParameters.default.cfgScale, DiTVariant.defaultGenerationVariant.defaultCfgScale)
         let turbo = GenerationParameters(prompt: "Piano", lyrics: "", tags: [], duration: 10, variance: 0.5,
                                          seed: 9, variant: .turbo)
         XCTAssertEqual(turbo.numSteps, 8)

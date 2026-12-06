@@ -13,7 +13,8 @@ final class ModelDownloadRequestTests: XCTestCase {
             defaults.removePersistentDomain(forName: domain)
         }
         let settings = SettingsViewModel(defaults: defaults)
-        let engine = NativeInferenceEngine(settings: settings, modelDirectory: root)
+        // Model files only: the published packs are covered by CoreAIPackDownloadTests.
+        let engine = NativeInferenceEngine(settings: settings, modelDirectory: root, packCatalog: .init(packs: [:]))
         let turbo = engine.mlxModelDirectory(for: .turbo)
         let requests = [DiTVariant.sft, .base].map { ModelDownloadRequest(variant: $0, customModel: nil, engine: engine) }
 

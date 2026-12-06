@@ -246,7 +246,7 @@ final class ViewModelTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
-    func testFreshStudioAndEditorDraftsUseSFTQualityAndRestoreExplicitChoices() throws {
+    func testFreshStudioAndEditorDraftsUseTheDefaultModelsQualityAndRestoreExplicitChoices() throws {
         let suite = "Cantis-tests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -254,11 +254,12 @@ final class ViewModelTests: XCTestCase {
         let engine = NativeInferenceEngine(settings: settings)
         let studio = GenerationViewModel(engine: engine)
         let editor = MixGenerationDraft(mixID: UUID(), source: nil, redraw: false, engine: engine, settings: settings).generation
-        XCTAssertEqual(engine.currentVariant, .sft)
-        XCTAssertEqual(engine.activeModelDirectory, engine.mlxModelDirectory(for: .sft))
+        let fresh = DiTVariant.defaultGenerationVariant
+        XCTAssertEqual(engine.currentVariant, fresh)
+        XCTAssertEqual(engine.activeModelDirectory, engine.mlxModelDirectory(for: fresh))
         for draft in [studio, editor] {
-            XCTAssertEqual(draft.numSteps, 60)
-            XCTAssertEqual(draft.cfgScale, 15)
+            XCTAssertEqual(draft.numSteps, fresh.defaultNumSteps)
+            XCTAssertEqual(draft.cfgScale, fresh.defaultCfgScale)
         }
 
         XCTAssertTrue(settings.selectModel(.turbo, engine: engine))
