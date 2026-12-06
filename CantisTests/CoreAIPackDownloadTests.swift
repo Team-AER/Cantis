@@ -45,33 +45,56 @@ final class CoreAIPackDownloadTests: XCTestCase {
         try JSONSerialization.jsonObject(with: JSONEncoder().encode(pack))
     }
 
-    /// Serves model files and pack files from memory; `pack404` makes every `coreai/` path missing.
+    /// Serves model files whole and pack files by byte range, from memory.
+    /// `pack404` makes every `coreai/` path missing; `interruptAt` drops the connection inside a pack file.
     private final class FakeServer: @unchecked Sendable {
         private let lock = NSLock()
         private var fetched: [String] = []
+        private var ranges: [String: [Int64]] = [:]
         var pack404 = false
         var failAfter: Int?
         var corrupt: String?
+        var interruptAt: (path: String, bytes: Int)?
 
         var requests: [String] { lock.withLock { fetched } }
+        func offsets(_ path: String) -> [Int64] { lock.withLock { ranges[path] ?? [] } }
 
-        func fetch(_ url: URL, _ destination: URL, _ progress: @Sendable (Double) -> Void) throws {
+        private func record(_ url: URL) throws {
             let count = lock.withLock { fetched.append(url.absoluteString); return fetched.count }
             if let failAfter, count > failAfter { throw URLError(.networkConnectionLost) }
-            guard let range = url.path.range(of: "/coreai/") else {
-                try Data(url.absoluteString.utf8).write(to: destination)
-                progress(1)
-                return
-            }
-            if pack404 { throw ModelDownloadError.httpStatus(404) }
-            let path = String(url.path[range.upperBound...])
-            try (path == corrupt ? Data("tampered".utf8) : CoreAIPackDownloadTests.content(path)).write(to: destination)
-            progress(0.5)
+        }
+
+        func fetch(_ url: URL, _ destination: URL, _ progress: @Sendable (Double) -> Void) throws {
+            try record(url)
+            try Data(url.absoluteString.utf8).write(to: destination)
             progress(1)
         }
 
+        func fetchRange(_ url: URL, _ destination: URL, _ offset: Int64, _ progress: @Sendable (Int64) -> Void) throws {
+            try record(url)
+            if pack404 { throw ModelDownloadError.httpStatus(404) }
+            let path = String(url.path[url.path.range(of: "/coreai/")!.upperBound...])
+            lock.withLock { ranges[path, default: []].append(offset) }
+            let body = path == corrupt ? Data("tampered".utf8) : CoreAIPackDownloadTests.content(path)
+            XCTAssertEqual(try ModelDownloader.fileSize(destination), offset, "The partial holds exactly the bytes before the range")
+            let handle = try FileHandle(forWritingTo: destination)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            if let cut = interruptAt, cut.path == path {
+                interruptAt = nil
+                try handle.write(contentsOf: body[Int(offset)..<cut.bytes])
+                progress(Int64(cut.bytes))
+                throw URLError(.networkConnectionLost)
+            }
+            try handle.write(contentsOf: body[Int(offset)...])
+            progress(Int64(body.count))
+        }
+
         var downloader: ModelDownloader {
-            ModelDownloader { url, destination, progress in try self.fetch(url, destination, progress) }
+            ModelDownloader(fetch: { url, destination, progress in try self.fetch(url, destination, progress) },
+                            fetchRange: { url, destination, offset, progress in
+                                try self.fetchRange(url, destination, offset, progress)
+                            })
         }
     }
 
@@ -153,7 +176,7 @@ final class CoreAIPackDownloadTests: XCTestCase {
         XCTAssertEqual(ModelDownloader.remainingBytes(of: pack, in: staging), 0)
         XCTAssertEqual(progress.all.last, 1)
         XCTAssertEqual(progress.all, progress.all.sorted())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.appending(path: ".incoming").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelDownloader.partialsFolder(in: staging).path))
 
         try await CoreAIPackStore.installDownload(from: staging, weights: weights, under: support, revision: pack.revision) { _ in }
         let installed = try XCTUnwrap(CoreAIPackStore.active(for: weights, under: support))
@@ -162,6 +185,28 @@ final class CoreAIPackDownloadTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path), "The download is freed once installed")
         XCTAssertEqual(CoreAIPackStore.installedRevision(for: weights, under: support), pack.revision)
+    }
+
+    func testInterruptedFileResumesFromItsPartialBytes() async throws {
+        let pack = Self.pack(for: .turbo)
+        let staging = CoreAIPackStore.downloadStaging(for: .turbo, pack: pack, under: root.appending(path: "Support"))
+        let first = pack.files[0]
+        let server = FakeServer()
+        server.interruptAt = (first.path, 10)
+        do {
+            try await server.downloader.downloadPack(pack, variant: .turbo, into: staging) { _ in }
+            XCTFail("The interrupted download finished")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        }
+        XCTAssertEqual(ModelDownloader.remainingBytes(of: pack, in: staging), pack.bytes - 10)
+
+        let progress = ProgressLog()
+        try await server.downloader.downloadPack(pack, variant: .turbo, into: staging) { progress.add($0) }
+        XCTAssertEqual(server.offsets(first.path), [0, 10], "The second request asks only for the missing bytes")
+        XCTAssertEqual(try Data(contentsOf: staging.appending(path: first.path)), Self.content(first.path))
+        XCTAssertEqual(progress.all, progress.all.sorted())
+        XCTAssertEqual(progress.all.last, 1)
     }
 
     func testUnpublishedPackReportsPlainlyAndInstallsNothing() async throws {
@@ -309,4 +354,3 @@ final class CoreAIPackDownloadTests: XCTestCase {
         XCTAssertNil(CoreAIPackDownloadButton.title(for: .none))
     }
 }
-

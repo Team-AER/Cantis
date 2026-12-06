@@ -10,9 +10,16 @@ actor ModelDownloader {
     typealias Fetch = @Sendable (URL, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
     static let shared = ModelDownloader()
     let fetch: Fetch
+    /// Appends `url`'s bytes from `offset` to `destination`, which already holds `offset` bytes.
+    /// A server that ignores the range restarts the file from zero. Progress is the file's length so far.
+    typealias RangeFetch = @Sendable (_ url: URL, _ destination: URL, _ offset: Int64,
+                                      _ progress: @escaping @Sendable (Int64) -> Void) async throws -> Void
+    let fetchRange: RangeFetch
 
-    init(fetch: @escaping Fetch = ModelDownloader.downloadFile) {
+    init(fetch: @escaping Fetch = ModelDownloader.downloadFile,
+         fetchRange: @escaping RangeFetch = ModelDownloader.downloadRange) {
         self.fetch = fetch
+        self.fetchRange = fetchRange
     }
 
     private static let hfBase = "https://huggingface.co"
@@ -162,16 +169,28 @@ actor ModelDownloader {
 
     // MARK: - Core AI packs
 
+    /// Unfinished pack files, kept between launches and named by digest so a file resumes where it stopped.
+    nonisolated static func partialsFolder(in staging: URL) -> URL {
+        staging.appending(path: ".incoming", directoryHint: .isDirectory)
+    }
+
+    private nonisolated static func partialBytes(_ file: CoreAIPackCatalog.File, in staging: URL) -> Int64 {
+        let size = (try? fileSize(partialsFolder(in: staging).appending(path: file.sha256))) ?? 0
+        return size <= file.bytes ? max(0, size) : 0
+    }
+
     /// Bytes still to fetch for `pack`. Files reach their place in `staging` only after their
-    /// size and SHA-256 match the catalog, so a present file never needs fetching again.
+    /// size and SHA-256 match the catalog, so a placed file never needs fetching again, and a
+    /// partial file needs only its remainder.
     nonisolated static func remainingBytes(of pack: CoreAIPackCatalog.Pack, in staging: URL) -> Int64 {
         pack.files.reduce(0) { total, file in
-            FileManager.default.fileExists(atPath: staging.appending(path: file.path).path) ? total : total + file.bytes
+            FileManager.default.fileExists(atPath: staging.appending(path: file.path).path)
+                ? total : total + file.bytes - partialBytes(file, in: staging)
         }
     }
 
-    /// Downloads a hosted pack into `staging`, resuming after the last verified file.
-    /// A 404 means the pack hasn't been published for this model.
+    /// Downloads a hosted pack into `staging`, resuming after the last verified file and inside a
+    /// partly fetched one. A 404 means the pack hasn't been published for this model.
     func downloadPack(
         _ pack: CoreAIPackCatalog.Pack,
         variant: DiTVariant,
@@ -179,40 +198,53 @@ actor ModelDownloader {
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
         let fm = FileManager.default
-        let incoming = staging.appending(path: ".incoming", directoryHint: .isDirectory)
-        try? fm.removeItem(at: incoming)
-        try fm.createDirectory(at: incoming, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: incoming) }
+        let partials = Self.partialsFolder(in: staging)
+        try fm.createDirectory(at: partials, withIntermediateDirectories: true)
+        // Partials that belong to no file in this pack can never complete.
+        let wanted = Set(pack.files.map(\.sha256))
+        for item in (try? fm.contentsOfDirectory(at: partials, includingPropertiesForKeys: nil)) ?? []
+            where !wanted.contains(item.lastPathComponent) {
+            try? fm.removeItem(at: item)
+        }
 
         let remaining = pack.files.filter { !fm.fileExists(atPath: staging.appending(path: $0.path).path) }
-        let totalBytes = max(1, remaining.reduce(Int64(0)) { $0 + $1.bytes })
+        let totalBytes = max(1, Self.remainingBytes(of: pack, in: staging))
         var doneSoFar: Int64 = 0
         for file in remaining {
             try Task.checkCancellation()
             let destination = staging.appending(path: file.path)
-            let download = incoming.appending(path: UUID().uuidString)
+            let partial = partials.appending(path: file.sha256)
+            var offset = (try? Self.fileSize(partial)) ?? 0
+            if offset > file.bytes { try? fm.removeItem(at: partial); offset = 0 }
+            if offset == 0 { fm.createFile(atPath: partial.path, contents: nil) }
+            let start = offset
             let baseBytes = doneSoFar
-            do {
-                try await fetch(pack.remoteURL(for: file), download) { fraction in
-                    onProgress(Double(baseBytes + Int64(Double(file.bytes) * fraction)) / Double(totalBytes))
+            if offset < file.bytes {
+                do {
+                    try await fetchRange(pack.remoteURL(for: file), partial, offset) { length in
+                        onProgress(Double(baseBytes + max(0, length - start)) / Double(totalBytes))
+                    }
+                } catch ModelDownloadError.httpStatus(404) {
+                    throw CoreAIPackDownloadError.notPublished(variant)
                 }
-            } catch ModelDownloadError.httpStatus(404) {
-                throw CoreAIPackDownloadError.notPublished(variant)
             }
-            guard try Self.fileSize(download) == file.bytes, try Self.sha256(of: download) == file.sha256 else {
-                try? fm.removeItem(at: download)
+            // The whole file is checked, however many sessions it took to arrive.
+            guard try Self.fileSize(partial) == file.bytes, try Self.sha256(of: partial) == file.sha256 else {
+                try? fm.removeItem(at: partial)
                 throw CoreAIPackDownloadError.damaged
             }
             try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? fm.removeItem(at: destination)
-            try fm.moveItem(at: download, to: destination)
-            doneSoFar += file.bytes
+            try fm.moveItem(at: partial, to: destination)
+            doneSoFar += file.bytes - start
         }
+        try? fm.removeItem(at: partials)
         onProgress(1.0)
     }
 
+    /// Read fresh from the file system: URL resource values are cached and go stale while a file grows.
     nonisolated static func fileSize(_ url: URL) throws -> Int64 {
-        Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1)
+        (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? -1
     }
 
     nonisolated static func sha256(of url: URL) throws -> String {
@@ -261,6 +293,23 @@ actor ModelDownloader {
                 try fm.removeItem(at: link)
             }
             try fm.createSymbolicLink(at: link, withDestinationURL: target)
+        }
+    }
+
+    private static func downloadRange(
+        _ url: URL,
+        _ destination: URL,
+        _ offset: Int64,
+        _ onProgress: @escaping @Sendable (Int64) -> Void
+    ) async throws {
+        var request = URLRequest(url: url)
+        if offset > 0 { request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range") }
+        try await withCheckedThrowingContinuation { continuation in
+            let handler = RangeDownloadHandler(destination: destination, offset: offset,
+                                               onProgress: onProgress, continuation: continuation)
+            let session = URLSession(configuration: .default, delegate: handler, delegateQueue: nil)
+            session.dataTask(with: request).resume()
+            session.finishTasksAndInvalidate()
         }
     }
 
@@ -314,6 +363,71 @@ enum CoreAIPackDownloadError: LocalizedError, Equatable {
         case .damaged:
             "A Core AI pack file didn’t match the published copy. Download the pack again."
         }
+    }
+}
+
+// MARK: - Ranged download bridge
+
+/// Streams a response into a file. A 206 continues the existing bytes; any other success starts over.
+private final class RangeDownloadHandler: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let destination: URL
+    private let offset: Int64
+    private let onProgress: @Sendable (Int64) -> Void
+    private let continuation: CheckedContinuation<Void, Error>
+    // Delegate callbacks arrive one at a time on the session's serial queue.
+    private var handle: FileHandle?
+    private var length: Int64 = 0
+    private var failure: Error?
+    private var finished = false
+
+    init(destination: URL, offset: Int64, onProgress: @escaping @Sendable (Int64) -> Void,
+         continuation: CheckedContinuation<Void, Error>) {
+        self.destination = destination
+        self.offset = offset
+        self.onProgress = onProgress
+        self.continuation = continuation
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        do {
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            if http.statusCode == 206, offset > 0 {
+                let file = try FileHandle(forWritingTo: destination)
+                length = Int64(try file.seekToEnd())
+                guard length == offset else { throw URLError(.cannotWriteToFile) }
+                handle = file
+            } else {
+                try ModelDownloader.validateResponse(response)
+                FileManager.default.createFile(atPath: destination.path, contents: nil)
+                handle = try FileHandle(forWritingTo: destination)
+                length = 0
+            }
+            completionHandler(.allow)
+        } catch {
+            failure = error
+            completionHandler(.cancel)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        do {
+            try handle?.write(contentsOf: data)
+            length += Int64(data.count)
+            onProgress(length)
+        } catch {
+            failure = error
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        try? handle?.close()
+        handle = nil
+        guard !finished else { return }
+        finished = true
+        if let failure = failure ?? error { continuation.resume(throwing: failure) }
+        else { continuation.resume() }
     }
 }
 
