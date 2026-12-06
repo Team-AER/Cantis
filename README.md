@@ -15,8 +15,8 @@ Model weights download from Hugging Face during setup or when you add models. Ea
 ## Studio features
 
 - **Compose:** describe a style, choose genre/instrument/mood tags, and write structured lyrics with a language hint.
-- **Four generation modes:** text-to-music, cover, repaint, and extract. Cover uses source audio and an optional reference clip; repaint uses source audio and a time-range mask; extract uses reference audio.
-- **Creative controls:** duration, seed, steps, schedule shift, and guidance on SFT/Base models. Cantis starts with SFT at 60 steps for detailed tracks. Choose Turbo for quick eight-step sketches or Base for more variation.
+- **Four Compose modes:** text-to-music, cover, repaint, and extract. Cover uses source audio and an optional reference clip; repaint uses source audio and a time-range mask; extract uses reference audio.
+- **Creative controls:** duration, seed, steps, schedule shift, and guidance on SFT/Base models. On the Mac, Cantis starts with Fast (Turbo, eight steps) for quick sketches. Choose Detailed (SFT, 60 steps) for finished takes or Exploratory (Base) for more variation. iPhone and iPad start with Detailed.
 - **Mix:** layer generated tracks and imported recordings on a timeline. Trim, cut, split channels, separate sounds, and mix with live volume, pan, mute, and solo. Export a stereo mix or time-aligned tracks.
 - **Listen and inspect:** playback, waveform visualization, and a live FFT spectrum analyzer.
 - **Library:** search your takes, favorite them, and reuse saved presets and a tag library.
@@ -99,6 +99,7 @@ Pull requests run `tools/check.sh` and a synthetic Core AI adapter probe on the 
 | `tools/coreai/` | Offline pack builder, component exporters and parity checks |
 | `Package.swift`, `Cantis.xcodeproj/` | Package build and bundled-app project |
 
+- [Product spec](SPEC.md) and [agent guide](AGENTS.md)
 - [User guide](docs/USER_GUIDE.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Development guide](docs/DEVELOPMENT.md)

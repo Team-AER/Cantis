@@ -39,13 +39,14 @@ jobs:
         run: echo "version=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
       # Read-only here: each main push saves a fresh .build for its toolchain.
+      # Only the same Package.resolved is reused: clang's module cache rejects
+      # a build made with other dependency versions.
       - uses: actions/cache/restore@v6
         with:
           path: .build
           key: spm-xcode-27-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             spm-xcode-27-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
-            spm-xcode-27-${{ steps.swift.outputs.version }}-
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -81,7 +82,6 @@ jobs:
           key: spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
-            spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:

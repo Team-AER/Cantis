@@ -72,7 +72,7 @@ CANTIS_TEST_MODEL_DIRECTORY='/path/to/converted/model' CANTIS_TEST_MODEL_VARIANT
   swift test --filter CoreAIGenerationTests
 ```
 
-The generation check needs the matching pack and macOS 27+. It verifies 48 kHz stereo output from all four production modes. Use `sft` and the matching model directory to render an eight-second text prompt with the fresh-install 60-step settings. The other cases use one-second clips. Base also exercises classifier-free guidance. Training tests use actual local Turbo weights and can compare base and adapted audio when a Turbo pack is installed.
+The generation check needs the matching pack and macOS 27+. It verifies 48 kHz stereo output from all four production modes. Use `sft` and the matching model directory to render an eight-second text prompt with Detailed's 60-step settings. The other cases use one-second clips. Base also exercises classifier-free guidance. Training tests use actual local Turbo weights and can compare base and adapted audio when a Turbo pack is installed.
 
 ## Settings and User Defaults
 
@@ -86,7 +86,17 @@ Most knobs surface via `SettingsViewModel` and persist in `UserDefaults` under `
 | Default schedule shift | `settings.defaultScheduleShift` | One of {1.0, 2.0, 3.0} |
 | Default guidance (CFG scale) | `settings.defaultCfgScale` | Ignored by CFG-distilled variants |
 | Quantization mode | `settings.quantizationMode` | Currently `fp16` only |
-| Low-memory mode | `settings.lowMemoryMode` | Releases the Core AI renderer after each track and halves the MLX training cache |
+| Low-memory mode | `settings.lowMemoryMode` | Loads the text encoder and conditioner only for encoding, runs the decoder from the memory-mapped checkpoint and halves the MLX training cache. Toggling it releases the model; the next render loads it in the new mode. |
+
+Storage formats live in `StoragePreferences.Keys.*`. They're shared with iPhone and iPad and edited in Settings ▸ Storage:
+
+| Setting | Key | Values |
+|---------|-----|--------|
+| Takes | `storage.takes` | `smallest` (AAC 128 kbps), `balanced` (AAC 256 kbps, default), `lossless` (Apple Lossless), `uncompressed` (16-bit WAV) |
+| Mix lanes and stems | `storage.working` | `lossless` (Apple Lossless CAF, default) or `uncompressed` (32-bit float CAF) |
+| Covers | `storage.covers` | `efficient` (HEIC 1024 px, default) or `high` (HEIC 1536 px) |
+| Recordings | `storage.recordings` | `storeLossless` (default) or `keepOriginal` |
+| Cache limit | `storage.cacheLimit` | Bytes for rebuildable caches (1 GB default) |
 
 There are no environment variables for runtime configuration — everything is in-app settings or UserDefaults.
 
