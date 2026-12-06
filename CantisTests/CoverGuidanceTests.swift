@@ -244,6 +244,16 @@ final class CoverGuidanceTests: XCTestCase {
         XCTAssertFalse(Capability.playground.drawsUnattended, "Image Playground's view controller can't run unattended")
     }
 
+    func testUnavailableCoversSayWhatToDo() {
+        #if os(macOS)
+        XCTAssertEqual(IntelligenceIssue(.appleIntelligenceOff).coverLine, "Turn on Apple Intelligence in System Settings to draw covers.")
+        XCTAssertEqual(IntelligenceIssue(.appleIntelligenceOff).settingsURL?.scheme, "x-apple.systempreferences")
+        #endif
+        XCTAssertEqual(IntelligenceIssue(.modelNotReady).settingsURL, IntelligenceSettings.url)
+        XCTAssertNil(IntelligenceIssue(.refusal).settingsURL, "Only what Settings can fix goes there")
+        XCTAssertNil(IntelligenceIssue(.deviceNotEligible).settingsURL)
+    }
+
     // MARK: Seeds and the source sleeve
 
     func testSourceSleeveSelection() {

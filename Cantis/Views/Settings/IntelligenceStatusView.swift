@@ -1,12 +1,14 @@
 import SwiftUI
 
 /// What Apple Intelligence can do on this Mac, as Settings shows it: a mark for the feature, a lamp, the state in a
-/// word or two and, beneath, what it means or what to do.
+/// word or two and, beneath, what it means or what to do, with a way to System Settings when that is where it's fixed.
 struct IntelligenceStatusView: View {
     enum Feature { case lyrics, covers }
 
     let feature: Feature
     let status: IntelligenceStatus
+
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -28,9 +30,14 @@ struct IntelligenceStatusView: View {
                     .font(.system(size: 13, design: .serif).italic())
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let url = status.settingsURL {
+                    Button("Open System Settings…") { openURL(url) }
+                        .buttonStyle(.studioSecondary)
+                        .padding(.top, 4)
+                }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var mark: some View {
@@ -72,6 +79,8 @@ struct IntelligenceStatus: Equatable {
     let lamp: Lamp
     let title: String
     let detail: String
+    /// Where the musician fixes this in System Settings, if that is where.
+    var settingsURL: URL? = nil
 
     static func lyrics(_ availability: IntelligenceAvailability) -> IntelligenceStatus {
         switch availability {
@@ -80,7 +89,7 @@ struct IntelligenceStatus: Equatable {
                                detail: "Writes and refines lyrics on this Mac, shaped to each take’s length.")
         case .unavailable(let issue):
             IntelligenceStatus(lamp: issue.kind == .modelNotReady ? .checking : .off, title: issue.title,
-                               detail: issue.recovery ?? issue.message)
+                               detail: issue.recovery ?? issue.message, settingsURL: issue.settingsURL)
         }
     }
 
@@ -96,7 +105,7 @@ struct IntelligenceStatus: Equatable {
                                detail: "Covers are drawn in Image Playground inside the cover desk, seeded from the take.")
         case .unavailable(let issue):
             IntelligenceStatus(lamp: issue.kind == .modelNotReady ? .checking : .off, title: issue.title,
-                               detail: issue.recovery ?? issue.message)
+                               detail: issue.coverLine, settingsURL: issue.settingsURL)
         }
     }
 }

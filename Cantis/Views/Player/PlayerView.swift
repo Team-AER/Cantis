@@ -218,7 +218,7 @@ struct PlayerView: View {
         if coverSession == nil, track.audioFilePath != nil {
             let actions = intelligence.coverActions(hasCover: track.coverURL != nil)
             Menu {
-                TakeCoverMenuItems(track: track, actions: actions, perform: perform)
+                TakeCoverMenuItems(track: track, actions: actions, issue: intelligence.coverIssue, perform: perform)
             } label: {
                 Label("Cover", systemImage: "photo.artframe")
             }

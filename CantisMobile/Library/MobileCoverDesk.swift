@@ -365,7 +365,8 @@ struct MobileCoverGuidance: View {
     // MARK: Actions
 
     @ViewBuilder private func actions(fill: Bool, compact: Bool) -> some View {
-        if artist.controls.contains(.tryAgain) {
+        // A failure's Try again stands under the caption.
+        if artist.controls.contains(.tryAgain), artist.issue == nil {
             Button {
                 artist.tryAgain()
             } label: {

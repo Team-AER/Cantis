@@ -262,7 +262,8 @@ struct CoverCandidatePicker: View {
                     .disabled(artist.state == .directing)
                     .transition(.opacity)
             }
-            if offers(.tryAgain) || offers(.useCover) { actions }
+            // A failure's Try again stands under the caption, and there is nothing to use.
+            if offers(.tryAgain) || offers(.useCover), artist.issue == nil { actions }
         }
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: artist.spec == nil)
     }
@@ -468,13 +469,15 @@ private struct ChipFlowLayout: Layout {
 }
 
 /// The cover's caption in the studio's serif italic, with one quiet line under it on how Image Playground's Done
-/// finishes. When Apple Intelligence couldn't direct or draw, the caption says why, with Try again. Centred under the
-/// crate, or leading beside a thumbnail of the jacket.
+/// finishes. When Apple Intelligence couldn't direct or draw, the caption says why, with Try again (and, on the Mac, a
+/// way to System Settings where that is where it's fixed). Centred under the crate, or leading beside a thumbnail of
+/// the jacket.
 struct CoverCaption: View {
     let artist: CoverArtist
     var alignment: HorizontalAlignment = .center
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
 
     private var textAlignment: TextAlignment { alignment == .leading ? .leading : .center }
 
@@ -487,14 +490,22 @@ struct CoverCaption: View {
         .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
     }
 
-    /// Try again after a failure.
+    /// Try again after a failure, and System Settings where Apple Intelligence is fixed there.
     @ViewBuilder private var recovery: some View {
-        if artist.canTryAgain {
-            Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
-                .buttonStyle(CoverChipStyle(selected: false))
-                .accessibilityIdentifier("cover-retry")
-                .padding(.top, 4)
-                .transition(.opacity)
+        if let issue = artist.issue, artist.canTryAgain || issue.settingsURL != nil {
+            HStack(spacing: 8) {
+                if artist.canTryAgain {
+                    Button("Try again", systemImage: "arrow.clockwise") { artist.tryAgain() }
+                        .buttonStyle(CoverChipStyle(selected: false))
+                        .accessibilityIdentifier("cover-retry")
+                }
+                if let url = issue.settingsURL {
+                    Button("Open System Settings…") { openURL(url) }
+                        .buttonStyle(CoverChipStyle(selected: false))
+                }
+            }
+            .padding(.top, 4)
+            .transition(.opacity)
         }
     }
 

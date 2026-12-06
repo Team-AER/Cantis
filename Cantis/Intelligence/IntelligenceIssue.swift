@@ -64,6 +64,33 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
         #endif
     }
 
+    /// Where the musician can fix this in Settings, when Apple offers an address for it: Apple Intelligence & Siri in
+    /// the Mac's System Settings, for Apple Intelligence that is off or still downloading. iOS gives apps no address
+    /// for that pane, so there the words say where to go.
+    var settingsURL: URL? {
+        [.appleIntelligenceOff, .modelNotReady].contains(kind) ? IntelligenceSettings.url : nil
+    }
+
+    /// One plain line for where covers are made, saying what to do: "Turn on Apple Intelligence in System Settings to
+    /// draw covers."
+    var coverLine: String {
+        switch kind {
+        case .appleIntelligenceOff: "Turn on Apple Intelligence in \(Self.settingsApp) to draw covers."
+        case .modelNotReady: "Apple Intelligence is still downloading. Covers can be drawn once it’s ready."
+        case .imagesUnavailable: "Image Playground is still getting ready. Covers can be drawn once it’s ready."
+        case .deviceNotEligible: "Covers are drawn with Apple Intelligence, which this device doesn’t have."
+        default: "\(title). \(recovery ?? message)"
+        }
+    }
+
+    private static var settingsApp: String {
+        #if os(macOS)
+        "System Settings"
+        #else
+        "Settings"
+        #endif
+    }
+
     private static func words(for kind: Kind) -> (title: String, message: String, recovery: String?) {
         switch kind {
         case .appleIntelligenceOff:
@@ -119,6 +146,18 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
              "Apple Intelligence couldn’t finish.",
              "Try again.")
         }
+    }
+}
+
+/// The Settings pane where Apple Intelligence is turned on, where the system offers an address for it.
+enum IntelligenceSettings {
+    /// System Settings › Apple Intelligence & Siri on the Mac; nil on iPhone and iPad, which offer no such address.
+    static var url: URL? {
+        #if os(macOS)
+        URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")
+        #else
+        nil
+        #endif
     }
 }
 

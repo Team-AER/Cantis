@@ -52,6 +52,9 @@ final class StudioIntelligence {
         TakeCoverAction.offered(for: coverCapability, hasCover: hasCover)
     }
 
+    /// Why Apple Intelligence can't make covers on this Mac right now, for the Cover menu to say in place of Make.
+    var coverIssue: IntelligenceIssue? { coverCapability.issue }
+
     /// Finds out what this Mac can do. Call once at launch and again when the app becomes active.
     func refresh() async {
         lyricAvailability = lyricDesk.writer.availability

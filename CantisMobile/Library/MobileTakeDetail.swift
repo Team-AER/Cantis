@@ -248,6 +248,7 @@ struct MobileTakeDetail: View {
                     }
                 } else if run.status == .complete {
                     coverActions.transition(.opacity)
+                    coverStatus
                 }
             }
             if columns {
@@ -258,6 +259,15 @@ struct MobileTakeDetail: View {
         }
         .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: open)
         .animation(reduceMotion ? nil : MobileStudioMotion.layout, value: three)
+    }
+
+    /// Why Apple Intelligence can't draw this take a cover right now, set quietly under the cover actions: Apple
+    /// Intelligence off or still downloading. Ineligible devices show no Apple Intelligence controls at all.
+    @ViewBuilder private var coverStatus: some View {
+        if let intelligence, intelligence.isEligible, let issue = intelligence.artist.capability.issue {
+            MobileIntelligenceNote(issue: issue)
+                .transition(.opacity)
+        }
     }
 
     private var coverActions: some View {

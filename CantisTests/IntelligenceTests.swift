@@ -437,6 +437,7 @@ final class CoverArtistTests: XCTestCase {
         artist.make(CoverBrief(description: "ambient"))
         await waitWhileWorking(artist)
         XCTAssertEqual(artist.issue, off)
+        XCTAssertEqual(off.settingsURL != nil, IntelligenceSettings.url != nil, "Off says where to turn it on")
 
         available.value = true
         artist.tryAgain()

@@ -115,8 +115,7 @@ struct MobileIntelligencePanel: View {
         case .playground:
             "Make cover on a take’s page: Image Playground draws in the cover desk, seeded from the take. Choose Done to put it on the jacket."
         case .unavailable(let issue):
-            [issue.message, issue.recovery, "You can still choose a cover from Photos or Files on a take’s page."]
-                .compactMap(\.self).joined(separator: " ")
+            [issue.coverLine, "You can still choose a cover from Photos or Files on a take’s page."].joined(separator: " ")
         }
     }
 }
