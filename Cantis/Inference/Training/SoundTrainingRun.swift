@@ -128,7 +128,7 @@ enum SoundTrainingRun {
             // Only a header naming another base model means another copy of Turbo; anything else is damage.
             let header = try? SafetensorsReader(url: startingFrom.url)
             if let base = header?.metadata["baseIdentity"], base != identity {
-                throw AdapterTrainingError.invalid("This version was trained on a different copy of Turbo, so training can’t continue from it.")
+                throw AdapterTrainingError.invalid("This version was trained on a different copy of the Fast model, so training can’t continue from it.")
             }
             do { try trainer.restoreAdapter(from: startingFrom.url) }
             catch { throw AdapterTrainingError.invalid("This version’s file is damaged or incomplete, so training can’t continue from it.") }

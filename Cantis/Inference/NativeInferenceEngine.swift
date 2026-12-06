@@ -113,7 +113,7 @@ final class NativeInferenceEngine {
         }
         if let sound {
             guard currentVariant == .turbo, currentCustomModelID == nil else {
-                throw NativeEngineError.generationFailed("Select the built-in Turbo model in Settings to use this sound.")
+                throw NativeEngineError.generationFailed("Choose the Fast model in Settings to use this sound.")
             }
             guard FileManager.default.fileExists(atPath: sound.url.path) else {
                 throw NativeEngineError.generationFailed("Train this sound before using it in a draft.")
@@ -318,7 +318,7 @@ final class NativeInferenceEngine {
         }
         if model.baseVariant.requiresTurboBase, !isDownloaded(.turbo) {
             if isActiveCustom(model.id) {
-                modelState = .error("This model needs Turbo's shared components. Download Turbo first.")
+                modelState = .error("This model needs the Fast model’s shared files. Download the Fast model first.")
             }
             return
         }
@@ -609,7 +609,7 @@ final class NativeInferenceEngine {
                 return stream
             }
             guard isDownloaded(.base), hasCoreAIPack(for: .base) else {
-                continuation.finish(throwing: NativeEngineError.generationFailed("Set up Base to generate an instrument layer."))
+                continuation.finish(throwing: NativeEngineError.generationFailed("Set up the Exploratory model to generate an instrument layer."))
                 return stream
             }
         } else {
@@ -648,7 +648,7 @@ final class NativeInferenceEngine {
             // Instrument layering uses Base for this request and leaves the studio model selection intact.
             let renderer: MusicRenderer?
             if isInstrumentLayer {
-                continuation.yield(.preparing(message: "Loading Base for the instrument layer…"))
+                continuation.yield(.preparing(message: "Loading the Exploratory model for the instrument layer…"))
                 self.releaseModels()
                 self.activeLoadCount += 1
                 defer { self.activeLoadCount -= 1 }

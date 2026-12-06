@@ -70,7 +70,7 @@ final class RecordingLibraryViewModel {
                     if first == nil { first = result.recording.id }
                     if result.reused { reused.append(result.recording.title) }
                 } catch {
-                    failures.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+                    failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
                 }
             }
         }

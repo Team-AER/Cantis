@@ -112,7 +112,7 @@ private actor CoreAIMusicRenderer {
             source = try await encodeSource(request.sourceAudioURL)
         case .instrumentLayer:
             guard variant == .base, request.instrumentLayer != nil else {
-                throw NativeEngineError.generationFailed("Choose an instrument and set up Base to add a layer.")
+                throw NativeEngineError.generationFailed("Choose an instrument and set up the Exploratory model to add a layer.")
             }
             source = try await encodeSource(request.sourceAudioURL)
         case .text2musicLM:
