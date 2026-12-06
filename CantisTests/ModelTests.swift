@@ -196,4 +196,22 @@ final class ModelTests: XCTestCase {
         XCTAssertFalse(ModelManagerService.knownArtifacts.isEmpty)
         XCTAssertTrue(ModelManagerService.knownArtifacts.contains { $0.name == "ace-step-v1.5-turbo-mlx" })
     }
+
+    // MARK: - DiTVariant names
+
+    func testMusiciansSeePlainModelNamesWhileStoredValuesStayTechnical() {
+        XCTAssertEqual(DiTVariant.allCases.map(\.rawValue), ["turbo", "sft", "base", "xl-turbo", "xl-sft", "xl-base"])
+        XCTAssertEqual(DiTVariant.sft.plainName, "Detailed")
+        XCTAssertEqual(DiTVariant.turbo.plainName, "Fast")
+        XCTAssertEqual(DiTVariant.base.plainName, "Exploratory")
+        XCTAssertEqual(DiTVariant.sft.modelName, "Detailed model")
+        for variant in DiTVariant.allCases {
+            for jargon in ["SFT", "Turbo", "Base", "CFG", "steps"] {
+                XCTAssertFalse(variant.plainName.contains(jargon), "\(variant) shows \(jargon)")
+                XCTAssertFalse(variant.summary.contains(jargon), "\(variant) describes itself with \(jargon)")
+            }
+        }
+        XCTAssertEqual(DiTVariant.sft.technicalDescription, "SFT · 60 steps")
+        XCTAssertEqual(DiTVariant.turbo.technicalDescription, "Turbo · 8 steps, CFG-distilled")
+    }
 }

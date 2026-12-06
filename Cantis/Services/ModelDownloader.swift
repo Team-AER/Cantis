@@ -227,7 +227,7 @@ enum ModelDownloadError: LocalizedError {
         case .httpStatus(let code):
             return "The model server returned HTTP \(code). Check the model source and try again."
         case .scriptRequired(let v):
-            return "\(v.displayName) requires script conversion. Run: python tools/convert_weights.py --variant \(v.rawValue)"
+            return "\(v.technicalName) requires script conversion. Run: python tools/convert_weights.py --variant \(v.rawValue)"
         }
     }
 }

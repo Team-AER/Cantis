@@ -94,7 +94,7 @@ Both `tools/convert_weights.py` and `tools/coreai/build_pack.py` run offline dur
 
 Heavy work (weight load, generation) is dispatched via `Task.detached(priority: .userInitiated)` so the main actor stays responsive. Generation progress is streamed back via `AsyncThrowingStream<GenerationProgress, Error>` (`preparing` / `step` / `saving` / `completed`).
 
-`DiTVariant` (in `Cantis/Models/DiTVariant.swift`) is the source of truth for variant metadata: display name, MLX directory name, default num steps, default CFG scale, max steps, CFG-distillation flag, and `canDownloadInApp`.
+`DiTVariant` (in `Cantis/Models/DiTVariant.swift`) is the source of truth for variant metadata: the plain name musicians see (Detailed, Fast, Exploratory) and its one-line summary, the technical name shown in Model details, MLX directory name, default num steps, default CFG scale, max steps, CFG-distillation flag, and `canDownloadInApp`.
 
 Variants:
 

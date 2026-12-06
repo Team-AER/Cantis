@@ -22,21 +22,11 @@ struct ModelDownloadSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: request.installed ? "checkmark.circle" : "internaldrive")
-                    .font(.title2.weight(.medium))
-                    .foregroundStyle(StudioPalette.ink)
-                    .frame(width: 46, height: 46)
-                    .background(StudioPalette.cobalt.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Music model").font(.caption).foregroundStyle(.secondary)
-                    Text(request.name)
-                        .font(.system(size: 29, weight: .medium, design: .serif).italic())
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                }
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            Text(request.name)
+                .font(.title2.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
 
             Text(purpose)
                 .font(.body).foregroundStyle(.secondary)
@@ -151,16 +141,16 @@ struct ModelDownloadSheet: View {
             return selected ? "The model files are here. Add the matching Core AI pack to generate." : "The model files are here. Choose this model to check its generation setup."
         }
         if request.local {
-            if request.needsTurbo { return "This local model uses audio tools from Turbo. Download Turbo to restore them, then check your model folder." }
+            if request.needsTurbo { return "This local model uses audio files from the Fast model. Download the Fast model to restore them, then check your model folder." }
             return "Cantis can’t find all the files for this local model. Restore its folder, or add the model again in Settings."
         }
         if !request.base.canDownloadInApp {
-            return "Convert the \(request.name) checkpoint on your Mac with the command in Model details. The conversion uses Turbo’s shared files."
+            return "Convert this model on your Mac with the command in Model details. The conversion uses the Fast model’s shared files."
         }
         let packNote = MusicRenderer.isAvailable && !hasPack ? " Generation also needs a matching Core AI pack." : ""
         if request.remainingBytes == 0 { return "The model files are on this Mac. Finish setup to connect them." + packNote }
-        let description = customModel == nil ? variant.studioDescription : "A custom model based on " + request.base.shortName + "."
-        if request.needsTurbo { return description + " This download includes shared files and the Turbo model." + packNote }
+        let description = customModel == nil ? variant.summary : "A custom model based on the " + request.base.modelName + "."
+        if request.needsTurbo { return description + " This download includes shared files and the Fast model." + packNote }
         if request.includesSharedFiles { return description + " Includes shared audio and text files." + packNote }
         return description + packNote
     }
@@ -168,7 +158,7 @@ struct ModelDownloadSheet: View {
     @ViewBuilder
     private var details: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("ACE-Step v1.5 · \(request.base.displayName)")
+            Text("ACE-Step v1.5 " + request.base.technicalDescription)
                 .font(.caption)
             if request.local || request.installed {
                 let path = customModel?.localDirectory ?? engine.mlxModelDirectory(for: variant)
