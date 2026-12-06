@@ -131,7 +131,7 @@ final class MusicEditorViewModel {
     func addRedraw(_ url: URL, sourceID: UUID, in mixID: UUID, instrument: InstrumentLayer?) {
         guard !busy, !loadFailed, session.id == mixID,
               let source = session.tracks.first(where: { $0.id == sourceID }) else {
-            errorMessage = "The source track is unavailable. You can still find the redraw in the track library."
+            errorMessage = "The source track is unavailable. You can still find the redraw in the Library."
             return
         }
         let store = self.store
