@@ -73,9 +73,11 @@ extension ImagePlaygroundSurface {
         if #available(macOS 26.4, iOS 26.4, *) {
             var options = ImagePlaygroundOptions()
             options.personalization = .disabled
+            #if compiler(>=6.4) // `sizeSpecification` is in the 27 SDKs; the macOS 26 toolchain (Swift 6.3) lacks it.
             if #available(macOS 27.0, iOS 27.0, *) {
                 options.sizeSpecification = .closest(to: CGSize(width: TakeCoverFile.maximumSide, height: TakeCoverFile.maximumSide))
             }
+            #endif
             controller.options = options
         } else {
             #if os(macOS)

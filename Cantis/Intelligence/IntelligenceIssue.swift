@@ -158,6 +158,7 @@ extension IntelligenceIssue {
     static func from(languageModelError error: any Error) -> IntelligenceIssue? {
         if error is CancellationError { return nil }
         if let issue = error as? IntelligenceIssue { return issue }
+        #if compiler(>=6.4) // These error types are in the 27 SDKs; the macOS 26 toolchain (Swift 6.3) lacks them.
         if #available(macOS 27.0, iOS 27.0, *) {
             if let error = error as? LanguageModelError {
                 switch error {
@@ -173,6 +174,7 @@ extension IntelligenceIssue {
             if error is SystemLanguageModel.Error { return IntelligenceIssue(.modelNotReady) }
             if let error = error as? LanguageModelSession.Error, error == .concurrentRequests { return IntelligenceIssue(.busy) }
         }
+        #endif
         #if os(macOS)
         // macOS 26 reports these; the iOS target starts at 27, where they are deprecated in favour of the above.
         if let error = error as? LanguageModelSession.GenerationError {

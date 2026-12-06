@@ -573,7 +573,7 @@ enum CoverPaintings {
         #if canImport(ImagePlayground)
         // A creator that can't be made (`notSupported` on the 27 releases), or offers no style, can't draw unattended.
         if let creator = try? await ImageCreator(), !creator.availableStyles.isEmpty { creatorWorks = true }
-        playgroundAvailable = ImagePlaygroundViewController.isAvailable
+        playgroundAvailable = await MainActor.run { ImagePlaygroundViewController.isAvailable }
         #endif
         return .route(languageModel: languageModel, creatorWorks: creatorWorks, playgroundAvailable: playgroundAvailable)
     }
