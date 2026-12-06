@@ -685,9 +685,14 @@ struct MobileWorkspace: View {
     }
 
     #if DEBUG
-    /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`).
+    /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`), and
+    /// `--ui-open-section <Compose|Library|Mix>`, which opens that page, for captures.
     private func automateIntelligence() async {
         typealias Debug = MobileIntelligence.Debug
+        if let section = Debug.option("--ui-open-section").flatMap(MobileSection.init(rawValue:)), Debug.once("section") {
+            try? await Task.sleep(for: .seconds(1))
+            selection = section
+        }
         if Debug.openModels, Debug.once("models") {
             try? await Task.sleep(for: .seconds(1))
             openModels()
