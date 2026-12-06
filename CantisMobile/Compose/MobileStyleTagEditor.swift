@@ -11,8 +11,9 @@ struct MobileStyleTagEditor: View {
     let commit: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let suggestions = ["electronic", "lofi", "cinematic", "piano", "ambient", "jazz",
-                                      "orchestral", "acoustic", "driving", "intimate"]
+    /// Simple instrumental building blocks first; the four not yet chosen show.
+    private static let suggestions = ["piano", "guitar", "soft drums", "bells", "bass", "strings",
+                                      "gentle", "calm", "warm", "ambient"]
 
     private var available: [String] {
         let chosen = Set(tags.map { $0.lowercased() })
@@ -85,7 +86,7 @@ struct MobileStyleTagEditor: View {
     }
 
     private var addField: some View {
-        TextField("Add style tag", text: $pending, prompt: Text(tags.isEmpty ? "Add a style, like synth" : "Add"))
+        TextField("Add style tag", text: $pending, prompt: Text(tags.isEmpty ? "Add a style, like gentle" : "Add"))
             .font(.subheadline)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
