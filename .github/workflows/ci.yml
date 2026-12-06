@@ -48,6 +48,10 @@ jobs:
           restore-keys: |
             spm-xcode-27-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
 
+      # Build descriptions record per-machine tool paths, such as the Metal toolchain's
+      # mount point. Drop them so a restored cache plans with this runner's tools.
+      - run: rm -rf .build/out/Intermediates.noindex/XCBuildData
+
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.13'
@@ -82,6 +86,10 @@ jobs:
           key: spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
+
+      # Build descriptions record per-machine tool paths, such as the Metal toolchain's
+      # mount point. Drop them so a restored cache plans with this runner's tools.
+      - run: rm -rf .build/out/Intermediates.noindex/XCBuildData
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:

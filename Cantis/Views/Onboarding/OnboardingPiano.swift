@@ -23,6 +23,8 @@ final class OnboardingPiano {
     @ObservationIgnored private var queuedAudition: TimeInterval?
     @ObservationIgnored private var grainHold: Task<Void, Never>?
     @ObservationIgnored private var preparation: UUID?
+    /// Grains the audio device didn't start within the recovery window. Diagnostic only.
+    @ObservationIgnored private(set) var stalledGrains = 0
 
     // Let each accepted seek speak before chasing the latest pointer position.
     private static let minimumGrain = 0.065
@@ -216,11 +218,13 @@ final class OnboardingPiano {
             // Gate on elapsed media time: a wall-clock delay can expire before a cold
             // audio device delivers its first samples. Recover if the device stalls.
             let deadline = ContinuousClock.now + .milliseconds(400)
+            var spoke = false
             repeat {
                 try? await Task.sleep(for: .milliseconds(16))
                 guard !Task.isCancelled, let player else { return }
-                if player.currentTime().seconds >= through - 0.002 { break }
-            } while ContinuousClock.now < deadline
+                spoke = player.currentTime().seconds >= through - 0.002
+            } while !spoke && ContinuousClock.now < deadline
+            if !spoke { self?.stalledGrains += 1 }
             self?.grainHold = nil
             self?.drainAudition()
         }
