@@ -28,6 +28,9 @@ struct MobileStyleTagEditor: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            // The box always takes the height its rows need. Offered less, a frame with only a minimum height took
+            // the offer, and a second row of tags spilled over the heading and the suggestions.
+            .fixedSize(horizontal: false, vertical: true)
             .background(StudioPalette.panel, in: .rect(cornerRadius: 9))
             .overlay {
                 RoundedRectangle(cornerRadius: 9)
