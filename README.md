@@ -56,7 +56,7 @@ The engine, player, and persistence live in the same macOS app. Developers use P
 | Operating system | macOS 26+ for the library and MLX training. Music generation and comparison require macOS 27+ and a matching Core AI pack. |
 | Hardware | Apple Silicon (M1 or later) |
 | Memory | 16 GB unified memory recommended; smaller Macs may swap or run out of memory |
-| Storage | The default SFT installation uses about 6.32 GB of weights, including the shared text and audio components. Each additional built-in model adds about 4.79 GB. Allow additional space for the Core AI pack, temporary downloads and audio. |
+| Storage | The default installation (Fast on the Mac) uses about 6.32 GB of weights, including the shared text and audio components. Each additional built-in model adds about 4.79 GB. Allow additional space for the Core AI pack, temporary downloads and audio. |
 | Toolchain | Xcode 27 with the macOS 27 SDK for a generation-capable build. The library and training also build with Xcode 26 and Swift 6.2. |
 | Network | Initial model download and any later model additions/redownloads |
 

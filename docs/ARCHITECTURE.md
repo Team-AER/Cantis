@@ -105,8 +105,8 @@ The Swift `MusicRenderer` boundary reports availability to the studio on either 
 
 | Variant | Steps | CFG-distilled | App download | Notes |
 |---------|-------|---------------|--------------|-------|
-| `turbo` | 8 (≤20) | yes | yes | Fast drafting and personal sounds. Includes DiT, VAE and text |
-| `sft` | 60 (≤100) | no | yes | Default for new installations. Symlinks `vae/` and `text/` from Turbo |
+| `turbo` | 8 (≤20) | yes | yes | Fast drafting and personal sounds. Default for new installations on the Mac. Includes DiT, VAE and text |
+| `sft` | 60 (≤100) | no | yes | Default for new installations on iPhone and iPad. Symlinks `vae/` and `text/` from Turbo |
 | `base` | 60 (≤100) | no | yes | DiT-only; symlinks shared components |
 | `xl-turbo` / `xl-sft` / `xl-base` | — | — | no | Converter targets; not available in the standard model picker |
 

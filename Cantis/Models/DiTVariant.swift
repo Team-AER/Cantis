@@ -9,7 +9,12 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     case xlSft   = "xl-sft"
     case xlBase  = "xl-base"
 
+    /// Fast on the Mac, so a first take is ready quickly; Detailed on iPhone and iPad.
+    #if os(macOS)
+    static let defaultGenerationVariant: Self = .turbo
+    #else
     static let defaultGenerationVariant: Self = .sft
+    #endif
 
     var id: String { rawValue }
 

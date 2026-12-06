@@ -281,9 +281,9 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(restoredDraft.cfgScale, 7.5)
         XCTAssertEqual(restoredDraft.scheduleShift, 2)
         restored.resetToDefaults()
-        XCTAssertEqual(restored.ditVariant, .sft)
-        XCTAssertEqual(restored.defaultNumSteps, 60)
-        XCTAssertEqual(restored.defaultCfgScale, 15)
+        XCTAssertEqual(restored.ditVariant, .defaultGenerationVariant)
+        XCTAssertEqual(restored.defaultNumSteps, DiTVariant.defaultGenerationVariant.defaultNumSteps)
+        XCTAssertEqual(restored.defaultCfgScale, DiTVariant.defaultGenerationVariant.defaultCfgScale)
     }
 
     func testImportedModelKeepsItsCheckpointAndAMissingImportCannotLoadAnotherModel() async throws {
@@ -332,6 +332,7 @@ final class ViewModelTests: XCTestCase {
         }
         try Data([0]).write(to: adapter)
         let settings = SettingsViewModel(defaults: defaults)
+        settings.ditVariant = .sft
         let engine = NativeInferenceEngine(settings: settings)
         let sound = NativeInferenceEngine.DraftSound(id: UUID(), name: "Piano", url: adapter)
         let preview = NativeInferenceEngine(settings: settings, turboPreviewDirectory: adapter.deletingLastPathComponent())

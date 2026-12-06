@@ -37,6 +37,7 @@ final class CoreAIGenerationTests: XCTestCase {
         let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { preferences.removePersistentDomain(forName: suite) }
         let defaults = SettingsViewModel(defaults: preferences)
+        defaults.ditVariant = variant
         for mode in [GenerationMode.text2music, .extract, .cover, .repaint] {
             let firstRun = variant == .sft && mode == .text2music
             let duration = firstRun ? 8.0 : 1.0
