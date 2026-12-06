@@ -264,7 +264,8 @@ struct MobileWorkspace: View {
                     // The folded rail is icons only; the app's name would read as one more destination.
                     if !collapsed {
                         Text("Cantis")
-                            .font(.largeTitle.bold())
+                            .font(.system(.largeTitle, design: .serif, weight: .medium).italic())
+                            .tracking(-1.6)
                             .fixedSize()
                             .padding(.leading, 12)
                             .padding(.bottom, 28)

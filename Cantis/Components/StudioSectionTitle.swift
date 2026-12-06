@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The title of a shelf or section, set like the page's other section headings ("Describe your music",
-/// "Style & instruments").
+/// The title of a shelf or section, set in the serif italic the iPhone and iPad use for the same strings, so shelves
+/// read as the studio's own voice. Form labels such as "Describe your music" stay in the sans.
 struct StudioSectionTitle: View {
     let title: String
 
@@ -11,7 +11,7 @@ struct StudioSectionTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.title3.weight(.semibold))
+            .font(.system(.title2, design: .serif, weight: .medium).italic())
             .accessibilityAddTraits(.isHeader)
     }
 }

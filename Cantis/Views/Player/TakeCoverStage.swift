@@ -3,8 +3,8 @@ import SwiftUI
 /// A take's cover being made, on its jacket in the player.
 ///
 /// The jacket lifts out of the player's header and grows onto the stage with its record standing out. Apple
-/// Intelligence art-directs the sleeve and Cantis's press fills the crate below; the caption sits between them,
-/// and the guidance chips steer the next pressing. Whichever candidate is chosen develops onto
+/// Intelligence art-directs the sleeve and Cantis's press fills the crate below; the caption sits between them in the
+/// studio's serif italic, and the guidance chips steer the next pressing. Whichever candidate is chosen develops onto
 /// the big jacket over the take's print, so the musician sees the sleeve as it will be. Use cover drops the crate
 /// away, every other jacket for the take develops the cover, and the jacket settles back into the header wearing it.
 /// Escape or the close button leaves the take as it was.
@@ -135,8 +135,8 @@ struct TakeCoverStage: View {
 
     private var heading: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(choosing ? (session.replacing ? "New cover" : "Cover") : "Printing the cover")
-                .font(.headline)
+            Text(choosing ? (session.replacing ? "A new cover" : "A cover for this take") : "Printing the cover")
+                .font(.system(size: 17, weight: .medium, design: .serif).italic())
                 .contentTransition(.opacity)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)

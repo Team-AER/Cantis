@@ -2,14 +2,14 @@ import SwiftUI
 
 /// Mobile pages use the same title and instrument plates as the Mac studio.
 struct MobileStudioHeader<Details: View, Artwork: View>: View {
-    let title: String
+    let lead: String
+    let accent: String
     @ViewBuilder let details: Details
     @ViewBuilder let artwork: Artwork
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var type
-    /// The system's large title, a little larger on a wide iPad page.
-    @ScaledMetric(relativeTo: .largeTitle) private var compactTitle: CGFloat = 34
-    @ScaledMetric(relativeTo: .largeTitle) private var regularTitle: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var compactTitle: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var regularTitle: CGFloat = 54
 
     private var wide: Bool { sizeClass == .regular }
 
@@ -33,8 +33,9 @@ struct MobileStudioHeader<Details: View, Artwork: View>: View {
 
     private func heading(titleScale: CGFloat = 1) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            StudioTitle(title, size: (wide ? regularTitle : compactTitle) * titleScale)
-                .accessibilityIdentifier("\(title)-heading")
+            StudioTitle(lead: lead, accent: accent, size: (wide ? regularTitle : compactTitle) * titleScale)
+                .accessibilityLabel("\(lead) \(accent)")
+                .accessibilityIdentifier("\(lead)-\(accent)heading")
             details
         }
         .fixedSize(horizontal: false, vertical: true)

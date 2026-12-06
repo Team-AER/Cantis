@@ -27,9 +27,6 @@ struct PlayerView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The take's name heads the player, a step above section titles; smaller in the docked strip.
-    @ScaledMetric(relativeTo: .title) private var titleSize = 23.0
-    @ScaledMetric(relativeTo: .title2) private var dockedTitleSize = 19.0
 
     @State private var display: SignalDisplay = .waveform
     /// The take's jacket travels between the header and the cover stage.
@@ -162,7 +159,7 @@ struct PlayerView: View {
             .padding(.trailing, 3)
             VStack(alignment: .leading, spacing: docked ? 3 : 5) {
                 Text(track.title)
-                    .font(.system(size: docked ? dockedTitleSize : titleSize, weight: .semibold))
+                    .font(.system(size: docked ? 21 : 27, weight: .medium, design: .serif).italic())
                     .lineLimit(docked ? 2 : nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -207,7 +204,7 @@ struct PlayerView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("This take has a studio print. You can draw it a cover with Image Playground.")
-                        .font(.callout)
+                        .font(.system(size: 13, design: .serif).italic())
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {

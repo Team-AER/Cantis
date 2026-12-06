@@ -11,7 +11,7 @@ struct SoundLibraryList: View {
     @Environment(SoundTrainingService.self) private var training
 
     var body: some View {
-        StudioMasthead(title: "Sounds") {
+        StudioMasthead(lead: "Sound", accent: "library.") {
             Text("Build a personal sound from your recordings and use it in a music draft.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !projects.isEmpty { createSound }

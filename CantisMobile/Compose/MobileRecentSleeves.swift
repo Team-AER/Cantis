@@ -18,7 +18,7 @@ struct MobileRecentSleeves<Item: Identifiable>: View {
         VStack(alignment: .leading, spacing: style == .section ? 13 : 8) {
             Group {
                 if style == .section {
-                    Text(title).font(.title2.bold())
+                    Text(title).font(.system(.title2, design: .serif).italic())
                 } else {
                     Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 }

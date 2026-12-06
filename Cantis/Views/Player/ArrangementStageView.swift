@@ -44,7 +44,7 @@ struct ArrangementStageView: View {
     private var status: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(generation.state.isBusy ? "Making your track" : "Nothing playing")
-                .font(docked ? .title3.weight(.semibold) : .title2.weight(.semibold))
+                .font(.system(size: docked ? 24 : 30, weight: .medium, design: .serif).italic())
                 .accessibilityAddTraits(.isHeader)
             if generation.state.isBusy {
                 StudioRenderStatus(phase: generation.progressMessage, fraction: generation.progress)
@@ -53,7 +53,7 @@ struct ArrangementStageView: View {
                 Text("Finished tracks open here.")
                     .font(.callout).foregroundStyle(.secondary)
                 if !history.tracks.isEmpty && sidebar.selectedSection != .history {
-                    Button("Choose from Library", systemImage: "clock.arrow.circlepath") {
+                    Button("Choose from Track library", systemImage: "clock.arrow.circlepath") {
                         history.collection = .takes
                         sidebar.selectedSection = .history
                     }

@@ -55,7 +55,7 @@ struct MobileMixEmptyLanes<Action: View>: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Piano recording")
-                        .font(.headline)
+                        .font(.system(.title3, design: .serif).italic())
                         .foregroundStyle(.primary)
                     Label("Add to Mix", systemImage: "plus")
                         .font(.subheadline.weight(.medium))

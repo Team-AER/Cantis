@@ -110,6 +110,51 @@ struct StudioTurntable: View, Animatable {
 }
 
 #if os(macOS)
+/// The artwork follows the draft, so loading a new preset changes its sleeve.
+struct StudioIntroduction: View {
+    @Environment(SettingsViewModel.self) private var settings
+    @Environment(GenerationViewModel.self) private var draft
+
+    var body: some View {
+        StudioPageIntroduction(lead: draft.mode == .text2music ? "Music" : "Audio", accent: "studio.") {
+            Text(draft.mode == .text2music
+                 ? "Start with a description or a preset. Add lyrics if you like."
+                 : "Choose a clip to reinterpret, edit, or use as a reference.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            StudioModePicker()
+        } artwork: {
+            if draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio {
+                StudioInstrument(page: .audio)
+            } else {
+                StudioPressing(mode: draft.mode, tags: draft.tags, expanded: settings.advancedStudio)
+            }
+        }
+    }
+}
+
+struct StudioPageIntroduction<Details: View, Artwork: View>: View {
+    let lead: String
+    let accent: String
+    @ViewBuilder let details: Details
+    @ViewBuilder let artwork: Artwork
+
+    var body: some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
+                StudioTitle(lead: lead, accent: accent, size: 46)
+                details
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            artwork
+                .frame(minWidth: 84, maxWidth: 300)
+                .frame(height: 150)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 extension View {
     func studioPageWidth() -> some View {
         padding(.horizontal, 28)
@@ -120,19 +165,15 @@ extension View {
 
 #endif
 
-/// A page or sheet title in the system face. The Mac passes a fixed size; iPhone and iPad pass a scaled one.
 struct StudioTitle: View {
-    let title: String
+    let lead: String
+    let accent: String
     let size: CGFloat
 
-    init(_ title: String, size: CGFloat) {
-        self.title = title
-        self.size = size
-    }
-
     var body: some View {
-        Text(title)
-            .font(.system(size: size, weight: .bold))
+        Text("\(Text(lead).font(.system(size: size, weight: .medium))) \(Text(accent).font(.system(size: size + 1, design: .serif).italic()))")
+            .font(.system(size: size))
+            .tracking(-size * 0.047)
             .foregroundStyle(.primary)
             .accessibilityAddTraits(.isHeader)
     }

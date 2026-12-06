@@ -170,6 +170,7 @@ The `ModelContainer` is created once in `CantisApp.init()` and injected via `.mo
 - **Service injection** in `CantisApp.init()` via `.environment(...)`
 - **No singletons** for business logic (only `AppLogger.shared`)
 - **Graceful guard**: Generate is disabled until `modelState == .ready`. `SetupView` overlays `ContentView` whenever `engine.isOnboarding` is true.
+- **Interface voice**: the studio's typography is part of its identity. Keep the serif italic display face where it is used (page titles' accent words, take, recording and mix names, section titles, the brief, captions). Avoid eyebrow captions that restate a heading, technical model names as primary values (show `DiTVariant.plainName`; SFT, Turbo and steps live in Model details), em-dash asides and decorative chrome around plain content.
 - **Training memory hygiene**: `MLX.Memory.cacheLimit` is capped by `MLXMemoryBudget` when local training starts (1 GB; 512 MB in low-memory mode) because MLX otherwise retains every buffer it has allocated.
 
 ### Git & branch conventions

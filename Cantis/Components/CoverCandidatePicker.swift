@@ -314,7 +314,7 @@ struct CoverCandidatePicker: View {
             }
             HStack(spacing: 8) {
                 Text("More like")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold, design: .serif).italic())
                     .foregroundStyle(.primary)
                 TextField("a postcard from the seaside…", text: $nudge)
                     .textFieldStyle(.plain)
@@ -405,8 +405,10 @@ private struct GuidanceRow<Selection: Hashable, Content: View>: View {
 
     private var label: some View {
         Text(title)
-            .font(.subheadline.weight(.medium))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.secondary)
+            .textCase(.uppercase)
+            .tracking(0.6)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -471,17 +473,11 @@ private struct ChipFlowLayout: Layout {
     }
 }
 
-/// The cover's caption, with one smaller line under it: why these are studio prints, or
+/// The cover's caption in the studio's serif italic, with one quiet line under it: why these are studio prints, or
 /// how Image Playground's Done finishes. Centred under the crate, or leading beside a thumbnail of the jacket.
 struct CoverCaption: View {
-    /// A step above the note beneath it: 15 pt on the Mac, the body style on iPhone and iPad.
-    static var captionFont: Font {
-        #if os(macOS)
-        .title3
-        #else
-        .body
-        #endif
-    }
+    /// The studio's serif italic, in the primary colour so it reads a step above the note beneath it.
+    static var captionFont: Font { .system(size: 15, design: .serif).italic() }
 
     let artist: CoverArtist
     var alignment: HorizontalAlignment = .center

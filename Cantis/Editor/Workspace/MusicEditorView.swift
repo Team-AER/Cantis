@@ -135,7 +135,7 @@ struct MusicEditorView: View {
     }
 
     private var header: some View {
-        StudioMasthead(title: "Mix") {
+        StudioMasthead(lead: "Mix", accent: "editor.") {
             if model.session.tracks.isEmpty {
                 Text("Arrange recordings, stems, and generated tracks.")
                     .foregroundStyle(.secondary)

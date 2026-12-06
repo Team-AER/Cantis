@@ -79,7 +79,7 @@ In a wide window the sidebar, collection and player can coexist. Selecting a tak
 | Pink | `#FF5B9C` | Record label, playback cursor and selected printed details. |
 | Rules and text | White at 14% for rules, adaptive primary and secondary text | Separate regions with a hairline. Use solid text, a symbol or an outline to convey selection and status. |
 
-Set page titles in bold SF Pro with the page’s own name (Compose, Library, Mix, Models): the system large title, 34 pt on compact and 40 pt at regular width. Use SF Pro and the standard text styles everywhere else; no serif or italic display type on labels. Body text starts at 17 pt on iPhone. Use a 20 pt compact gutter and 28 pt on iPad. Give related controls an 8 pt gap, use 16 pt within a section and 24–32 pt between tasks. Keep touch targets at least 44 × 44 pt. Let text wrap and reduce or omit decorative art before shortening a label. Keep the studio dark in either system appearance. Use native Files, keyboard and share sheets.
+Use the Mac title construction, with a medium system sans lead, a system serif italic ending one point larger, and the terminal period. Target 34 pt on compact and the Mac’s 46 pt at regular width. Body text starts at 17 pt on iPhone. Use a 20 pt compact gutter and 28 pt on iPad. Give related controls an 8 pt gap, use 16 pt within a section and 24–32 pt between tasks. Keep touch targets at least 44 × 44 pt. Let text wrap and reduce or omit decorative art before shortening a label. Keep the studio dark in either system appearance. Use native Files, keyboard and share sheets.
 
 ## Motion
 

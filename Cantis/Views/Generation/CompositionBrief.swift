@@ -138,8 +138,8 @@ struct StudioWritingField: View {
             .overlay(alignment: .topLeading) {
                 if text.isEmpty && !inkCovers {
                     Text(placeholder)
-                        .font(.system(size: 16))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 18, design: .serif).italic())
+                        .foregroundStyle(.white.opacity(0.59))
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)

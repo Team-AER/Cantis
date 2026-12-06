@@ -27,7 +27,7 @@ struct MobileModelsView: View {
             ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    MobileStudioHeader(title: "Models") {
+                    MobileStudioHeader(lead: "Studio", accent: "models.") {
                         EmptyView()
                     } artwork: {
                         StudioInstrument(page: .settings)

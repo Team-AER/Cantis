@@ -32,7 +32,7 @@ struct MobileCoverCrate: View {
     }
 }
 
-/// The cover desk's header: its title, Stop while Apple Intelligence works, and Close.
+/// The cover desk's header: its serif title, Stop while Apple Intelligence works, and Close.
 struct MobileCoverHeader: View {
     let artist: CoverArtist
     let close: () -> Void
@@ -41,7 +41,7 @@ struct MobileCoverHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text("Cover")
-                .font(.headline)
+                .font(.system(.title3, design: .serif).italic())
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if artist.isWorking {
@@ -203,7 +203,9 @@ struct MobileCoverGuidance: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
+                    .tracking(0.8)
                     .lineLimit(1)
                     .fixedSize()
                     .foregroundStyle(current ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
@@ -290,7 +292,7 @@ struct MobileCoverGuidance: View {
     private var nudgeField: some View {
         HStack(spacing: 8) {
             Text("More like")
-                .font(.subheadline.weight(.semibold))
+                .font(.system(.subheadline, design: .serif, weight: .semibold).italic())
                 .foregroundStyle(.primary)
                 .fixedSize()
             TextField("a postcard from the seaside…", text: $nudge)

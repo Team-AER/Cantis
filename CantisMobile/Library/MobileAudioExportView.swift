@@ -15,7 +15,7 @@ struct MobileAudioExportView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(title)
-                    .font(.title.bold())
+                    .font(.system(.title, design: .serif, weight: .semibold).italic())
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Format").font(.headline)

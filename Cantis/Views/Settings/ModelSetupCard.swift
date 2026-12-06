@@ -84,7 +84,7 @@ struct ModelSetupCard: View {
 
     private var title: some View {
         Text(engine.activeCustomModel?.displayName ?? settings.ditVariant.modelName)
-            .font(.title2.weight(.semibold))
+            .font(.system(.title2, design: .default, weight: .semibold))
             .foregroundStyle(.white)
             .accessibilityAddTraits(.isHeader)
     }

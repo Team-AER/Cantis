@@ -97,7 +97,8 @@ struct MobileSetupTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(pack.plainName)
-                .font(large ? .title2.bold() : .headline)
+                .font(large ? .system(.title, design: .default, weight: .semibold) : .headline)
+                .tracking(large ? -0.6 : 0)
                 .foregroundStyle(.white)
             if pack == .turbo {
                 Text("Optional")

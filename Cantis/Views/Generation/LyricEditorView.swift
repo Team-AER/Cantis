@@ -45,7 +45,7 @@ struct LyricEditorView: View {
 }
 
 /// The pen under the lyric field: Write lyrics, Refine and Undo on the left in the studio's ink, and on the right a
-/// short line saying what the pen will do, what it is writing or why it can't write. One row
+/// quiet line in the serif italic saying what the pen will do, what it is writing or why it can't write. One row
 /// whatever it shows, so the page below never moves. Hidden entirely on a Mac that can't run Apple Intelligence.
 struct LyricPenBar: View {
     @Environment(GenerationViewModel.self) private var draft
@@ -204,7 +204,7 @@ struct LyricPenBar: View {
                 }
             }
         }
-        .font(.callout)
+        .font(.system(size: 13, design: .serif).italic())
         .lineLimit(2)
         .multilineTextAlignment(.trailing)
         .transition(.opacity)

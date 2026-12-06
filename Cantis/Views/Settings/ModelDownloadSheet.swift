@@ -22,9 +22,9 @@ struct ModelDownloadSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(request.name)
-                .font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 18) {
+            Text(customModel?.displayName ?? variant.plainName)
+                .font(.system(size: 29, weight: .medium, design: .serif).italic())
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 

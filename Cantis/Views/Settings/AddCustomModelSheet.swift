@@ -53,17 +53,18 @@ struct AddCustomModelSheet: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(spacing: 8) {
             Text("Add custom model")
-                .font(.title2.weight(.semibold))
+                .font(.headline)
+                .padding(.top, 22)
                 .accessibilityAddTraits(.isHeader)
             Text("ACE-Step weights in MLX format. Steps and guidance follow the model it was trained from.")
-                .font(.callout)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 22)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder

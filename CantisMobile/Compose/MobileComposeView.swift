@@ -361,7 +361,7 @@ struct MobileComposeView: View {
     }
 
     private var introduction: some View {
-        MobileStudioHeader(title: "Compose") {
+        MobileStudioHeader(lead: "Compose", accent: "studio.") {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { mastheadDetails }
                 VStack(alignment: .leading, spacing: 0) { mastheadDetails }
@@ -604,10 +604,10 @@ struct MobileComposeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 3)
             Divider().overlay(ink.opacity(0.25))
-            let font = compact ? Font.title3 : Font.title2
+            let font = Font.system(compact ? .title3 : .title, design: .serif).italic()
             let placeholder = isAudio ? "Bring the drums forward" : "Felt piano and brushed drums"
             // The placeholder is drawn below, because a field's own prompt keeps to one line and ends in an
-            // ellipsis when the text runs wider than the column.
+            // ellipsis when the serif runs wider than the column.
             TextField(label, text: $studio.draft.prompt, prompt: Text(verbatim: ""), axis: .vertical)
                 .font(font)
                 .lineLimit(2...8)
@@ -1182,7 +1182,7 @@ struct MobileComposeView: View {
     private func presetShelf(sidebar: Bool, jackets: Bool) -> some View {
         VStack(alignment: .leading, spacing: 13) {
             let heading = Text("Start with a preset")
-                .font(.title2.bold())
+                .font(.system(.title2, design: .serif).italic())
                 .accessibilityAddTraits(.isHeader)
             if isAudio {
                 heading

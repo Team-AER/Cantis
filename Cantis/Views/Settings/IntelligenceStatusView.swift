@@ -24,7 +24,7 @@ struct IntelligenceStatusView: View {
                         .font(.system(size: 13, weight: .semibold))
                 }
                 Text(status.detail)
-                    .font(.callout)
+                    .font(.system(size: 13, design: .serif).italic())
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

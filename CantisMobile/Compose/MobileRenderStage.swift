@@ -111,7 +111,7 @@ struct MobileRenderStage: View {
             progress
             VStack(alignment: .leading, spacing: 8) {
                 Text(run.libraryTitle)
-                    .font(compact ? .title.bold() : .largeTitle.bold())
+                    .font(.system(compact ? .title : .largeTitle, design: .serif).italic())
                     .lineLimit(typeSize.isAccessibilitySize ? 6 : 4)
                     .fixedSize(horizontal: false, vertical: true)
                 Label("\(run.preset.rawValue) seconds", systemImage: "clock")

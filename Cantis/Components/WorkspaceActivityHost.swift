@@ -29,7 +29,7 @@ struct WorkspaceActivityHost<Content: View>: View {
             .animation(reduceMotion ? nil : StudioMotion.quick, value: playback?.source)
             .onChange(of: draft.state) { _, state in
                 switch state {
-                case .completed: AccessibilityNotification.Announcement("Track saved to the Library.").post()
+                case .completed: AccessibilityNotification.Announcement("Track saved to the track library.").post()
                 case .failed(let message): AccessibilityNotification.Announcement("Generation failed. \(message)").post()
                 default: break
                 }

@@ -35,7 +35,7 @@ struct SetupView: View {
                 .accessibilityIdentifier("welcome-close").disabled(opening)
             }
             VStack(alignment: .leading, spacing: 8) {
-                StudioTitle(editing ? "Shape a phrase" : "Welcome to Cantis", size: 34)
+                StudioTitle(lead: editing ? "Shape a" : "Welcome to", accent: editing ? "phrase." : "Cantis.", size: 42)
                     .accessibilityFocused($headingFocused)
                 Text(instruction)
                     .font(.system(size: 14)).foregroundStyle(.white.opacity(0.83))
@@ -43,7 +43,7 @@ struct SetupView: View {
                     .frame(width: 330, alignment: .leading)
             }
             .padding(.top, 6)
-            .frame(minHeight: 100, alignment: .topLeading)
+            .frame(minHeight: 125, alignment: .topLeading)
             .padding(.bottom, 22)
 
             transport
@@ -111,7 +111,7 @@ struct SetupView: View {
             .accessibilityLabel(sounding ? "Pause piano" : "Play piano")
             .accessibilityIdentifier("welcome-play-piano")
             .help(sounding ? "Pause piano (Space)" : "Play piano (Space)")
-            Text("Piano sonata").font(.headline)
+            Text("Piano sonata").font(.system(size: 19, weight: .medium, design: .serif).italic())
             Spacer()
             if let range = piano.loopRange, editing {
                 Text("Listen within loop").font(.caption).foregroundStyle(.secondary)

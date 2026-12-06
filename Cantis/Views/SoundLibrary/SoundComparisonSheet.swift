@@ -82,7 +82,7 @@ struct SoundComparisonSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                StudioTitle("Compare takes", size: 26)
+                StudioTitle(lead: "Compare", accent: "takes.", size: 33)
                 Spacer()
                 if rendering == nil {
                     Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)

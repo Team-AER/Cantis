@@ -117,7 +117,7 @@ struct HistoryBrowserView: View {
                 }
                 return .handled
             }
-            .accessibilityLabel("Library")
+            .accessibilityLabel("Track library")
             .onDeleteCommand {
                 guard !searchFocused else { return }
                 switch collection {

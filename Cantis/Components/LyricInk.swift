@@ -3,7 +3,7 @@ import SwiftUI
 /// Lyrics inking in as Apple Intelligence writes them, for the Mac's and iPhone and iPad's lyric fields.
 ///
 /// Each new line is written from left to right in wet cobalt that dries to ink behind the pen and settles onto its
-/// baseline, with a small nib riding the edge. Section labels are set in the ink colour and ink in ahead
+/// baseline, with a small nib riding the edge. Section labels are set in the studio's serif italic and ink in ahead
 /// of their lines. While the writer is still thinking the nib rests at the start of the next line, rocking gently.
 /// When the sheet is finished the nib lifts away and the labels quieten. Lines that arrive faster than they can be
 /// written queue up and are written a little quicker, so the sheet never jumps. Reduce Motion fades each line in
@@ -117,7 +117,7 @@ struct LyricInk: View {
     }
 }
 
-/// A section label in the ink colour, inking in ahead of its lines.
+/// A section label in the studio's serif italic, inking in ahead of its lines.
 private struct InkLabel: View {
     let title: String
     let finished: Bool
@@ -128,7 +128,7 @@ private struct InkLabel: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: size, weight: .semibold))
+            .font(.system(size: size, design: .serif).italic())
             .foregroundStyle(StudioPalette.ink.opacity(finished ? 0.72 : 1))
             .opacity(inked ? 1 : 0)
             .offset(x: inked || reduceMotion ? 0 : -6)
