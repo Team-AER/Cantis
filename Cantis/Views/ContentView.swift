@@ -169,7 +169,7 @@ struct ContentView: View {
             guard !CantisApp.usesTemporaryStorage else { return }
 
             let presetService = PresetService(context: modelContext)
-            try? presetService.bootstrapFromBundleIfNeeded()
+            try? presetService.retireSeededStarters()
             try? await HistoryService(context: modelContext).reconcileOrphans()
             historyViewModel.refresh(context: modelContext)
 
