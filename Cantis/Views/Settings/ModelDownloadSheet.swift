@@ -81,7 +81,7 @@ struct ModelDownloadSheet: View {
                     } else if selected {
                         if !engine.hasCoreAIPack { CoreAIPackInstallButton(replacing: false) }
                     } else {
-                        Button("Use " + request.name) {
+                        Button("Use " + request.theName) {
                             _ = settings.selectModel(request.base, customModelID: customModel?.id, engine: engine)
                         }
                         .disabled(!engine.canBeginModelOperation)
@@ -96,7 +96,7 @@ struct ModelDownloadSheet: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
+                        // No Return shortcut: a stray key press must never start a multi-gigabyte download.
                         .disabled(requested || !engine.canBeginModelOperation)
                     } else if request.local && presentedInSettings {
                         Button("Done") { dismiss() }
@@ -136,7 +136,8 @@ struct ModelDownloadSheet: View {
         if request.installed {
             if !MusicRenderer.isAvailable { return "The model files are on this Mac. Music generation needs macOS 27 and Core AI." }
             if hasPack {
-                return selected ? request.name + " is set up for generation on this Mac." : request.name + " is installed and ready to select."
+                let subject = customModel?.displayName ?? "The " + variant.modelName
+                return selected ? subject + " is set up for generation on this Mac." : subject + " is installed and ready to select."
             }
             return selected ? "The model files are here. Add the matching Core AI pack to generate." : "The model files are here. Choose this model to check its generation setup."
         }

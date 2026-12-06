@@ -9,6 +9,8 @@ struct ModelDownloadRequest {
 
     var base: DiTVariant { customModel?.baseVariant ?? variant }
     var name: String { customModel?.displayName ?? variant.modelName }
+    /// The name inside a sentence: "the Detailed model", or a custom model's own name.
+    var theName: String { customModel?.displayName ?? "the " + variant.modelName }
     var local: Bool { customModel?.isHFManaged == false }
     var targetID: ModelID { customModel.map { .custom($0.id) } ?? .builtin(variant) }
     var installed: Bool {

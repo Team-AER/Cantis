@@ -685,10 +685,16 @@ struct MobileWorkspace: View {
 
     #if DEBUG
     /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`), and
-    /// `--ui-open-section <Compose|Library|Mix>`, which opens that page, for captures.
+    /// `--ui-open-section <Compose|Library|Mix>`, which opens that page, for captures. It only works in the
+    /// simulator, which never holds a musician's own library.
     private func automateIntelligence() async {
         typealias Debug = MobileIntelligence.Debug
-        if let section = Debug.option("--ui-open-section").flatMap(MobileSection.init(rawValue:)), Debug.once("section") {
+        #if targetEnvironment(simulator)
+        let requestedSection = Debug.option("--ui-open-section").flatMap(MobileSection.init(rawValue:))
+        #else
+        let requestedSection: MobileSection? = nil
+        #endif
+        if let section = requestedSection, Debug.once("section") {
             try? await Task.sleep(for: .seconds(1))
             selection = section
         }
