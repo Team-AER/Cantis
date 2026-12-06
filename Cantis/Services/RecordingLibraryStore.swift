@@ -8,6 +8,12 @@ struct LibraryRecording: Codable, Identifiable, Hashable, Sendable {
     let originalName: String
     let createdAt: Date
     let duration: TimeInterval
+    /// The name of the file kept in the library when it differs from the original: an uncompressed recording kept
+    /// as Apple Lossless is `<name>.m4a`. Nil when the original file is kept as it came.
+    var storedName: String?
+    /// The original file's size in bytes, for spotting a second import of the same file once its copy has been
+    /// compressed. Nil when the stored file is the original.
+    var sourceSize: Int?
 
     var title: String {
         let stem = (originalName as NSString).deletingPathExtension
@@ -40,13 +46,17 @@ actor RecordingLibraryStore {
     }
 
     nonisolated let root: URL
+    /// How new recordings are kept. Nil follows the musician's Storage choice at each import.
+    private let policy: RecordingStoragePolicy?
     private let files = FileManager.default
     private static let digestFile = "audio.sha256"
     private static let deletingPrefix = ".deleting-"
     nonisolated static let waveformBins = 36
 
-    init(root: URL = FileUtilities.appSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory)) {
+    init(root: URL = FileUtilities.appSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory),
+         policy: RecordingStoragePolicy? = nil) {
         self.root = root
+        self.policy = policy
     }
 
     func contents() -> Contents {
@@ -74,6 +84,7 @@ actor RecordingLibraryStore {
                 let data = try Data(contentsOf: folder.appending(path: "recording.json"))
                 let recording = try JSONDecoder().decode(LibraryRecording.self, from: data)
                 guard recording.id == id, Self.validFilename(recording.originalName),
+                      recording.storedName.map(Self.validFilename) ?? true,
                       recording.duration.isFinite, recording.duration > 0 else { throw RecordingError.invalidRecord }
                 result.recordings.append(recording)
                 if !Self.hasFile(at: audioURL(recording)) { result.missingAudio.insert(id) }
@@ -108,8 +119,17 @@ actor RecordingLibraryStore {
         if let existing = try duplicate(of: copy, digest: &digest) {
             return ImportResult(recording: existing, reused: true)
         }
-        let recording = LibraryRecording(id: id, originalName: originalName, createdAt: .now,
-                                         duration: try Self.audioDuration(copy))
+        if digest == nil { digest = try? Self.sha256(of: copy) }
+        let sourceSize = try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        let duration = try Self.audioDuration(copy)
+        // Uncompressed PCM is kept as Apple Lossless when the musician asks for it: the same samples in less space.
+        // A file that can't be converted exactly is kept as it came; only cancelling stops the import.
+        let stored = try RecordingStorage.store(copy, policy: policy ?? StoragePreferences.current.recordings)
+        var recording = LibraryRecording(id: id, originalName: originalName, createdAt: .now, duration: duration)
+        if stored != copy {
+            recording.storedName = stored.lastPathComponent
+            recording.sourceSize = sourceSize
+        }
         try JSONEncoder().encode(recording).write(to: staging.appending(path: "recording.json"), options: .atomic)
         if let digest { try? Data(digest.utf8).write(to: staging.appending(path: Self.digestFile), options: .atomic) }
         try Task.checkCancellation()
@@ -136,7 +156,7 @@ actor RecordingLibraryStore {
 
     nonisolated func audioURL(_ recording: LibraryRecording) -> URL {
         directory(recording.id).appending(path: "Audio", directoryHint: .isDirectory)
-            .appending(component: recording.originalName, directoryHint: .notDirectory)
+            .appending(component: recording.storedName ?? recording.originalName, directoryHint: .notDirectory)
     }
 
     /// True for files this library already owns, which need no second copy.
@@ -193,14 +213,16 @@ actor RecordingLibraryStore {
         root.appending(path: id.uuidString, directoryHint: .isDirectory)
     }
 
-    /// Only recordings with exactly the same byte count are hashed, and the new file is hashed at
-    /// most once. Digests are saved beside the audio; `digest` returns the new file's hash when computed.
+    /// Only recordings whose original had exactly the same byte count are hashed, and the new file is hashed at
+    /// most once. Digests of the original bytes are saved beside the audio; `digest` returns the new file's hash
+    /// when computed.
     private func duplicate(of file: URL, digest: inout String?) throws -> LibraryRecording? {
         guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
         for recording in contents().recordings {
             try Task.checkCancellation()
             let audio = audioURL(recording)
-            guard let existingSize = try? audio.resourceValues(forKeys: [.fileSizeKey]).fileSize, existingSize == size else { continue }
+            guard let existingSize = recording.sourceSize ?? (try? audio.resourceValues(forKeys: [.fileSizeKey]).fileSize),
+                  existingSize == size else { continue }
             let cache = directory(recording.id).appending(path: Self.digestFile, directoryHint: .notDirectory)
             let existing: String
             if let data = try? Data(contentsOf: cache), let saved = String(data: data, encoding: .utf8), saved.count == 64 {

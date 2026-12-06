@@ -39,11 +39,15 @@ struct MobileComposeAction {
     }
 
     var accessibilityHint: String {
-        needsSetup ? "Opens Models to install the required pack. Your draft is saved." : ""
+        if waitsForLyrics { return "Available once the lyrics are written." }
+        return needsSetup ? "Opens Models to install the required pack. Your draft is saved." : ""
     }
 
+    /// Lyrics are being written into the draft: Generate waits until they are in, so the take sings them.
+    var waitsForLyrics: Bool { studio.lyricsAreWriting?() == true }
+
     var isEnabled: Bool {
-        guard studio.active == nil, !studio.importingAudio else { return false }
+        guard studio.active == nil, !studio.importingAudio, !waitsForLyrics else { return false }
         return needsSetup || studio.canGenerate
     }
 

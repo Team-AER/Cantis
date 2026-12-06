@@ -227,7 +227,7 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(vm.quantizationMode, .fp16)
         // First-launch default tracks the machine class: ≤ 16 GiB Macs opt in.
         XCTAssertEqual(vm.lowMemoryMode, AppConstants.isLowMemoryMachine)
-        XCTAssertEqual(vm.defaultExportFormat, .wav)
+        XCTAssertEqual(vm.defaultExportFormat, .stored, "Takes export as stored unless the musician picks a format")
         XCTAssertFalse(vm.advancedStudio)
     }
 
@@ -364,7 +364,7 @@ final class ViewModelTests: XCTestCase {
         defaults.set(AudioExportFormat.flac.rawValue, forKey: "settings.defaultExportFormat")
 
         let vm = SettingsViewModel(defaults: defaults)
-        XCTAssertEqual(vm.defaultExportFormat, .wav, "Unavailable format should fall back to .wav")
+        XCTAssertEqual(vm.defaultExportFormat, .stored, "Unavailable format should fall back to exporting as stored")
     }
 
     func testSettingsResetToDefaults() {

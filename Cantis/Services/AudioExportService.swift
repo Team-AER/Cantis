@@ -2,6 +2,9 @@
 import Foundation
 
 enum AudioExportFormat: String, CaseIterable, Identifiable, Codable {
+    /// The file exactly as Cantis keeps it (AAC, Apple Lossless or WAV), copied without re-encoding. An M4A gets
+    /// the take's name and cover as metadata on the way out.
+    case stored
     case wav
     case flac
     case mp3
@@ -19,16 +22,35 @@ enum AudioExportFormat: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// What Settings and export menus call it.
+    var title: String {
+        switch self {
+        case .stored: "As stored"
+        case .wav: "WAV"
+        case .flac: "FLAC"
+        case .mp3: "MP3"
+        case .aac: "AAC"
+        case .alac: "Apple Lossless"
+        }
+    }
+
+    /// The extension of a file exported in this format. `stored` keeps the source's; use `fileExtension(for:)`.
     var fileExtension: String {
         switch self {
         case .aac, .alac: return "m4a"
+        case .stored: return ""
         default: return rawValue
         }
     }
 
+    /// The extension the exported copy of `source` takes.
+    func fileExtension(for source: URL) -> String {
+        self == .stored ? source.pathExtension.lowercased() : fileExtension
+    }
+
     var audioFormatID: AudioFormatID {
         switch self {
-        case .wav: return kAudioFormatLinearPCM
+        case .wav, .stored: return kAudioFormatLinearPCM
         case .flac: return kAudioFormatFLAC
         case .mp3: return kAudioFormatMPEGLayer3
         case .aac: return kAudioFormatMPEG4AAC
@@ -38,7 +60,7 @@ enum AudioExportFormat: String, CaseIterable, Identifiable, Codable {
 
     var fileType: AudioFileTypeID {
         switch self {
-        case .wav: return kAudioFileWAVEType
+        case .wav, .stored: return kAudioFileWAVEType
         case .flac: return kAudioFileFLACType
         case .mp3: return kAudioFileMP3Type
         case .aac: return kAudioFileM4AType
@@ -73,18 +95,24 @@ struct AudioExportConfiguration: Codable, Sendable {
 final class AudioExportService: Sendable {
     /// Exports into a directory, synthesising a filename from the configuration.
     func export(sourceURL: URL, destinationDirectory: URL, configuration: AudioExportConfiguration) async throws -> URL {
-        let name = "\(sanitizedFilename(configuration.title))_\(UUID().uuidString.prefix(8)).\(configuration.format.fileExtension)"
+        let name = "\(sanitizedFilename(configuration.title))_\(UUID().uuidString.prefix(8)).\(configuration.format.fileExtension(for: sourceURL))"
         let destination = destinationDirectory.appendingPathComponent(name)
         return try await export(
             sourceURL: sourceURL,
             destinationURL: destination,
             format: configuration.format,
-            sampleRate: configuration.sampleRate
+            sampleRate: configuration.sampleRate,
+            title: configuration.title
         )
     }
 
     /// Exports to a caller-chosen URL. Pass `sampleRate <= 0` to keep the source rate.
+    ///
+    /// AAC and Apple Lossless files carry `title` and the `artwork` image (a take's cover) as their metadata, so Music
+    /// and Finder show the cover. A WAV source exported as WAV is copied as it is; any other source is decoded to
+    /// 16-bit PCM. `stored` copies the file without re-encoding.
     @concurrent func export(sourceURL: URL, destinationURL: URL, format: AudioExportFormat, sampleRate: Double = 0,
+                            title: String? = nil, artwork: URL? = nil,
                             progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
         let manager = FileManager.default
         guard manager.fileExists(atPath: sourceURL.path) else { throw AudioExportError.invalidSource }
@@ -92,19 +120,26 @@ final class AudioExportService: Sendable {
         let scoped = destinationURL.startAccessingSecurityScopedResource()
         defer { if scoped { destinationURL.stopAccessingSecurityScopedResource() } }
         guard sourceURL.resolvingSymlinksInPath().standardizedFileURL != destinationURL.resolvingSymlinksInPath().standardizedFileURL else {
-            if format == .wav { return sourceURL }
+            if format == .stored || (format == .wav && Self.isWAVE(sourceURL)) { return sourceURL }
             throw AudioExportError.wouldReplaceSource
         }
 
         let staging = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                       appropriateFor: destinationURL, create: true)
         defer { try? manager.removeItem(at: staging) }
-        let output = staging.appending(path: "Export." + format.fileExtension)
-        if format == .wav {
+        let output = staging.appending(path: "Export." + format.fileExtension(for: sourceURL))
+        let metadata = Self.metadata(title: title, artwork: artwork)
+        if format == .stored {
+            if output.pathExtension == "m4a", !metadata.isEmpty {
+                try await Self.passthrough(source: sourceURL, destination: output, metadata: metadata)
+            } else {
+                try manager.copyItem(at: sourceURL, to: output)
+            }
+        } else if format == .wav, Self.isWAVE(sourceURL), sampleRate <= 0 {
             try manager.copyItem(at: sourceURL, to: output)
         } else {
-            try await transcode(source: sourceURL, destination: output, format: format,
-                                sampleRate: sampleRate, progress: progress)
+            try await transcode(source: sourceURL, destination: output, format: format, sampleRate: sampleRate,
+                                metadata: format == .wav ? [] : metadata, progress: progress)
         }
         if manager.fileExists(atPath: destinationURL.path) {
             _ = try manager.replaceItemAt(destinationURL, withItemAt: output)
@@ -119,6 +154,7 @@ final class AudioExportService: Sendable {
         destination: URL,
         format: AudioExportFormat,
         sampleRate: Double,
+        metadata: [AVMetadataItem] = [],
         progress: (@Sendable (Double) -> Void)?
     ) async throws {
         let sourceFile = try AVAudioFile(forReading: source)
@@ -135,6 +171,11 @@ final class AudioExportService: Sendable {
         ]
 
         switch format {
+        case .wav:
+            outputSettings[AVLinearPCMBitDepthKey] = 16
+            outputSettings[AVLinearPCMIsFloatKey] = false
+            outputSettings[AVLinearPCMIsBigEndianKey] = false
+            outputSettings[AVLinearPCMIsNonInterleaved] = false
         case .alac:
             outputSettings[AVEncoderBitDepthHintKey] = 16
         case .aac:
@@ -175,6 +216,7 @@ final class AudioExportService: Sendable {
         // Passing the output (compressed) format here was causing AVAssetWriter to fail.
         let writerInput = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings)
         assetWriter.add(writerInput)
+        assetWriter.metadata = metadata
 
         guard assetReader.startReading() else {
             throw AudioExportError.transcodingFailed(assetReader.error?.localizedDescription ?? "Cannot read the source")
@@ -241,9 +283,59 @@ final class AudioExportService: Sendable {
         }
     }
 
+    /// AVFoundation's common metadata for an M4A, which the writer stores as the file's song name and cover art. A
+    /// missing or unreadable image is skipped.
+    static func metadata(title: String?, artwork: URL?) -> [AVMetadataItem] {
+        var items: [AVMetadataItem] = []
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            let item = AVMutableMetadataItem()
+            item.identifier = .commonIdentifierTitle
+            item.value = title as NSString
+            item.extendedLanguageTag = "und"
+            items.append(item)
+        }
+        // M4A artwork is JPEG or PNG; a HEIC cover is re-encoded as JPEG for it.
+        if let artwork, let data = (try? Data(contentsOf: artwork)).flatMap({
+               TakeCoverFile.fileExtension(of: $0) == "heic" ? TakeCoverFile.jpegData(of: artwork) : $0
+           }),
+           let dataType = artworkDataType(data) {
+            let item = AVMutableMetadataItem()
+            item.identifier = .commonIdentifierArtwork
+            item.dataType = dataType
+            item.value = data as NSData
+            items.append(item)
+        }
+        return items
+    }
+
+    /// Whether `url` is a WAVE file, by its contents rather than its name.
+    static func isWAVE(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 12), header.count == 12 else { return false }
+        return header.starts(with: Array("RIFF".utf8)) && header.dropFirst(8).starts(with: Array("WAVE".utf8))
+    }
+
+    /// Copies an M4A's audio without re-encoding it and sets its metadata, with AVFoundation's passthrough export.
+    private static func passthrough(source: URL, destination: URL, metadata: [AVMetadataItem]) async throws {
+        let asset = AVURLAsset(url: source)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+            throw AudioExportError.transcodingFailed("Cannot copy the audio")
+        }
+        session.metadata = metadata
+        try await session.export(to: destination, as: .m4a)
+    }
+
+    /// The metadata data type for JPEG or PNG image data, read from its signature.
+    private static func artworkDataType(_ data: Data) -> String? {
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return kCMMetadataBaseDataType_JPEG as String }
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return kCMMetadataBaseDataType_PNG as String }
+        return nil
+    }
+
     private func avFileType(for format: AudioExportFormat) throws -> AVFileType {
         switch format {
-        case .wav: return .wav
+        case .wav, .stored: return .wav
         case .flac:
             // AVAssetWriter does not support FLAC output — public.flac is absent from
             // its supported-UTI list and attempting to use it crashes with NSInvalidArgumentException.

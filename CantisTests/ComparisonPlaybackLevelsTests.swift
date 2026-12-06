@@ -16,7 +16,7 @@ final class ComparisonPlaybackLevelsTests: XCTestCase {
             let left = transient && frame == rate ? Float(0.98) : Float(chord * envelope) * scale
             pcm.append(contentsOf: [left, 0.75 * left])
         }
-        try NativeInferenceEngine.writeWAV(pcm: pcm, channels: 2, to: url, sampleRate: rate)
+        try NativeInferenceEngine.writeTake(pcm: pcm, channels: 2, to: url, sampleRate: rate, format: .uncompressed)
         return url
     }
 

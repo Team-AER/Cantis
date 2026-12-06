@@ -278,8 +278,7 @@ final class MobileMixStudio {
 
     @concurrent private static func makeTonalLanes(_ track: MixTrack, in id: UUID, store: MixSessionStore) async throws -> [MixTrack] {
         let manager = FileManager.default
-        let directory = manager.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try TemporaryWork.folder("separation", in: manager.temporaryDirectory)
         defer { try? manager.removeItem(at: directory) }
         let clip = directory.appending(path: "Clip.caf")
         try store.renderClip(track, in: id, to: clip)
@@ -290,6 +289,7 @@ final class MobileMixStudio {
                 let label = url.deletingPathExtension().lastPathComponent
                 var parts = try store.importAudio(url, into: id, name: "\(track.name) · \(label)")
                 for index in parts.indices {
+                    parts[index].isStem = true
                     parts[index].offset = track.offset
                     parts[index].gainDB = track.gainDB
                     parts[index].pan = track.pan
@@ -508,7 +508,7 @@ final class MobileMixStudio {
         let store = self.store
         let id = session.id
         run("Preparing source recording…") {
-            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            let directory = TemporaryWork.file("source-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: directory) }
             let url = directory.appending(path: MixSessionStore.exportName(track.name) + ".caf")
             try await Self.background {
@@ -528,8 +528,7 @@ final class MobileMixStudio {
         run("Rendering stereo WAV…") {
             self.exportedMix = try await Self.background {
                 let manager = FileManager.default
-                let directory = manager.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-                try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+                let directory = try TemporaryWork.folder("export", in: manager.temporaryDirectory)
                 let url = directory.appending(path: MixSessionStore.exportName(mix.title) + ".wav")
                 do {
                     try store.render(mix, to: url)

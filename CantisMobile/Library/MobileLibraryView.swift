@@ -23,6 +23,7 @@ struct MobileLibraryView: View {
     /// The wide control row in global coordinates, so an unfolded hinge can split it.
     @State private var controlRow = CGRect.zero
     @Environment(MobileSleeveSession.self) private var sleeveSession: MobileSleeveSession?
+    @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
     @Namespace private var compactTransition
     @FocusState private var searchFocused: Bool
     @AccessibilityFocusState private var focusedTake: UUID?
@@ -125,23 +126,34 @@ struct MobileLibraryView: View {
             let wide = proxy.size.width >= 760 && !typeSize.isAccessibilitySize
             ZStack {
                 if wide && !(scope == .takes ? studio.history.isEmpty : recordings.isEmpty) {
+                    // While a take's cover desk is open the collection steps aside, so the page has the width to set
+                    // its crate and guidance beside the jacket; it slides back when the desk closes. On an open
+                    // iPhone Duo the page then spans the hinge, and its own spread puts the jacket and crate in one
+                    // half and the guidance in the other.
+                    let darkroom = scope == .takes && intelligence?.deskTake != nil
+                        && intelligence?.deskTake == (selectedTake ?? matchingTakes.first)?.id
                     HStack(spacing: 0) {
                         // A half-open hinge takes the rule between the collection and the player.
                         let frame = proxy.frame(in: .global)
                         collection(wide: true)
-                            .frame(width: MobileFold.leadingWidth(foldLine: foldLine, rowMinX: frame.minX,
+                            .frame(width: darkroom ? 0 : MobileFold.leadingWidth(foldLine: foldLine, rowMinX: frame.minX,
                                                                   rowWidth: frame.width, gutter: 1, minimumLeading: 340,
                                                                   minimumTrailing: 340) ?? proxy.size.width * 0.54)
+                            .clipped()
+                            .opacity(darkroom ? 0 : 1)
+                            .allowsHitTesting(!darkroom)
+                            .accessibilityHidden(darkroom)
                             // A status pill keeps to the collection, clear of the player's rows beside it.
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { statusLane?.pane = $0 }
                             .onDisappear { statusLane?.pane = nil }
                         Rectangle()
                             .fill(StudioPalette.rule)
-                            .frame(width: 1)
+                            .frame(width: darkroom ? 0 : 1)
                             .accessibilityHidden(true)
                         regularPlayer
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
+                    .animation(reduceMotion ? nil : MobileStudioMotion.panel, value: darkroom)
                 } else if wide {
                     collection(wide: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -162,6 +174,13 @@ struct MobileLibraryView: View {
         .ignoresSafeArea(.keyboard, edges: searchFocused ? [] : .bottom)
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.audio],
                       allowsMultipleSelection: true, onCompletion: importRecordings)
+        // A desk opened on the take a wide page shows by default becomes the chosen take, so a fold or a narrower
+        // window brings its page (and the desk) back rather than leaving the desk working out of sight.
+        .onChange(of: intelligence?.deskTake) { _, id in
+            guard let id else { return }
+            takeID = id.uuidString
+            compactDetail = Scope.takes.rawValue
+        }
         .task(id: studio.recordingsRevision) { await reload() }
         .task(id: TakeAudioCheck(takes: studio.history.map(\.id), active: scenePhase == .active)) {
             let audio = studio.history.map { ($0.id, $0.audio) }
@@ -482,7 +501,7 @@ struct MobileLibraryView: View {
                         // away from it, the sleeve leaving the menu behind.
                         .mobileLibraryDraggable(take.status == .complete && takesWithAudio.contains(take.id) ? take.audio : nil,
                                                 sleeve: 96) {
-                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags)
+                            RecordSleeve(name: take.libraryTitle, tags: take.libraryTags, cover: take.coverURL)
                         }
                         .contextMenu { takeMenu(take) }
                         .matchedTransitionSource(id: take.id, in: compactTransition)
@@ -669,6 +688,13 @@ struct MobileLibraryView: View {
         Button(favored ? "Remove from favorites" : "Add to favorites", systemImage: favored ? "star.slash" : "star") {
             toggleFavorite(run)
         }
+        if run.status == .complete, let intelligence, intelligence.isEligible, intelligence.offersCovers {
+            // Opens the take's page with its cover desk, so the new cover develops on the jacket in view.
+            Button(run.coverURL == nil ? "Make cover" : "Replace cover", systemImage: "apple.intelligence") {
+                intelligence.requestDesk(for: run.id)
+                open(run, source: .zero, wide: wideLayout)
+            }
+        }
         if idle {
             Divider()
             Button("Delete take", systemImage: "trash", role: .destructive) { pendingTakeDeletion = run }
@@ -694,6 +720,8 @@ struct MobileLibraryView: View {
             return
         }
         if player.url == take.audio { player.stop() }
+        // Its desk closes and a cover being drawn for it is dropped, so nothing writes into a deleted take.
+        intelligence?.takeWillBeDeleted(take.id)
         Task {
             do {
                 try await store.deleteTake(take.id, in: take.folder)
@@ -1003,7 +1031,7 @@ private struct MobileLibraryTakeRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 7) {
                 if !typeSize.isAccessibilitySize {
-                    RecordSleeve(name: run.libraryTitle, tags: run.libraryTags)
+                    RecordSleeve(name: run.libraryTitle, tags: run.libraryTags, cover: run.coverURL)
                         .opacity(sleeveHidden ? 0 : 1)
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
                             sleeveFrame = $0

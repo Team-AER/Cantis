@@ -11,14 +11,18 @@ enum DemoRender {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("--ui-demo-render") }
     static let seconds = 15.0
     private static let sampleRate = 48_000.0
-    /// A layout audit keeps everything out of the real library, demo takes included.
-    private static let takes = CantisApp.isLayoutAudit
-        ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Demo-Takes-\(UUID())", directoryHint: .isDirectory)
+    /// A session with a temporary track library (the layout audit, the sound demo) keeps its demo takes out of the
+    /// real library too, or they'd be left there with nothing pointing at them. The render check's Generated folder
+    /// is already in its isolated home. The sound demo's folder shares its prefix, so its own clean-up removes it.
+    static let takes = CantisApp.usesTemporaryStorage && !CantisApp.isRenderCheck
+        ? FileManager.default.temporaryDirectory.appending(path: "Cantis-Demo-\(CantisApp.isSoundDemo ? "Sounds-Takes" : "Takes")-\(UUID())",
+                                                           directoryHint: .isDirectory)
         : FileUtilities.generatedAudioDirectory
 
     /// Progress events in the engine's shape. Cancelling the consumer stops the render and removes
     /// anything it wrote.
     static func stream(for request: GenerationParameters, directory: URL = takes,
+                       format: TakeAudioFormat = StoragePreferences.current.takes,
                        pass: Duration = .milliseconds(850)) -> AsyncThrowingStream<GenerationProgress, Error> {
         let (stream, continuation) = AsyncThrowingStream<GenerationProgress, Error>.makeStream()
         let seed = UInt64(truncatingIfNeeded: request.seed ?? 0)
@@ -38,7 +42,7 @@ enum DemoRender {
                     continuation.yield(.renderingAudio(frames: frames * quarter / 4, totalFrames: frames))
                 }
                 continuation.yield(.saving)
-                let url = try writeTones(seed: seed, in: directory)
+                let url = try writeTones(seed: seed, in: directory, format: format)
                 // A cancel can land after the check, so a take nobody will receive is removed too.
                 guard !Task.isCancelled, case .enqueued = continuation.yield(.completed(audioURL: url)) else {
                     try? FileManager.default.removeItem(at: url)
@@ -54,7 +58,7 @@ enum DemoRender {
     }
 
     /// Four bars of a plucked arpeggio over a sustained bass, in a key chosen by the seed.
-    static func writeTones(seed: UInt64, in directory: URL) throws -> URL {
+    static func writeTones(seed: UInt64, in directory: URL, format: TakeAudioFormat = .standard) throws -> URL {
         let frameCount = Int(seconds * sampleRate)
         var left = [Float](repeating: 0, count: frameCount)
         var right = [Float](repeating: 0, count: frameCount)
@@ -97,28 +101,14 @@ enum DemoRender {
         let gain: Float = peak > 0 ? 0.8 / peak : 0
         let fade = Int(1.5 * sampleRate)
 
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frameCount)),
-              let channels = buffer.floatChannelData else { throw CocoaError(.fileWriteUnknown) }
-        buffer.frameLength = AVAudioFrameCount(frameCount)
+        var pcm = [Float](repeating: 0, count: frameCount * 2)
         for index in 0..<frameCount {
             let tail = Float(min(1, Double(frameCount - index) / Double(fade)))
-            channels[0][index] = left[index] * gain * tail
-            channels[1][index] = right[index] * gain * tail
+            pcm[index * 2] = left[index] * gain * tail
+            pcm[index * 2 + 1] = right[index] * gain * tail
         }
-
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appending(path: "generated-" + UUID().uuidString + ".wav")
-        do {
-            let file = try AVAudioFile(forWriting: url, settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
-                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
-            ], commonFormat: .pcmFormatFloat32, interleaved: false)
-            try file.write(from: buffer)
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            throw error
-        }
+        let url = directory.appending(path: "generated-" + UUID().uuidString + "." + format.fileExtension)
+        try AudioStorageEncoder.writeTake(pcm: pcm, channels: 2, sampleRate: Int(sampleRate), format: format, to: url)
         return url
     }
 }

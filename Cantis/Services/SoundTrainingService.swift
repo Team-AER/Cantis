@@ -170,8 +170,7 @@ final class SoundTrainingService {
             throw NativeEngineError.generationFailed("Finish the current model operation before comparing.")
         }
         defer { engine.endTraining() }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Cantis-Comparison-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let directory = try TemporaryWork.folder("comparison")
         let preview = NativeInferenceEngine(settings: engine.settings, turboPreviewDirectory: engine.mlxModelDirectory(for: .turbo))
         let request = GenerationParameters(prompt: caption, lyrics: "", tags: [], duration: 10, variance: 0.5,
                                            seed: seed, variant: preview.currentVariant)

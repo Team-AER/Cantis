@@ -113,6 +113,7 @@ struct CompositionBrief: View {
 }
 
 /// The brief and lyric sheet use the same native editor and keyboard focus treatment.
+/// Lyric ink (`lyricInk(_:phase:)`) can lie over the field; its text and placeholder step aside while it does.
 struct StudioWritingField: View {
     let label: String
     let placeholder: String
@@ -120,18 +121,22 @@ struct StudioWritingField: View {
     let height: CGFloat
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lyricInkCovers) private var inkCovers
 
     var body: some View {
         TextEditor(text: $text)
             .font(.system(size: 16))
             .scrollContentBackground(.hidden)
+            // Apple's Writing Tools proofread and rewrite the brief and the lyrics; the lyric pen adds music's own.
+            .writingToolsBehavior(.complete)
+            .lyricInkConceals()
             .focused($focused)
             .accessibilityLabel(label)
             .padding(.horizontal, 11)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
             .overlay(alignment: .topLeading) {
-                if text.isEmpty {
+                if text.isEmpty && !inkCovers {
                     Text(placeholder)
                         .font(.system(size: 18, design: .serif).italic())
                         .foregroundStyle(.white.opacity(0.59))

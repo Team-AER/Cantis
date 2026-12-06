@@ -30,6 +30,9 @@ struct StudioPressing: View {
     var tags: [String] = []
     /// A take's title. With one, the sleeve is that take's print, as Library draws it.
     var title: String?
+    /// The take's generated cover, shown on the jacket in place of its print. A cover set while the pressing is on
+    /// screen develops onto the jacket.
+    var cover: URL? = nil
     var expanded = false
     /// The render the pressing follows, or nil when nothing renders. A render that goes from pressing to nil was
     /// cancelled.
@@ -119,7 +122,7 @@ struct StudioPressing: View {
                     }
                     Group {
                         if let name = art.name {
-                            RecordSleeve(name: name, tags: art.tags)
+                            RecordSleeve(name: name, tags: art.tags, cover: art.title == nil ? nil : cover)
                         } else {
                             SoundPrint(mode: art.mode)
                         }

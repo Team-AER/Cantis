@@ -2,7 +2,7 @@ import Foundation
 
 /// Keeps the generation coordinator buildable on the macOS 26 SDK.
 struct MusicRenderer: Sendable {
-    let render: @Sendable (GenerationParameters, URL, @Sendable (GenerationProgress) -> Void) async throws -> URL
+    let render: @Sendable (GenerationParameters, URL, TakeAudioFormat, @Sendable (GenerationProgress) -> Void) async throws -> URL
 
     static var isAvailable: Bool {
         #if canImport(CoreAI)
@@ -35,8 +35,8 @@ struct MusicRenderer: Sendable {
         if #available(macOS 27.0, *),
            let root = packageRoot(for: weights, variant: variant, builtin: builtin) {
             let runtime = try await CoreAIMusicRenderer(weights: weights, root: root, variant: variant, adapter: adapter)
-            return Self { request, directory, progress in
-                try await runtime.render(request, directory: directory, progress: progress)
+            return Self { request, directory, format, progress in
+                try await runtime.render(request, directory: directory, format: format, progress: progress)
             }
         }
         #endif
@@ -89,7 +89,7 @@ private actor CoreAIMusicRenderer {
         return output
     }
 
-    func render(_ request: GenerationParameters, directory: URL,
+    func render(_ request: GenerationParameters, directory: URL, format: TakeAudioFormat,
                 progress: @Sendable (GenerationProgress) -> Void) async throws -> URL {
         try Task.checkCancellation()
         progress(.preparing(message: "Preparing audio…"))
@@ -147,8 +147,8 @@ private actor CoreAIMusicRenderer {
             throw NativeEngineError.generationFailed("Redraw didn’t generate audible \(instrument.rawValue). Try a different description or seed.")
         }
         progress(.saving)
-        let url = directory.appendingPathComponent("generated-" + UUID().uuidString + ".wav")
-        try NativeInferenceEngine.writeWAV(pcm: audio, channels: 2, to: url, sampleRate: 48_000)
+        let url = directory.appendingPathComponent("generated-" + UUID().uuidString + "." + format.fileExtension)
+        try NativeInferenceEngine.writeTake(pcm: audio, channels: 2, to: url, sampleRate: 48_000, format: format)
         return url
     }
 }

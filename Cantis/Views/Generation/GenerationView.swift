@@ -8,6 +8,7 @@ struct GenerationView: View {
     @Environment(GenerationViewModel.self) private var viewModel
     @Environment(SettingsViewModel.self) private var settings
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(StudioIntelligence.self) private var intelligence
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tagText = ""
     /// A saved take has settled into the player, so its status can go.
@@ -15,8 +16,21 @@ struct GenerationView: View {
     @State private var lyricsExpanded = false
 
     var body: some View {
-        ScrollView {
-            fields
+        ScrollViewReader { scroller in
+            ScrollView {
+                fields
+            }
+            // Writing opens the sheet and brings it into view, so the ink is seen.
+            .onChange(of: intelligence.lyricDesk.openRequests) { _, _ in
+                let desk = intelligence.lyricDesk
+                guard desk.target == nil || desk.serves(viewModel) else { return }
+                withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout) { lyricsExpanded = true }
+                Task {
+                    // Once the sheet has opened.
+                    try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 320))
+                    withAnimation(reduceMotion ? nil : StudioMotion.travel) { scroller.scrollTo("lyric-sheet", anchor: .center) }
+                }
+            }
         }
         .background(StudioPalette.backdrop)
         .onAppear { lyricsExpanded = !viewModel.lyrics.isEmpty }
@@ -44,8 +58,9 @@ struct GenerationView: View {
             DisclosureGroup(isExpanded: $lyricsExpanded) {
                 LyricEditorView(lyrics: $draft.lyrics).padding(.top, 6)
             } label: {
-                Label(viewModel.lyrics.isEmpty ? "Add lyrics" : "Your lyrics", systemImage: "text.alignleft")
+                LyricSheetLabel(expanded: lyricsExpanded)
             }
+            .id("lyric-sheet")
             advancedSection
         }
         .animation(reduceMotion ? nil : StudioMotion.quick, value: viewModel.mode)
@@ -129,6 +144,40 @@ struct GenerationView: View {
     }
 }
 
+/// The lyric sheet's disclosure label. Folded with no lyrics yet, it also carries the pen, so lyrics can be written
+/// without opening the sheet first; writing opens it.
+private struct LyricSheetLabel: View {
+    let expanded: Bool
+    @Environment(GenerationViewModel.self) private var draft
+    @Environment(StudioIntelligence.self) private var intelligence
+    @Environment(\.undoManager) private var undoManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var offersPen: Bool {
+        !expanded && draft.lyrics.isEmpty && !intelligence.lyricDesk.isWriting
+            && LyricToolState.make(availability: intelligence.lyricAvailability, brief: LyricDesk.brief(for: draft)).canWrite
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(draft.lyrics.isEmpty && !intelligence.lyricDesk.isWriting ? "Add lyrics" : "Your lyrics",
+                  systemImage: "text.alignleft")
+            Spacer(minLength: 12)
+            if offersPen {
+                Button {
+                    intelligence.lyricDesk.write(for: draft, undoManager: undoManager)
+                } label: {
+                    Label { Text("Write lyrics") } icon: { LyricPenNib() }
+                }
+                .buttonStyle(LyricPenButtonStyle())
+                .help("Write lyrics from your description, style and length with Apple Intelligence")
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: offersPen)
+    }
+}
+
 /// The Compose masthead. The title stays put across starting points; the
 /// line beneath it and the artwork follow the draft.
 private struct ComposeIntroduction: View {
@@ -158,6 +207,12 @@ private struct ComposeIntroduction: View {
         return sleeve
     }
 
+    /// A pressed take's cover, which cross-develops onto the jacket from its print when it is made with the render.
+    private var pressedCover: URL? {
+        guard pressedSleeve != nil, !draft.state.isBusy else { return nil }
+        return draft.lastTrack?.coverURL
+    }
+
     var body: some View {
         StudioMasthead(lead: "Compose", accent: "studio.") {
             Text(usesAudio
@@ -171,7 +226,7 @@ private struct ComposeIntroduction: View {
                 StudioInstrument(page: .audio)
             } else {
                 StudioPressing(mode: draft.mode, tags: pressedSleeve?.tags ?? draft.tags, title: pressedSleeve?.title,
-                               expanded: settings.advancedStudio, render: render)
+                               cover: pressedCover, expanded: settings.advancedStudio, render: render)
             }
         }
     }

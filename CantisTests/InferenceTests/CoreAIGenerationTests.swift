@@ -53,7 +53,7 @@ final class CoreAIGenerationTests: XCTestCase {
                 sourceAudioURL: mode.requiresSourceAudio ? source : nil,
                 repaintMaskRanges: [.init(start: 0.2, end: 0.6)])
             let finishedSampling = expectation(description: "Completed all sampling steps for " + mode.rawValue)
-            let output = try await core.render(parameters, directory) { progress in
+            let output = try await core.render(parameters, directory, .standard) { progress in
                 if case let .step(current, total) = progress, current == steps, total == steps {
                     finishedSampling.fulfill()
                 }
@@ -63,6 +63,7 @@ final class CoreAIGenerationTests: XCTestCase {
             XCTAssertEqual(file.processingFormat.sampleRate, 48_000)
             XCTAssertEqual(file.processingFormat.channelCount, 2)
             XCTAssertEqual(file.length, AVAudioFramePosition(duration * 48_000))
+            XCTAssertEqual(output.pathExtension, TakeAudioFormat.standard.fileExtension)
             let frames = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
             try file.read(into: frames)
             let data = try XCTUnwrap(frames.floatChannelData)

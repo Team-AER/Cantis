@@ -50,7 +50,7 @@ struct MobileSFTRenderer: Sendable {
     let compute: MobileDecoderCompute
     let decoders: URL
 
-    func render(_ request: GenerationParameters, preset: MobilePreset, to wav: URL,
+    func render(_ request: GenerationParameters, preset: MobilePreset, to destination: URL, format: TakeAudioFormat,
                 onSpecialization: (@Sendable (DecoderSpecialization) async -> Void)? = nil,
                 progress: @escaping @Sendable (GenerationProgress) async -> Void) async throws {
         try Task.checkCancellation()
@@ -80,7 +80,8 @@ struct MobileSFTRenderer: Sendable {
         try Task.checkCancellation()
         await progress(.saving)
         try Task.checkCancellation()
-        try MusicRenderIO.writeWAV(pcm: pcm, channels: 2, to: wav, sampleRate: MobileAudioGeometry.sampleRate)
+        try MusicRenderIO.writeTake(pcm: pcm, channels: 2, to: destination, sampleRate: MobileAudioGeometry.sampleRate,
+                                    format: format)
     }
 
     private func silenceLatent() throws -> [Float] {

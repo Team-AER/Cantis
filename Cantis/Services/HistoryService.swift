@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SwiftData
 
@@ -58,8 +59,43 @@ final class HistoryService {
            let url = FileUtilities.resolveAudioPath(path) {
             try? FileManager.default.removeItem(at: url)
         }
+        TakeCoverFile.remove(track.coverURL)
         context.delete(track)
         try context.save()
+    }
+
+    /// Saves `image` as the take's cover, beside its audio, replacing any earlier cover.
+    func setCover(_ image: CGImage, for track: GeneratedTrack) throws {
+        guard let data = TakeCoverFile.encoded(image) else { throw CocoaError(.fileWriteUnknown) }
+        try setCover(data, for: track)
+    }
+
+    /// Saves an encoded cover's bytes as the take's cover, unchanged, replacing any earlier cover.
+    func setCover(_ data: Data, for track: GeneratedTrack) throws {
+        guard let audioPath = track.audioFilePath, let audio = FileUtilities.resolveAudioPath(audioPath) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let previous = track.coverURL
+        let cover = try TakeCoverFile.write(data, in: audio.deletingLastPathComponent(),
+                                            besideAudioNamed: audio.lastPathComponent)
+        track.coverFilePath = TakeCoverFile.storedPath(forCoverNamed: cover.lastPathComponent, besideStoredAudioPath: audioPath)
+        do {
+            try context.save()
+        } catch {
+            track.coverFilePath = previous.map { TakeCoverFile.storedPath(forCoverNamed: $0.lastPathComponent, besideStoredAudioPath: audioPath) }
+            TakeCoverFile.remove(cover)
+            throw error
+        }
+        // The old file goes only once the take points at the new one.
+        TakeCoverFile.remove(previous)
+    }
+
+    /// Returns the take to its procedural print.
+    func removeCover(from track: GeneratedTrack) throws {
+        let previous = track.coverURL
+        track.coverFilePath = nil
+        try context.save()
+        TakeCoverFile.remove(previous)
     }
 
     func deleteAll() throws {
@@ -69,41 +105,57 @@ final class HistoryService {
                let url = FileUtilities.resolveAudioPath(path) {
                 try? FileManager.default.removeItem(at: url)
             }
+            TakeCoverFile.remove(track.coverURL)
             context.delete(track)
         }
         try context.save()
     }
 
-    /// Removes audio files in the Generated directory that are not referenced
+    /// Removes audio and cover files in the Generated directory that are not referenced
     /// by any GeneratedTrack row. Safe to call on every launch.
     /// The SwiftData fetch runs on the caller's actor; filesystem I/O is
     /// offloaded to a background task so the main thread is not blocked.
     func reconcileOrphans() async throws {
+        try await reconcileOrphans(in: FileUtilities.generatedAudioDirectory)
+    }
+
+    /// `reconcileOrphans()` for a given folder, so tests never sweep the musician's Generated folder.
+    func reconcileOrphans(in dir: URL) async throws {
+        let orphans = try await orphans(in: dir)
+        await Task.detached(priority: .background) { StorageMeter.remove(orphans) }.value
+    }
+
+    /// Files in `dir` that no take refers to: audio and covers left by a take deleted while its file was open, or by
+    /// a write that stopped partway. Files written in the minute before the search began, or since (a take saved but
+    /// not yet in the library, a cover saved meanwhile), are never listed. The SwiftData fetch runs on the caller's
+    /// actor; the walk runs in the background.
+    func orphans(in dir: URL) async throws -> [StorageLeftover] {
+        let started = Date.now
         let allTracks = try context.fetch(FetchDescriptor<GeneratedTrack>())
         // Use resolvingSymlinksInPath() so that /var/folders and
         // /private/var/folders resolve to the same canonical path.
-        let referencedPaths = Set(allTracks.compactMap { $0.audioFilePath }.map {
-            FileUtilities.generatedAudioDirectory
-                .appendingPathComponent($0)
+        let referencedPaths = Set(allTracks.flatMap { [$0.audioFilePath, $0.coverFilePath].compactMap(\.self) }.map {
+            ($0.hasPrefix("/") ? URL(fileURLWithPath: $0) : dir.appendingPathComponent($0))
                 .resolvingSymlinksInPath().path
         })
 
-        await Task.detached(priority: .background) {
-            let fm = FileManager.default
-            let dir = FileUtilities.generatedAudioDirectory
-            guard let enumerator = fm.enumerator(
-                at: dir, includingPropertiesForKeys: [.isRegularFileKey]
-            ) else { return }
+        return await Task.detached(priority: .utility) {
+            let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey]
+            guard let enumerator = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys) else { return [] }
+            var found: [StorageLeftover] = []
             // Use nextObject() — DirectoryEnumerator.makeIterator() is unavailable
             // in async contexts (Swift 6 concurrency restriction on NSEnumerator).
             while let fileURL = enumerator.nextObject() as? URL {
-                let isFile = (try? fileURL.resourceValues(
-                    forKeys: [.isRegularFileKey]).isRegularFile) == true
-                guard isFile else { continue }
-                if !referencedPaths.contains(fileURL.resolvingSymlinksInPath().path) {
-                    try? fm.removeItem(at: fileURL)
-                }
+                let values = try? fileURL.resourceValues(forKeys: Set(keys))
+                guard values?.isRegularFile == true else { continue }
+                if let modified = values?.contentModificationDate, modified >= started.addingTimeInterval(-60) { continue }
+                guard !referencedPaths.contains(fileURL.resolvingSymlinksInPath().path) else { continue }
+                let name = fileURL.lastPathComponent
+                let reason = name.hasPrefix(".") ? "Unfinished save"
+                    : TakeCoverFile.isCover(named: name) ? "Cover of a deleted take" : "Audio of a deleted take"
+                found.append(StorageLeftover(url: fileURL, bytes: StorageMeter.allocatedSize(of: fileURL), reason: reason))
             }
+            return found
         }.value
     }
 }

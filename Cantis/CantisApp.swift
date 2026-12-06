@@ -16,7 +16,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApplication.shared.setActivationPolicy(.regular)
         applyApplicationIcon()
         if !CantisApp.isLayoutAudit { NSApplication.shared.activate(ignoringOtherApps: true) }
+        #if DEBUG
+        openStudioWindowForAudit()
+        #endif
     }
+
+    #if DEBUG
+    /// The layout audit never activates the app, so it never takes the musician's focus. On macOS 27 a launch that
+    /// isn't activated restores no state and opens no untitled window, so the studio window is opened here as AppKit
+    /// would on an ordinary launch, behind whatever the musician is using.
+    private func openStudioWindowForAudit() {
+        guard CantisApp.isLayoutAudit else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            let app = NSApplication.shared
+            guard !app.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            _ = app.delegate?.applicationOpenUntitledFile?(app)
+            app.windows.first { $0.canBecomeMain }?.orderBack(nil)
+        }
+    }
+    #endif
 
     func applicationWillTerminate(_ notification: Notification) {
         onTerminate?()
@@ -55,6 +73,8 @@ struct CantisApp: App {
     private let soundLibrary: SoundLibraryStore
     @State private var recordings: RecordingLibraryViewModel
     @State private var engine: NativeInferenceEngine
+    @State private var intelligence = StudioIntelligence()
+    @State private var storage: StorageCenter
 
     private let modelContainer: ModelContainer?
     private let modelContainerError: Error?
@@ -73,6 +93,7 @@ struct CantisApp: App {
             ? NativeInferenceEngine(settings: settings, modelDirectory: Self.temporaryFolder("Models"))
             : NativeInferenceEngine(settings: settings)
         let mixRoot = Self.usesTemporaryStorage ? Self.temporaryFolder("Mix") : nil
+        let recordingsRoot = Self.usesTemporaryStorage ? Self.temporaryFolder("Recordings") : nil
         let editor = MusicEditorViewModel(store: MixSessionStore(root: mixRoot))
         let player = PlayerViewModel()
         let sidebar = SidebarViewModel()
@@ -84,20 +105,31 @@ struct CantisApp: App {
         _editor = State(initialValue: editor)
         _playerViewModel = State(initialValue: player)
         _sidebarViewModel = State(initialValue: sidebar)
-        _soundTraining = State(initialValue: SoundTrainingService(engine: engine))
+        let training = SoundTrainingService(engine: engine)
+        _soundTraining = State(initialValue: training)
+        let sounds: SoundLibraryStore
         if let demo = Self.demoSoundsRoot {
-            soundLibrary = SoundLibraryStore(root: demo)
+            sounds = SoundLibraryStore(root: demo)
             sidebar.selectedSection = .soundLibrary
         } else {
-            soundLibrary = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.temporaryFolder("Sounds")) : SoundLibraryStore()
+            sounds = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.temporaryFolder("Sounds")) : SoundLibraryStore()
         }
-        _recordings = State(initialValue: RecordingLibraryViewModel(store: Self.usesTemporaryStorage
-            ? RecordingLibraryStore(root: Self.temporaryFolder("Recordings"))
-            : RecordingLibraryStore()))
+        soundLibrary = sounds
+        _recordings = State(initialValue: RecordingLibraryViewModel(store: recordingsRoot
+            .map { RecordingLibraryStore(root: $0) } ?? RecordingLibraryStore()))
+        // Storage reads and cleans only the folders this session's stores use.
+        let locations = Self.usesTemporaryStorage
+            ? Self.temporaryLocations(mixes: mixRoot, recordings: recordingsRoot, sounds: sounds.root)
+            : StorageLocations.standard
+        let storageCenter = StorageCenter(locations: locations,
+                                          defaults: Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
+        _storage = State(initialValue: storageCenter)
         _engine = State(initialValue: engine)
         let draft = GenerationViewModel(engine: engine)
         _settingsViewModel = State(initialValue: settings)
         _generationViewModel = State(initialValue: draft)
+        // Clean-up waits while a render or training writes files.
+        storageCenter.workInProgress = { engine.isGenerating || draft.state.isBusy || training.isBusy }
 
         do {
             let container = try ModelContainer(
@@ -107,6 +139,10 @@ struct CantisApp: App {
                 configurations: ModelConfiguration(isStoredInMemoryOnly: Self.usesTemporaryStorage)
             )
             editor.trackTitle = { HistoryService(context: container.mainContext).track(forAudioAt: $0)?.title }
+            let generated = locations.generated
+            storageCenter.takeOrphans = {
+                (try? await HistoryService(context: container.mainContext).orphans(in: generated)) ?? []
+            }
             modelContainer = container
             modelContainerError = nil
         } catch {
@@ -131,7 +167,7 @@ struct CantisApp: App {
 
     /// Debug sessions that keep every store, the track library and launch-time maintenance away from
     /// the musician's real files: the layout audit, the sound demo and the render check.
-    static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo || isRenderCheck }
+    nonisolated static var usesTemporaryStorage: Bool { isLayoutAudit || isSoundDemo || isRenderCheck }
 
     /// `--ui-render-check` (Debug only): a real-model render in an isolated home. See `RenderCheck`.
     nonisolated static var isRenderCheck: Bool {
@@ -153,8 +189,36 @@ struct CantisApp: App {
                                                                 directoryHint: .isDirectory)
     }
 
+    /// A debug session's storage folders: its own temporary stores, and empty temporary folders for the rest.
+    private static func temporaryLocations(mixes: URL?, recordings: URL?, sounds: URL) -> StorageLocations {
+        let base = temporaryFolder("Storage")
+        func folder(_ name: String) -> URL {
+            let url = base.appending(path: name, directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+        #if DEBUG
+        let musiciansTakes = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory)
+            .appending(path: "\(AppConstants.appName)/\(AppConstants.generatedDirectoryName)", directoryHint: .isDirectory)
+        let generated = sessionTakes(demoTakes: DemoRender.takes, musiciansTakes: musiciansTakes) { folder("Generated") }
+        #else
+        let generated = folder("Generated")
+        #endif
+        return StorageLocations(generated: generated, mixes: mixes ?? folder("Mixes"), recordings: recordings ?? folder("Recordings"),
+                                sounds: sounds, models: folder("Models"), packs: folder("CoreAIPacks"), caches: folder("Caches"),
+                                diagnostics: folder("Diagnostics"), temporary: folder("Temporary"))
+    }
+
+    /// The take folder a debug session's Storage settings measure and sweep. Remove leftovers offers every file
+    /// there that the session's temporary, empty track library doesn't know, so this is the demo's own temporary
+    /// takes folder, or an empty one: never the folder the musician's takes are in.
+    nonisolated static func sessionTakes(demoTakes: URL, musiciansTakes: URL, empty: () -> URL) -> URL {
+        demoTakes.standardizedFileURL.path == musiciansTakes.standardizedFileURL.path ? empty() : demoTakes
+    }
+
     /// `--ui-demo-sounds` (Debug only) seeds a temporary sound library. See `DemoSounds`.
-    static var isSoundDemo: Bool {
+    nonisolated static var isSoundDemo: Bool {
         #if DEBUG
         DemoSounds.isEnabled
         #else
@@ -203,14 +267,20 @@ struct CantisApp: App {
                     .environment(editor)
                     .environment(settingsViewModel)
                     .environment(engine)
+                    .environment(intelligence)
+                    // Removing a take's cover runs its develop backwards.
+                    .environment(\.coverRemoval, .undevelop)
                     .environment(soundTraining)
+                    .environment(storage)
                     .environment(\.soundLibrary, soundLibrary)
                     .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                     .studioDemoEnvironment()
                     .studioDemoWindowGuard()
                     .modelContainer(modelContainer)
                     .onAppear {
+                        storage.maintainAtLaunch()
                         appDelegate.onTerminate = {
+                            storage.cleanUpAtQuit()
                             soundTraining.cancel()
                             editor.stopPlayback()
                             playerViewModel.playerService.shutdown()
@@ -247,7 +317,9 @@ struct CantisApp: App {
         Settings {
             SettingsView()
                 .environment(settingsViewModel)
+                .environment(storage)
                 .environment(engine)
+                .environment(intelligence)
                 .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                 .studioDemoEnvironment()
                 .studioDemoWindowGuard()

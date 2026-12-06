@@ -77,7 +77,7 @@ final class ModelTests: XCTestCase {
         )
 
         XCTAssertEqual(track.title, "Test")
-        XCTAssertEqual(track.format, "wav")
+        XCTAssertEqual(track.format, "m4a")
         XCTAssertFalse(track.isFavorite)
         XCTAssertNil(track.audioFilePath)
         XCTAssertNotNil(track.createdAt)

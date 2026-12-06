@@ -55,6 +55,18 @@ enum StudioMotion {
     static let nudge = Animation.easeOut(duration: 0.07)
     static let nudgeBack = Animation.spring(duration: 0.4, bounce: 0.3)
 
+    // MARK: Apple Intelligence
+
+    /// A generated cover developing onto a jacket: the halftone edge runs across, then the colour resolves behind
+    /// it. Slower than the pressing's print, so the image reads as arriving rather than swapped.
+    static let coverDevelop = Animation.timingCurve(0.3, 0.12, 0.3, 1, duration: 1.9)
+    /// A cover loaded from disk appearing on a jacket that was showing its print.
+    static let coverFade = Animation.easeOut(duration: 0.25)
+    /// A candidate sleeve pulled up out of the crate into the fan.
+    static let crateLift = Animation.spring(duration: 0.62, bounce: 0.16)
+    /// One written line drying from wet cobalt to ink, and settling onto its baseline.
+    static let inkSettle = Animation.spring(duration: 0.5, bounce: 0.18)
+
     // MARK: Reduce Motion
 
     /// The single Reduce Motion fallback: a cross-fade with no travel or bounce.

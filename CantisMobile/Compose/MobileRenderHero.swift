@@ -20,6 +20,8 @@ struct MobileRenderHero: View {
 
     let name: String
     let tags: [String]
+    /// The take's generated cover, printed on the jacket in place of its procedural print.
+    var cover: URL? = nil
     /// How much of the jacket has printed, from 0 to 1. Only a pressed take reaches 1.
     let progress: Double
     let stage: Stage
@@ -105,7 +107,7 @@ struct MobileRenderHero: View {
                     Circle().strokeBorder(StudioPalette.rule, lineWidth: 0.75).padding(side * 0.06)
                 }
                 .overlay { shape.strokeBorder(StudioPalette.rule, lineWidth: 0.75) }
-            RecordSleeve(name: name, tags: tags)
+            RecordSleeve(name: name, tags: tags, cover: cover)
                 // Nothing of the print shows before the render has advanced, not even an anti-aliased edge.
                 .opacity(printed < 0.002 ? 0 : reduceMotion ? printed * ink : ink)
                 .mask {

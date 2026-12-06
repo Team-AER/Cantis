@@ -41,11 +41,20 @@ struct RenderMeasurement: Codable, Identifiable, Sendable {
     var checkpoints: [Sample] = []
     var error: String?
     var errorCodes: [String]?
+    /// The take's generated cover, an image in its folder (see `TakeCoverFile`). Nil shows the procedural print. Older
+    /// reports have no such key and decode as nil.
+    var coverFileName: String?
+    /// The take's audio file in its folder, named for the format it was saved in (`track.m4a`, or `track.wav` when
+    /// the musician stores takes uncompressed).
+    var audioFileName: String?
     var peakIsExact: Bool { processPeak > 0 && processPeak > initialProcessPeak }
     var peakBytes: UInt64 { peakIsExact ? UInt64(processPeak) : sampledPeak }
 
     var folder: URL { Self.renders.appending(path: id.uuidString, directoryHint: .isDirectory) }
-    var audio: URL { folder.appending(path: "track.wav") }
+    var audio: URL {
+        let name = audioFileName.flatMap { $0.contains("/") || $0.hasPrefix(".") ? nil : $0 } ?? "track.m4a"
+        return folder.appending(path: name, directoryHint: .notDirectory)
+    }
     var json: URL { folder.appending(path: "metrics.json") }
     static var renders: URL { URL.documentsDirectory.appending(path: "Renders", directoryHint: .isDirectory) }
 
@@ -106,9 +115,31 @@ struct RenderMeasurement: Codable, Identifiable, Sendable {
         }
     }
 
+    /// Records a new cover file name in the saved report without re-encoding it, so fields an older build wrote
+    /// are kept.
+    func saveCoverFileName() throws {
+        let data = try Data(contentsOf: json)
+        guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        fields["coverFileName"] = coverFileName ?? NSNull()
+        if coverFileName == nil { fields.removeValue(forKey: "coverFileName") }
+        try JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]).write(to: json, options: .atomic)
+    }
+
     func save() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(self).write(to: json, options: .atomic)
+    }
+}
+
+extension RenderMeasurement: TakeCoverHolding {
+    /// The cover file in the take's folder, if it has one and it is still there. Deleting the take removes its
+    /// folder, cover included.
+    var coverURL: URL? {
+        guard let coverFileName, TakeCoverFile.isCover(named: coverFileName), !coverFileName.contains("/") else { return nil }
+        let url = folder.appending(path: coverFileName, directoryHint: .notDirectory)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 }

@@ -36,7 +36,7 @@ struct MobileDemoRenderer: Sendable {
 
     static var isEnabled: Bool { fromLaunchArguments() != nil }
 
-    func render(_ request: GenerationParameters, preset: MobilePreset, to wav: URL,
+    func render(_ request: GenerationParameters, preset: MobilePreset, to destination: URL, format: TakeAudioFormat,
                 progress: @escaping @Sendable (GenerationProgress) async -> Void) async throws {
         // The same phases, in the same order, as the real renderer reports them.
         for message in ["Encoding prompt", "Conditioning", "Loading denoiser"] {
@@ -66,7 +66,8 @@ struct MobileDemoRenderer: Sendable {
         if savingSeconds > 0 { try await Task.sleep(for: .seconds(savingSeconds)) }
         let pcm = Self.synthesize(seconds: preset.rawValue, seed: request.seed ?? 0)
         try Task.checkCancellation()
-        try MusicRenderIO.writeWAV(pcm: pcm, channels: 2, to: wav, sampleRate: MobileAudioGeometry.sampleRate)
+        try MusicRenderIO.writeTake(pcm: pcm, channels: 2, to: destination, sampleRate: MobileAudioGeometry.sampleRate,
+                                    format: format)
     }
 
     /// Sleeps for `share` of the configured time. Cancellation ends the sleep at once.

@@ -102,6 +102,8 @@ final class PlayerViewModel {
             _ = playerService.hasActivePlayback
             _ = playerService.duration
             _ = loadedPath
+            // A cover made while the take plays replaces the artwork.
+            _ = loadedTrack?.coverFilePath
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.publishNowPlaying()
@@ -118,9 +120,11 @@ final class PlayerViewModel {
         }
         let title = loadedTrack?.title ?? URL(fileURLWithPath: loadedPath).deletingPathExtension().lastPathComponent
         let tags = loadedTrack?.tags ?? []
+        let cover = loadedTrack?.coverURL
         nowPlaying.update(.init(title: title, artist: "Cantis", duration: duration, elapsed: currentTime, isPlaying: isPlaying),
-                          artworkKey: loadedPath + "|" + title) {
-            NowPlayingSession.artwork {
+                          artworkKey: loadedPath + "|" + title + "|" + (cover?.lastPathComponent ?? "print")) {
+            if let cover, let artwork = NowPlayingSession.artwork(contentsOf: cover) { return artwork }
+            return NowPlayingSession.artwork {
                 ZStack {
                     StudioPalette.backdrop
                     RecordSleeve(name: title, tags: tags).padding(36)
@@ -199,9 +203,11 @@ final class PlayerViewModel {
             return
         }
         let job = UUID()
+        let title = track.title
+        let cover = track.coverURL
         exportID = job
         exportingTrack = ActiveTrackExport(track, destination: destination)
-        exportProgress = format == .wav ? nil : 0
+        exportProgress = format == .wav || format == .stored ? nil : 0
         lastExport = nil
         Task {
             defer {
@@ -210,7 +216,9 @@ final class PlayerViewModel {
                 exportProgress = nil
             }
             do {
-                let result = try await AudioExportService().export(sourceURL: source, destinationURL: destination, format: format) { fraction in
+                // AAC and Apple Lossless files carry the take's name and cover.
+                let result = try await AudioExportService().export(sourceURL: source, destinationURL: destination, format: format,
+                                                                   title: title, artwork: cover) { fraction in
                     Task { @MainActor in
                         guard self.exportID == job else { return }
                         self.exportProgress = max(self.exportProgress ?? 0, fraction)

@@ -16,8 +16,10 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-library`: opens Library before the renders, so takes land on its shelf.
 /// - `--ui-demo-page <compose|sounds|library|recordings|mix>`: opens a page after any renders.
 /// - `--ui-demo-recordings`: imports three demo recordings into Library.
-/// - `--ui-demo-settings <general|models|advanced>`: opens the Settings window on that pane.
-/// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts.
+/// - `--ui-demo-settings <general|models|storage|advanced>`: opens the Settings window on that pane (after any
+///   renders, so Storage measures them).
+/// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts. `--ui-demo-window-height
+///   <points>` sets its height, for tall captures such as Image Playground in the cover stage.
 /// - `--ui-demo-sounds`: a seeded Sounds page (see `DemoSounds`).
 /// - `--ui-demo-drag-check`: builds a Library drag for a demo take, checks it can only copy outside the app and never
 ///   carries the library file in a public type, fulfils its file promise and checks the library file is untouched.
@@ -37,6 +39,31 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-train`: with `--ui-demo-sounds`, presses Train on the demo sound once.
 /// - `--ui-demo-mouse <step>`: delivers real mouse events to the window: `hover:`, `click:`, `doubleclick:` and
 ///   `drag:` steps on takes, recordings, versions, presets and toolbar tabs. See `DemoMouse`.
+///
+/// Apple Intelligence (add `--ui-demo-intelligence` for the stand-ins, or leave it out for the real models; see
+/// `IntelligenceDemo`). Each prints `INTELLIGENCE CHECK` lines to standard output as it goes.
+/// - `--ui-demo-write-lyrics`: on Compose, writes a brief if there is none and writes lyrics for it.
+///   `--ui-demo-lyrics-length <seconds>` sets the take's length first (30 by default).
+/// - `--ui-demo-refine <tighterRhymes|simpler|moreVivid|fitToLength>`: once the written lyrics have landed, refines them.
+/// - `--ui-demo-lyrics-stop`: stops the writing partway.
+/// - `--ui-demo-lyrics-undo`: once the lyrics have landed, puts back what was there before.
+/// - `--ui-demo-instrumental`: on Compose, a brief tagged instrumental with its lyric sheet open.
+/// - `--ui-demo-lyrics-open`: opens Compose's lyric sheet, for example to see an unavailable state.
+/// - `--ui-demo-cover-new-takes`: turns on "Make a cover for each new take" before any renders.
+/// - `--ui-demo-cover <n>[,<m>…]`: after any renders, opens the nth take in the player and makes a cover for it, then
+///   the next.
+///   `--ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:<words>` then steers the crate,
+///   `--ui-demo-cover-use <m>` chooses the mth candidate (default 1), `--ui-demo-cover-remix` remixes it first, and
+///   `--ui-demo-cover-hold` leaves the crate open instead of using the cover. On the Image Playground route the desk
+///   holds Image Playground seeded (steering gives it a new revision; `print:on` turns on the studio print finish);
+///   `--ui-demo-cover-playground-done <image path>` hands it an image as its Done would; without it, the driver
+///   reports whether Image Playground's Done is in view, and `--ui-demo-snapshot <path>` draws the window into a PNG
+///   (`--ui-demo-snapshot-after <seconds>` waits longer first, 3 by default); `--ui-demo-cover-press-done` then
+///   presses Image Playground's own Done through accessibility. Add
+///   `--ui-cover-capability <automatic|playground|pressed>` to choose the route (see `IntelligenceDemo`).
+/// - `--ui-demo-cover-gallery`: presses four candidates for each of nine briefs (with the real art direction unless
+///   `--ui-demo-intelligence`) into a temporary folder and prints its path.
+/// - `--ui-demo-remove-cover <n>`: after everything above, removes the nth take's cover.
 enum DemoDriver {
     private static let arguments = ProcessInfo.processInfo.arguments
 
@@ -60,19 +87,21 @@ enum DemoDriver {
     @MainActor
     static func drive(draft: GenerationViewModel, sidebar: SidebarViewModel, history: HistoryViewModel,
                       recordings: RecordingLibraryViewModel, editor: MusicEditorViewModel, settings: SettingsViewModel,
-                      context: ModelContext, openSettings: OpenSettingsAction) async {
+                      intelligence: StudioIntelligence, context: ModelContext, openSettings: OpenSettingsAction) async {
         guard CantisApp.isLayoutAudit || CantisApp.usesTemporaryStorage else { return }
+        // A demo launch stays in the background, often with the screen locked, where App Nap would hold the
+        // driver's timers back for minutes; its steps are timed, so it keeps the app awake while it runs.
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                          reason: "Driving a Debug demo")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         if has("--ui-demo-drag-check") { checkLibraryDrag() }
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
+        if let height = value(after: "--ui-demo-window-height").flatMap(Double.init) { resizeStudio(height: height) }
         if has("--ui-demo-recordings") { await importRecordings(into: recordings) }
-        if let pane = value(after: "--ui-demo-settings") {
-            // The argument domain is never saved, so the musician's chosen pane is left alone.
-            var domain = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-            domain[SettingsPane.storageKey] = pane
-            UserDefaults.standard.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
-            try? await Task.sleep(for: .milliseconds(500))
-            openSettings()
-        }
+        // With renders, Settings opens once they are pressed, so Storage measures the new takes.
+        let settingsAfterRenders = has("--ui-demo-autorender")
+        if !settingsAfterRenders { await openSettingsPane(openSettings) }
+        if has("--ui-demo-cover-new-takes") { settings.coverEachTake = true }
         // The render check presses with the real model; everything else uses the stand-in renderer.
         if DemoRender.isEnabled || CantisApp.isRenderCheck, has("--ui-demo-autorender") {
             if has("--ui-demo-library") { sidebar.selectedSection = .history }
@@ -91,9 +120,13 @@ enum DemoDriver {
                     return
                 }
                 while draft.state.isBusy { try? await Task.sleep(for: .milliseconds(100)) }
+                if has("--ui-demo-cover-new-takes") {
+                    reportIntelligence("take pressed", "render \(index + 1) of \(count), cover \(intelligence.autoCover?.imageReady == true ? "ready" : "not ready yet")")
+                }
             }
             try? await Task.sleep(for: .seconds(2.5))
         }
+        if settingsAfterRenders { await openSettingsPane(openSettings) }
         open(value(after: "--ui-demo-page"), sidebar: sidebar, history: history)
         if let index = target("--ui-demo-delete", kind: "take"), history.tracks.indices.contains(index) {
             try? await Task.sleep(for: .seconds(1.5))
@@ -102,6 +135,7 @@ enum DemoDriver {
         if has("--ui-demo-drag-drop") {
             await checkDrops(history: history, recordings: recordings, editor: editor, draft: draft, sidebar: sidebar)
         }
+        await driveIntelligence(intelligence, draft: draft, sidebar: sidebar, history: history, context: context)
         for step in value(after: "--ui-demo-page-sequence")?.split(separator: ",") ?? [] {
             try? await Task.sleep(for: .seconds(1.5))
             switch step {
@@ -109,6 +143,287 @@ enum DemoDriver {
             case "advanced": settings.advancedStudio = true
             default: open(String(step), sidebar: sidebar, history: history)
             }
+        }
+    }
+
+    /// `--ui-demo-settings <pane>`: opens the Settings window on that pane.
+    @MainActor
+    private static func openSettingsPane(_ openSettings: OpenSettingsAction) async {
+        guard let pane = value(after: "--ui-demo-settings") else { return }
+        // The argument domain is never saved, so the musician's chosen pane is left alone.
+        var domain = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        domain[SettingsPane.storageKey] = pane
+        UserDefaults.standard.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
+        try? await Task.sleep(for: .milliseconds(500))
+        openSettings()
+    }
+
+    // MARK: Apple Intelligence
+
+    private static let lyricBrief = ("A late-night drive through a rainy city, neon on wet streets, missing someone",
+                                     ["electronic", "synth", "driving"])
+
+    private static func reportIntelligence(_ name: String, _ detail: String) {
+        FileHandle.standardOutput.write(Data("INTELLIGENCE CHECK \(name): \(detail)\n".utf8))
+    }
+
+    @MainActor private static func driveIntelligence(_ intelligence: StudioIntelligence, draft: GenerationViewModel,
+                                                     sidebar: SidebarViewModel, history: HistoryViewModel,
+                                                     context: ModelContext) async {
+        let lyricFlags = ["--ui-demo-write-lyrics", "--ui-demo-instrumental", "--ui-demo-lyrics-open"]
+        let coverFlags = ["--ui-demo-cover", "--ui-demo-remove-cover", "--ui-demo-cover-new-takes", "--ui-demo-cover-gallery"]
+        guard (lyricFlags + coverFlags).contains(where: has) else { return }
+        _ = await waitFor(8) { intelligence.coverCapability != .unknown }
+        reportIntelligence("lyrics availability", describe(intelligence.lyricAvailability))
+        reportIntelligence("covers capability", describe(intelligence.coverCapability) + " stand-ins=\(IntelligenceDemo.isEnabled)")
+        if has("--ui-demo-cover-new-takes") {
+            reportIntelligence("new take covers", history.tracks.enumerated()
+                .map { "take \($0.offset): \($0.element.coverURL == nil ? "print" : "cover")" }.joined(separator: ", "))
+        }
+        if has("--ui-demo-instrumental") {
+            sidebar.selectedSection = .generate
+            draft.prompt = "Glassy arpeggios over a slow tape-warped pad, no vocals"
+            draft.tags = ["ambient", "instrumental"]
+            draft.lyrics = ""
+            intelligence.lyricDesk.requestOpen()
+        } else if has("--ui-demo-lyrics-open") {
+            sidebar.selectedSection = .generate
+            if draft.prompt.isEmpty {
+                draft.prompt = lyricBrief.0
+                draft.tags = lyricBrief.1
+            }
+            intelligence.lyricDesk.requestOpen()
+        }
+        if has("--ui-demo-cover-gallery") { await pressGallery() }
+        if has("--ui-demo-write-lyrics") { await writeLyrics(intelligence.lyricDesk, draft: draft, sidebar: sidebar) }
+        // One take, or several in turn ("0,2").
+        for index in (value(after: "--ui-demo-cover") ?? "").split(separator: ",").compactMap({ Int($0) }) {
+            await makeCover(intelligence, take: index, sidebar: sidebar, history: history, context: context)
+        }
+        if let index = value(after: "--ui-demo-remove-cover").flatMap(Int.init), history.tracks.indices.contains(index) {
+            let take = history.tracks[index]
+            history.selectedTrack = take
+            sidebar.showPlayer = true
+            try? await Task.sleep(for: .seconds(2))
+            reportIntelligence("remove cover", "take \(index) had \(take.coverURL == nil ? "no cover" : "a cover")")
+            intelligence.removeCover(from: take, in: context)
+        }
+    }
+
+    @MainActor private static func writeLyrics(_ desk: LyricDesk, draft: GenerationViewModel, sidebar: SidebarViewModel) async {
+        sidebar.selectedSection = .generate
+        if draft.prompt.isEmpty {
+            draft.prompt = lyricBrief.0
+            draft.tags = lyricBrief.1
+        }
+        draft.duration = value(after: "--ui-demo-lyrics-length").flatMap(Double.init) ?? 30
+        try? await Task.sleep(for: .seconds(1.2))
+        let started = Date.now
+        reportIntelligence("lyrics started", "\(Int(draft.duration)) s brief \"\(draft.prompt)\"")
+        desk.write(for: draft)
+        if has("--ui-demo-lyrics-stop") {
+            try? await Task.sleep(for: .seconds(3.2))
+            desk.stop()
+            reportIntelligence("lyrics stopped", "kept \(desk.writer.sheet.lineCount) lines")
+            return
+        }
+        _ = await waitFor(120) { !desk.isWriting }
+        let sheet = desk.writer.sheet
+        reportIntelligence("lyrics \(desk.writer.state == .finished ? "finished" : "ended")",
+                           "after \(String(format: "%.1f", Date.now.timeIntervalSince(started))) s, sections=\(sheet.sections.map(\.kind.rawValue)) lines=\(sheet.lineCount) first=\"\(sheet.sections.first?.lines.first ?? "")\" issue=\(desk.issue?.kind.rawValue ?? "none")")
+        _ = await waitFor(6) { desk.inkPhase == nil }
+        if let raw = value(after: "--ui-demo-refine"), let refinement = LyricRefinement(rawValue: raw) {
+            try? await Task.sleep(for: .seconds(1.5))
+            desk.refine(refinement, for: draft)
+            _ = await waitFor(120) { !desk.isWriting }
+            reportIntelligence("lyrics refined", "\(raw): lines=\(desk.writer.sheet.lineCount) first=\"\(desk.writer.sheet.sections.first?.lines.first ?? "")\"")
+            _ = await waitFor(6) { desk.inkPhase == nil }
+        }
+        if has("--ui-demo-lyrics-undo") {
+            try? await Task.sleep(for: .seconds(1.5))
+            desk.revert()
+            reportIntelligence("lyrics undone", "draft lyrics now \(draft.lyrics.isEmpty ? "empty" : "\(draft.lyrics.count) characters")")
+        }
+    }
+
+    @MainActor private static func makeCover(_ intelligence: StudioIntelligence, take index: Int, sidebar: SidebarViewModel,
+                                             history: HistoryViewModel, context: ModelContext) async {
+        guard history.tracks.indices.contains(index) else {
+            return reportIntelligence("cover", "no take \(index); add --ui-demo-render --ui-demo-autorender")
+        }
+        let take = history.tracks[index]
+        history.selectedTrack = take
+        sidebar.showPlayer = true
+        try? await Task.sleep(for: .seconds(1.2))
+        reportIntelligence("cover started", "take \(index) \"\(take.title)\" \(take.coverURL == nil ? "printed" : "with a cover")")
+        intelligence.makeCover(for: take, in: context)
+        guard let session = intelligence.session else { return reportIntelligence("cover", "no session") }
+        _ = await waitFor(90) { !intelligence.artist.isWorking }
+        let artist = intelligence.artist
+        reportIntelligence("cover direction", describeSpec(artist.spec) + " route=\(artist.route) state=\(artist.state) candidates=\(artist.candidates.count) note=\(artist.note ?? "none")")
+        if let plan = artist.plan {
+            reportIntelligence("cover plan", "genre=\(plan.genre.rawValue) style=\(plan.style.rawValue) caption=\"\(plan.caption)\" source=\(artist.source.map { "\($0.width)px" } ?? "none") concepts=\(plan.concepts)")
+        }
+        if artist.route == .playground {
+            await playground(intelligence, session: session, take: take, index: index)
+            return
+        }
+        guard artist.candidates.count > 0 else { return }
+        // --ui-demo-cover-steer mood:golden,palette:emberGlow,motif:sea,texture:riso,nudge:a postcard from the seaside
+        if let steering = value(after: "--ui-demo-cover-steer") {
+            try? await Task.sleep(for: .seconds(1.6))
+            var guidance = artist.steering
+            for item in steering.split(separator: ",") {
+                let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                switch parts[0] {
+                case "mood": guidance.mood = CoverSpec.Mood(rawValue: parts[1])
+                case "palette": guidance.palette = CoverPalette(rawValue: parts[1])
+                case "motif": guidance.motif = CoverSpec.Motif(rawValue: parts[1])
+                case "texture": guidance.texture = CoverSpec.Texture(rawValue: parts[1])
+                case "nudge": guidance.nudge = parts[1]
+                default: break
+                }
+            }
+            reportIntelligence("cover steer", steering)
+            artist.steer(guidance)
+            _ = await waitFor(90) { !artist.isWorking }
+            reportIntelligence("cover steered", describeSpec(artist.spec) + " candidates=\(artist.candidates.count)")
+        }
+        let pick = min(artist.candidates.count - 1, value(after: "--ui-demo-cover-use").flatMap(Int.init) ?? 1)
+        try? await Task.sleep(for: .seconds(1.4))
+        session.selection = artist.candidates[pick].id
+        if has("--ui-demo-cover-remix") {
+            try? await Task.sleep(for: .seconds(1.6))
+            reportIntelligence("cover remix", "candidate \(pick)")
+            artist.remix(candidate: artist.candidates[pick])
+            _ = await waitFor(30) { !artist.isWorking }
+            try? await Task.sleep(for: .seconds(1.2))
+            session.selection = artist.candidates[min(1, artist.candidates.count - 1)].id
+        }
+        if has("--ui-demo-cover-hold") { return }
+        try? await Task.sleep(for: .seconds(2.2))
+        guard let chosen = artist.candidates.first(where: { $0.id == session.selection }) else { return }
+        intelligence.use(chosen)
+        reportIntelligence("cover used", "on take \(index): \(take.coverURL?.lastPathComponent ?? "not saved")")
+        _ = await waitFor(8) { intelligence.session == nil }
+        try? await Task.sleep(for: .seconds(1))
+    }
+
+    /// The Image Playground route: steers once if asked (which gives the embedded controller a new revision), then
+    /// either holds the seeded desk for a capture, or, with `--ui-demo-cover-playground-done <image path>`, hands that
+    /// image to the desk the way Image Playground's Done does, so the develop and save can be seen without a click.
+    @MainActor private static func playground(_ intelligence: StudioIntelligence, session: TakeCoverSession, take: GeneratedTrack,
+                                              index: Int) async {
+        let artist = intelligence.artist
+        if let steering = value(after: "--ui-demo-cover-steer") {
+            try? await Task.sleep(for: .seconds(1.6))
+            var steered = artist.steering
+            for item in steering.split(separator: ",") {
+                let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                switch parts[0] {
+                case "mood": steered.mood = CoverSpec.Mood(rawValue: parts[1])
+                case "palette": steered.palette = CoverPalette(rawValue: parts[1])
+                case "motif": steered.motif = CoverSpec.Motif(rawValue: parts[1])
+                case "texture": steered.texture = CoverSpec.Texture(rawValue: parts[1])
+                case "print": steered.studioPrint = parts[1] == "on"
+                case "nudge": steered.nudge = parts[1]
+                default: break
+                }
+            }
+            let before = artist.revision
+            artist.steer(steered)
+            _ = await waitFor(60) { artist.state == .inPlayground && artist.revision != before }
+            reportIntelligence("cover playground steered", "revision \(before) → \(artist.revision) concepts=\(artist.plan?.concepts ?? [])")
+        }
+        guard let path = value(after: "--ui-demo-cover-playground-done") else {
+            reportIntelligence("cover playground", "seeded, revision \(artist.revision); waiting for Done in Image Playground")
+            try? await Task.sleep(for: .seconds(value(after: "--ui-demo-snapshot-after").flatMap(Double.init) ?? 3))
+            reportPlaygroundReach()
+            if let snapshot = value(after: "--ui-demo-snapshot") { snapshotStudio(to: snapshot) }
+            guard has("--ui-demo-cover-press-done") else { return }
+            for attempt in 1...3 where intelligence.session != nil {
+                reportIntelligence("cover playground done", pressPlaygroundDone() ? "pressed Image Playground's Done (\(attempt))" : "no Image Playground")
+                _ = await waitFor(8) { intelligence.session == nil }
+            }
+            reportIntelligence("cover used", "on take \(index) from Image Playground: \(take.coverURL?.path ?? "not saved")")
+            try? await Task.sleep(for: .seconds(2))
+            if let snapshot = value(after: "--ui-demo-snapshot") {
+                snapshotStudio(to: snapshot.replacingOccurrences(of: ".png", with: "-after.png"))
+            }
+            return
+        }
+        try? await Task.sleep(for: .seconds(6))
+        guard let image = TakeCoverFile.load(URL(filePath: path), maxPixelSize: TakeCoverFile.maximumSide),
+              let candidate = await artist.adopt(playgroundImage: image) else {
+            return reportIntelligence("cover playground", "couldn't read \(path)")
+        }
+        session.selection = candidate.id
+        intelligence.use(candidate)
+        reportIntelligence("cover used", "on take \(index) from Image Playground: \(take.coverURL?.lastPathComponent ?? "not saved")")
+        _ = await waitFor(8) { intelligence.session == nil }
+    }
+
+    /// Briefs across styles for `--ui-demo-cover-gallery`.
+    private static let galleryBriefs: [(String, String, [String])] = [
+        ("synthwave", "synthwave track with pulsing bass arpeggios and gated snare", ["synth", "electronic", "driving"]),
+        ("lofi-jazz", "warm piano, brushed snare, a rainy Sunday afternoon", ["lofi", "jazz"]),
+        ("cinematic", "slow strings rising over a low choir, a hero's homecoming", ["cinematic", "orchestral"]),
+        ("ambient", "glassy pads drifting over a slow tape-warped drone", ["ambient"]),
+        ("rock", "distorted guitars and pounding drums, a storm on the highway", ["rock"]),
+        ("folk", "fingerpicked acoustic guitar and harmonica on a summer porch", ["folk", "acoustic"]),
+        ("hip-hop", "dusty boom bap beat with a muted trumpet sample at midnight", ["hip-hop"]),
+        ("pop", "bright synth pop about falling in love at a summer festival", ["pop"]),
+        ("space", "cosmic techno pulse, drifting between planets", ["techno", "space"]),
+    ]
+
+    /// Presses four candidates for each gallery brief into a temporary folder, with the real art direction.
+    @MainActor private static func pressGallery() async {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Cantis-Audit-Cover-Gallery-\(UUID())", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let engine = CoverEngine.automatic
+        for (index, item) in galleryBriefs.enumerated() {
+            let brief = CoverBrief(description: item.1, tags: item.2, title: item.1)
+            let started = Date.now
+            let spec: CoverSpec
+            do { spec = try await engine.direct(brief, .none) } catch {
+                reportIntelligence("gallery \(item.0)", "direction failed: \(error.localizedDescription)")
+                continue
+            }
+            let seconds = Date.now.timeIntervalSince(started)
+            let base = CoverArtist.seed(for: brief, round: 0)
+            for variant in 0..<CoverArtist.candidateCount {
+                let seed = base &+ UInt64(variant) &* 0x9E37_79B9_7F4A_7C15
+                guard let image = await Task.detached(priority: .userInitiated) { CoverPress.render(spec, seed: seed, variant: variant) }.value
+                else { continue }
+                let url = folder.appending(path: String(format: "%02d-%@-%d.jpg", index, item.0, variant))
+                if let written = try? TakeCoverFile.write(image, in: folder) { try? FileManager.default.moveItem(at: written, to: url) }
+            }
+            reportIntelligence("gallery \(item.0)", describeSpec(spec) + String(format: " directed in %.1f s", seconds))
+        }
+        reportIntelligence("gallery folder", folder.path)
+    }
+
+    private static func describeSpec(_ spec: CoverSpec?) -> String {
+        guard let spec else { return "none" }
+        return "\(spec.motif.rawValue)/\(spec.composition.rawValue)/\(spec.palette.rawValue)/\(spec.texture.rawValue)/\(spec.mood.rawValue) \"\(spec.caption)\""
+    }
+
+    private static func describe(_ availability: IntelligenceAvailability) -> String {
+        switch availability {
+        case .available: "available"
+        case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
+        }
+    }
+
+    private static func describe(_ capability: CoverArtist.Capability) -> String {
+        switch capability {
+        case .unknown: "unknown"
+        case .automatic: "automatic"
+        case .playground: "playground"
+        case .pressed: "pressed"
+        case .unavailable(let issue): "unavailable (\(issue.kind.rawValue))"
         }
     }
 
@@ -319,6 +634,90 @@ enum DemoDriver {
             if (try? FileManager.default.moveItem(at: tones, to: named)) != nil { files.append(named) }
         }
         await recordings.importFiles(files)
+    }
+
+    /// `--ui-demo-window-height <points>`: a taller (or shorter) studio window, kept on screen.
+    /// The view of the embedded Image Playground host, searched depth first, each view once.
+    @MainActor private static func playgroundHost(in view: NSView) -> NSView? {
+        if view.nextResponder is ImagePlaygroundSurface.Host { return view }
+        for subview in view.subviews {
+            if let found = playgroundHost(in: subview) { return found }
+        }
+        return nil
+    }
+
+    /// Where Image Playground's Done is: whether the embedded controller's bottom-trailing corner, where its Done
+    /// sits, is inside what the window shows without scrolling.
+    @MainActor private static func reportPlaygroundReach() {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
+              let content = window.contentView else { return }
+        guard let view = playgroundHost(in: content) else { return reportIntelligence("cover playground reach", "no Image Playground") }
+        let size = ImagePlaygroundSurface.macSize
+        // Done is about 60 × 28 pt, 20 pt in from the trailing and bottom edges (measured on macOS 27.2).
+        let done = CGRect(x: size.width - 80, y: view.isFlipped ? size.height - 48 : 20, width: 60, height: 28)
+        let visible = view.visibleRect
+        let frame = view.convert(view.bounds, to: nil)
+        reportIntelligence("cover playground reach", "window \(Int(content.bounds.width))×\(Int(content.bounds.height)) generator at x=\(Int(frame.minX)) y=\(Int(content.bounds.height - frame.maxY)) shows \(Int(visible.width))×\(Int(visible.height)) of \(Int(size.width))×\(Int(size.height)); Done \(visible.contains(done) ? "in view" : "out of view")")
+    }
+
+    /// `--ui-demo-cover-press-done`: presses Image Playground's own Done through accessibility, as a click would, so
+    /// a real drawing comes back through its delegate without a pointer.
+    @MainActor private static func pressPlaygroundDone() -> Bool {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
+              let content = window.contentView else { return false }
+        guard let root = playgroundHost(in: content) else { return false }
+        var labels: [String] = []
+        func press(_ node: Any, depth: Int) -> Bool {
+            guard depth < 60, let element = node as? NSAccessibilityProtocol else { return false }
+            let label = element.accessibilityLabel() ?? element.accessibilityTitle() ?? ""
+            if !label.isEmpty { labels.append(label) }
+            if label == "Done", element.accessibilityPerformPress() { return true }
+            for child in element.accessibilityChildren() ?? [] where press(child, depth: depth + 1) { return true }
+            if let view = node as? NSView {
+                for subview in view.subviews where press(subview, depth: depth + 1) { return true }
+            }
+            return false
+        }
+        if press(root, depth: 0) { return true }
+        // No accessibility tree in process: click where Done sits instead, posting the press and release to the
+        // application's queue like hardware events.
+        let size = ImagePlaygroundSurface.macSize
+        let point = root.convert(NSPoint(x: size.width - 50, y: root.isFlipped ? size.height - 34 : 34), to: nil)
+        let hit = window.contentView?.superview?.hitTest(point)
+        reportIntelligence("cover playground click", "at \(Int(point.x)),\(Int(point.y)) on \(hit.map { String(describing: type(of: $0)) } ?? "nothing")")
+        for (type, pressure) in [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)] {
+            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                              clickCount: 1, pressure: pressure) {
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        return true
+    }
+
+    /// `--ui-demo-snapshot <path>`: draws the studio window's content into a PNG, for checking a layout when the screen
+    /// can't be captured (it is locked, or the window is behind others). Image Playground draws in another process,
+    /// so its area comes out blank.
+    @MainActor private static func snapshotStudio(to path: String) {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.title != "" }),
+              let content = window.contentView?.superview ?? window.contentView,
+              let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+        content.cacheDisplay(in: content.bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(filePath: path))
+        reportIntelligence("snapshot", path)
+    }
+
+    @MainActor private static func resizeStudio(height: Double) {
+        guard let window = NSApplication.shared.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.title != "" })
+                ?? NSApplication.shared.windows.first else { return }
+        var frame = window.frame
+        let limit = window.screen.map { Double($0.visibleFrame.height) } ?? height
+        frame.origin.y += frame.size.height - min(max(height, window.minSize.height), limit)
+        frame.size.height = min(max(height, window.minSize.height), limit)
+        if let screen = window.screen?.visibleFrame { frame.origin.y = max(screen.minY, frame.origin.y) }
+        window.setFrame(frame, display: true)
     }
 
     @MainActor private static func resizeStudio(to width: Double) {

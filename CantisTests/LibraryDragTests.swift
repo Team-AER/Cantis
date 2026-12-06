@@ -20,7 +20,7 @@ final class LibraryDragTests: XCTestCase {
     private func libraryFile() throws -> URL {
         let library = folder.appending(path: "Generated", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-        let file = library.appending(path: "generated-\(UUID().uuidString).wav")
+        let file = library.appending(path: "generated-\(UUID().uuidString).m4a")
         try Data((0..<4096).map { UInt8($0 % 251) }).write(to: file)
         return file
     }
@@ -48,7 +48,7 @@ final class LibraryDragTests: XCTestCase {
         for publicType in [NSPasteboard.PasteboardType.fileURL, .URL, .string, .init("NSFilenamesPboardType")] {
             XCTAssertFalse(types.contains(publicType.rawValue), "\(publicType.rawValue) would hand out the library file")
         }
-        XCTAssertEqual(item.fileType, UTType.wav.identifier)
+        XCTAssertEqual(item.fileType, UTType(filenameExtension: "m4a")?.identifier, "A take promises an M4A, as it is stored")
 
         // Cantis reads the library file back from its private type.
         let data = try XCTUnwrap(item.pasteboardPropertyList(forType: .init(UTType.libraryItem.identifier)) as? Data)
@@ -76,9 +76,9 @@ final class LibraryDragTests: XCTestCase {
         let destination = folder.appending(path: "Desktop", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         let name = item.filePromiseProvider(item, fileNameForType: item.fileType)
-        XCTAssertEqual(name, "Warm piano, rainy Sunday.wav")
+        XCTAssertEqual(name, "Warm piano, rainy Sunday.m4a")
 
-        for expected in [name, "Warm piano, rainy Sunday 2.wav"] {
+        for expected in [name, "Warm piano, rainy Sunday 2.m4a"] {
             let written = expectation(description: "promise written")
             item.filePromiseProvider(item, writePromiseTo: destination.appending(path: name)) { error in
                 XCTAssertNil(error)

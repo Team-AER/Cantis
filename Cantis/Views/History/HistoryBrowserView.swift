@@ -16,6 +16,8 @@ struct HistoryBrowserView: View {
     @Environment(SidebarViewModel.self) private var sidebar
     @Environment(GenerationViewModel.self) private var draft
     @Environment(MusicEditorViewModel.self) private var editor
+    @Environment(StudioIntelligence.self) private var intelligence
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Preset.updatedAt, order: .reverse) private var presets: [Preset]
     @State private var pendingDelete: GeneratedTrack?
@@ -336,6 +338,13 @@ struct HistoryBrowserView: View {
             .accessibilityAction(named: track.isFavorite ? "Remove favorite" : "Favorite") {
                 viewModel.toggleFavorite(track, context: modelContext)
             }
+            .accessibilityActions {
+                if track.audioFilePath != nil {
+                    ForEach(intelligence.coverActions(hasCover: track.coverURL != nil), id: \.self) { action in
+                        Button(action.title) { cover(track, action) }
+                    }
+                }
+            }
             .accessibilityAction(named: "Delete") { pendingDelete = track }
             .contextMenu {
                 Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") { play(track) }
@@ -345,17 +354,42 @@ struct HistoryBrowserView: View {
                 Button(track.isFavorite ? "Remove favorite" : "Favorite") {
                     viewModel.toggleFavorite(track, context: modelContext)
                 }
+                if track.audioFilePath != nil {
+                    Divider()
+                    TakeCoverMenuItems(track: track, actions: intelligence.coverActions(hasCover: track.coverURL != nil)) {
+                        cover(track, $0)
+                    }
+                }
                 Divider()
                 Button("Delete…", role: .destructive) { pendingDelete = track }
             }
             .libraryDraggable(viewModel.audioURL(stored: track.audioFilePath ?? ""), title: track.title,
                               enabled: track.audioFilePath != nil) {
-                RecordSleeve(name: track.title, tags: track.tags).frame(width: 64, height: 64)
+                RecordSleeve(name: track.title, tags: track.tags, cover: track.coverURL).frame(width: 64, height: 64)
             }
+    }
+
+    /// Covers are made on the take's jacket in the player, so making one opens the take there first.
+    private func cover(_ track: GeneratedTrack, _ action: TakeCoverAction) {
+        switch action {
+        case .make, .replace:
+            select(track)
+            intelligence.makeCover(for: track, in: modelContext, undoManager: undoManager)
+        case .chooseImage:
+            select(track)
+            intelligence.chooseImage(for: track, from: .files)
+        case .choosePhoto:
+            select(track)
+            intelligence.chooseImage(for: track, from: .photos)
+        case .remove:
+            intelligence.removeCover(from: track, in: modelContext, undoManager: undoManager)
+        }
     }
 
     private func compose(_ preset: StudioStarterPreset) {
         if draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio { draft.mode = .text2music }
+        // Lyrics being written for the old brief would land on the new one.
+        intelligence.lyricDesk.briefReplaced(in: draft)
         preset.apply(to: draft)
         sidebar.open(.generate, in: draft)
     }

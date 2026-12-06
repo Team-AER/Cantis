@@ -142,6 +142,7 @@ final class MobileStudio {
             // a real render (or the demo renderer, when that is on) runs exactly as a tap would start it.
             draft.mode = .text2music
             draft.prompt = brief
+            if let tags = option("--ui-auto-tags") { draft.tagsText = tags }
             if let length = option(Self.autoLengthFlag).flatMap(Int.init).flatMap(MobilePreset.init(rawValue:)) {
                 draft.duration = length
             }
@@ -201,6 +202,7 @@ final class MobileStudio {
 
     /// Replace the draft, keeping the brief of the mode family the new composition does not use.
     private func adopt(_ composition: MobileComposition) {
+        draftWillBeReplaced?()
         var next = composition
         next.inactiveBrief = next.mode.usesAudio ? draft.wordsBrief : draft.audioBrief
         pendingTag = ""
@@ -278,6 +280,39 @@ final class MobileStudio {
 
     func recordingsDidChange() { recordingsRevision &+= 1 }
 
+    /// Saves an encoded cover (HEIC or JPEG bytes, see `TakeCoverFile`) as the take's cover, in its folder,
+    /// replacing any earlier cover. A take whose folder has gone (deleted meanwhile) is never recreated.
+    func setCover(data: Data, forTake id: UUID) throws {
+        guard let index = history.firstIndex(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        var take = history[index]
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: take.folder.path, isDirectory: &isFolder), isFolder.boolValue else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let previous = take.coverURL
+        let cover = try TakeCoverFile.write(data, in: take.folder)
+        take.coverFileName = cover.lastPathComponent
+        do {
+            try take.saveCoverFileName()
+        } catch {
+            TakeCoverFile.remove(cover)
+            throw error
+        }
+        TakeCoverFile.remove(previous)
+        history[index] = take
+    }
+
+    /// Returns the take to its procedural print.
+    func removeCover(fromTake id: UUID) throws {
+        guard let index = history.firstIndex(where: { $0.id == id }) else { return }
+        var take = history[index]
+        let previous = take.coverURL
+        take.coverFileName = nil
+        try take.saveCoverFileName()
+        TakeCoverFile.remove(previous)
+        history[index] = take
+    }
+
     func acknowledgeResult(_ id: UUID) {
         if latestResultID == id { latestResultID = nil }
     }
@@ -309,17 +344,30 @@ final class MobileStudio {
         catch { message = "Couldn’t save the composition. \(error.localizedDescription)" }
     }
 
-    func start() { start(draft) }
+    func start() {
+        prepareToGenerate?()
+        start(draft)
+    }
 
-    private typealias Render = @Sendable (GenerationParameters, URL, MobileStudio) async throws -> Void
+    /// Called as Generate starts, before the draft is read: Apple Intelligence hands a finished lyric sheet to the
+    /// draft so the take renders what the musician sees.
+    @ObservationIgnored var prepareToGenerate: (() -> Void)?
+    /// Whether lyrics are being written into the draft. Generate waits for them.
+    @ObservationIgnored var lyricsAreWriting: (() -> Bool)?
+    /// Called before a preset or a reused brief replaces the draft.
+    @ObservationIgnored var draftWillBeReplaced: (() -> Void)?
+
+    private typealias Render = @Sendable (GenerationParameters, URL, TakeAudioFormat, MobileStudio) async throws -> Void
 
     private func start(_ composition: MobileComposition) {
         guard task == nil, !importingAudio else { return }
         #if DEBUG
         if let demo = MobileDemoRenderer.fromLaunchArguments() {
             if let issue = composition.validationIssue { message = issue; return }
-            launch(composition) { request, destination, studio in
-                try await demo.render(request, preset: composition.duration, to: destination) { await studio.record($0) }
+            launch(composition) { request, destination, format, studio in
+                try await demo.render(request, preset: composition.duration, to: destination, format: format) {
+                    await studio.record($0)
+                }
             }
             return
         }
@@ -337,8 +385,8 @@ final class MobileStudio {
         }
         let renderer = MobileSFTRenderer(files: files, profile: composition.profile, compute: composition.compute,
                                          decoders: decoders)
-        launch(composition) { request, destination, studio in
-            try await renderer.render(request, preset: composition.duration, to: destination,
+        launch(composition) { request, destination, format, studio in
+            try await renderer.render(request, preset: composition.duration, to: destination, format: format,
                                       onSpecialization: { sample in await studio.recordSpecialization(sample) }) { event in
                 await studio.record(event)
             }
@@ -358,6 +406,8 @@ final class MobileStudio {
                                     profile: profile, steps: request.numSteps, guidanceScale: request.cfgScale,
                                     decoderCompute: compute, pairedGuidance: profile.variant.respectsCFG,
                                     composition: composition)
+        let format = StoragePreferences.current.takes
+        run.audioFileName = "track." + format.fileExtension
         let startTime = ProcessInfo.processInfo.systemUptime
         do {
             try FileManager.default.createDirectory(at: run.folder, withIntermediateDirectories: true)
@@ -385,7 +435,7 @@ final class MobileStudio {
         let destination = run.audio
         task = Task.detached(priority: .userInitiated) {
             do {
-                try await render(request, destination, self)
+                try await render(request, destination, format, self)
                 try Task.checkCancellation()
                 await self.finish(.complete)
             } catch is CancellationError {
@@ -415,7 +465,7 @@ final class MobileStudio {
         case .preparing(let message): active?.phase = message
         case let .step(current, total): active?.phase = "Denoising \(current)/\(total)"
         case let .renderingAudio(frames, total): active?.phase = "Decoding \(frames)/\(total)"
-        case .saving: active?.phase = "Writing WAV"
+        case .saving: active?.phase = "Saving audio"
         case .completed: return
         }
         renderProgress = progress

@@ -88,6 +88,7 @@ struct StudioEmptyShelf<Action: View>: View {
     @ViewBuilder let action: Action
 
     @Environment(GenerationViewModel.self) private var draft
+    @Environment(StudioIntelligence.self) private var intelligence: StudioIntelligence?
     @Environment(SidebarViewModel.self) private var sidebar
     @Query(sort: \Preset.updatedAt, order: .reverse) private var presets: [Preset]
     /// Columns on the shelf. The waiting slots fill one row, so a narrow page never shows a second row of empties.
@@ -114,6 +115,8 @@ struct StudioEmptyShelf<Action: View>: View {
 
     private func compose(_ preset: StudioStarterPreset) {
         if draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio { draft.mode = .text2music }
+        // Lyrics being written for the old brief would land on the new one.
+        intelligence?.lyricDesk.briefReplaced(in: draft)
         preset.apply(to: draft)
         sidebar.open(.generate, in: draft)
     }

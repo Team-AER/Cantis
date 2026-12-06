@@ -1,4 +1,5 @@
 import AppKit
+import PhotosUI
 import SwiftData
 import SwiftUI
 
@@ -15,6 +16,11 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openSettings) private var openSettings
     @Environment(RecordingLibraryViewModel.self) private var recordings
+    @Environment(StudioIntelligence.self) private var intelligence
+    @Environment(\.undoManager) private var undoManager
+    /// The take an image of the musician's own is being chosen for, and the photo picked for it.
+    @State private var imageTarget: GeneratedTrack?
+    @State private var photo: PhotosPickerItem?
     @AppStorage("studio.pianoWelcomeSeen") private var pianoWelcomeSeen = false
     @State private var didBootstrap = false
     @State private var showLowRAMWarning = false
@@ -82,6 +88,38 @@ struct ContentView: View {
         .onChange(of: settings.ditVariant) { _, _ in
             generationViewModel.applySamplingDefaults(from: settings)
         }
+        // A cover for each new take is made alongside its render.
+        .onChange(of: generationViewModel.state) { _, _ in
+            intelligence.followRender(of: generationViewModel, settings: settings, in: modelContext)
+        }
+        .task {
+            // What Apple Intelligence can do here, checked again whenever the musician comes back to Cantis, as
+            // after turning it on in System Settings.
+            await intelligence.refresh()
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                await intelligence.refresh()
+            }
+        }
+        // An image of the musician's own for a take's cover, from Finder or Photos.
+        .onChange(of: intelligence.imageRequest?.id) { _, _ in
+            if let request = intelligence.imageRequest { imageTarget = request.track }
+        }
+        .fileImporter(isPresented: imagePicker(.files), allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            place(TakeCoverFile.load(url, maxPixelSize: 2048), on: imageTarget)
+        }
+        .photosPicker(isPresented: imagePicker(.photos), selection: $photo, matching: .images)
+        .task(id: photo) {
+            guard let photo else { return }
+            // The take the photo was picked for, held through the load, which can take a while for an iCloud photo:
+            // asking for another take's image meanwhile doesn't move it.
+            let target = imageTarget
+            let data = try? await photo.loadTransferable(type: Data.self)
+            self.photo = nil
+            place(data.flatMap { TakeCoverFile.image(from: $0, maxPixelSize: 2048) }, on: target)
+        }
         .task(id: generationViewModel.lastTrack?.id) {
             guard let take = generationViewModel.lastTrack else { return }
             historyViewModel.refresh(context: modelContext)
@@ -89,6 +127,10 @@ struct ContentView: View {
             // opens in the player as the pressing returns to its resting size.
             if sidebarViewModel.selectedSection == .generate, !reduceMotion {
                 try? await Task.sleep(for: StudioPressing.handoff)
+                guard !Task.isCancelled else { return }
+                // A cover made with the render finishes developing on the pressing before the take moves on.
+                let developing = intelligence.developRemaining(for: take)
+                if developing > .zero { try? await Task.sleep(for: developing) }
                 guard !Task.isCancelled else { return }
             }
             let section = sidebarViewModel.selectedSection
@@ -98,6 +140,8 @@ struct ContentView: View {
             }
         }
         .onChange(of: historyViewModel.selectedTrack?.id) { _, id in
+            // A cover session belongs to the take on the player's stage.
+            if let session = intelligence.session, session.take != id { intelligence.cancelCover() }
             guard id != nil else {
                 if let loaded = player.loadedTrack, loaded.isDeleted || loaded.modelContext == nil { player.stop() }
                 return
@@ -107,8 +151,8 @@ struct ContentView: View {
         #if DEBUG
         .task {
             await DemoDriver.drive(draft: generationViewModel, sidebar: sidebarViewModel, history: historyViewModel,
-                                   recordings: recordings, editor: editor, settings: settings, context: modelContext,
-                                   openSettings: openSettings)
+                                   recordings: recordings, editor: editor, settings: settings, intelligence: intelligence,
+                                   context: modelContext, openSettings: openSettings)
             await DemoMouse.run(.init(sidebar: sidebarViewModel, history: historyViewModel, recordings: recordings,
                                       editor: editor, player: player, draft: generationViewModel))
         }
@@ -147,6 +191,20 @@ struct ContentView: View {
         }
     }
 
+    private func imagePicker(_ source: TakeImageRequest.Source) -> Binding<Bool> {
+        Binding(get: { intelligence.imageRequest?.source == source }, set: { shown in
+            if !shown, intelligence.imageRequest?.source == source { intelligence.imageRequest = nil }
+        })
+    }
+
+    /// Offers a chosen image for the take it was chosen for, plain and in the press's treatment.
+    private func place(_ image: CGImage?, on target: GeneratedTrack?) {
+        guard let image, let take = target, !take.isDeleted, take.modelContext != nil else { return }
+        if imageTarget === take { imageTarget = nil }
+        if historyViewModel.selectedTrack?.id != take.id { historyViewModel.selectedTrack = take }
+        intelligence.present(image, on: take, in: modelContext, undoManager: undoManager)
+    }
+
     private func presentLowMemoryWarningIfNeeded() {
         guard !CantisApp.usesTemporaryStorage, AppConstants.isUnderspecMachine,
               !UserDefaults.standard.bool(forKey: Self.lowRAMWarningDismissedKey) else { return }
@@ -174,6 +232,14 @@ struct ContentView: View {
     private func resolvedPlayerWidth(totalWidth: CGFloat) -> CGFloat {
         let target = playerPanelWidth ?? (totalWidth * 0.42)
         return min(maximumPlayerWidth(totalWidth), max(minPanelWidth, target))
+    }
+
+    /// Image Playground is drawing a cover in the player's stage. Its content needs at least
+    /// `ImagePlaygroundSurface.macSize`, more than the player's column has in an ordinary window, so the
+    /// player opens across the workspace while it draws (the page steps aside in place, in the same window) and
+    /// settles back once the cover is on.
+    private var drawsInPlayground: Bool {
+        intelligence.session?.phase == .choosing && intelligence.artist.route == .playground
     }
 
     private func maximumPlayerWidth(_ totalWidth: CGFloat) -> CGFloat {
@@ -260,33 +326,40 @@ struct ContentView: View {
             let docked = proxy.size.width < playerStripBreakpoint
             let layout = docked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             layout {
-                // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab. The ZStack
-                // holds both pages during the fade: an animation set on the identified view itself never runs
-                // its transition.
-                ZStack {
-                    Group {
-                        switch sidebarViewModel.selectedSection ?? .generate {
-                        case .generate, .audioToAudio:
-                            GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
-                        case .history:
-                            HistoryBrowserView()
-                        case .musicEditor:
-                            MusicEditorView(model: editor) { source, redraw in
-                                mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
-                                                              engine: engine, settings: settings)
+                // While Image Playground draws, the page steps out of the layout altogether: framed to nothing it
+                // would still be measured, and the Library masthead's width breakpoint flips back and forth.
+                if !drawing {
+                    // Pages cross-fade on the toolbar capsule's curve, so the page arrives with its tab. The ZStack
+                    // holds both pages during the fade: an animation set on the identified view itself never runs
+                    // its transition.
+                    ZStack {
+                        Group {
+                            switch sidebarViewModel.selectedSection ?? .generate {
+                            case .generate, .audioToAudio:
+                                GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
+                            case .history:
+                                HistoryBrowserView()
+                            case .musicEditor:
+                                MusicEditorView(model: editor) { source, redraw in
+                                    mixDraft = MixGenerationDraft(mixID: editor.session.id, source: source, redraw: redraw,
+                                                                  engine: engine, settings: settings)
+                                }
+                            case .soundLibrary:
+                                SoundLibraryView(store: soundLibrary)
                             }
-                        case .soundLibrary:
-                            SoundLibraryView(store: soundLibrary)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(page)
+                        .transition(.opacity)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .id(page)
+                    .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
                     .transition(.opacity)
                 }
-                .animation(reduceMotion ? nil : StudioMotion.quick, value: page)
 
                 if sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) {
-                    if docked {
+                    if drawing {
+                        EmptyView()
+                    } else if docked {
                         Rectangle()
                             .fill(Color(nsColor: .separatorColor))
                             .frame(height: 1)
@@ -296,11 +369,17 @@ struct ContentView: View {
                     }
                     // One call site keeps the player's state when the window crosses the breakpoint.
                     playerPanel(docked: docked)
-                        .frame(width: docked ? nil : resolvedPlayerWidth(totalWidth: proxy.size.width),
-                               height: docked ? playerStripHeight : nil)
+                        .frame(width: docked || drawing ? nil : resolvedPlayerWidth(totalWidth: proxy.size.width),
+                               height: docked && !drawing ? playerStripHeight : nil)
+                        .frame(maxWidth: drawing ? .infinity : nil, maxHeight: drawing ? .infinity : nil)
                         .transition(.move(edge: docked ? .bottom : .trailing).combined(with: .opacity))
                 }
             }
+            .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: drawing)
         }
+    }
+
+    private var drawing: Bool {
+        sidebarViewModel.showPlayer && (sidebarViewModel.selectedSection?.offersPlayer ?? true) && drawsInPlayground
     }
 }

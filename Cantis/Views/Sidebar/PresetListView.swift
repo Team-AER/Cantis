@@ -5,6 +5,7 @@ import SwiftUI
 /// The Compose preset shelf: printed jackets that write their brief into the draft.
 struct PresetListView: View {
     @Environment(GenerationViewModel.self) private var draft
+    @Environment(StudioIntelligence.self) private var intelligence: StudioIntelligence?
     @Query(sort: \Preset.updatedAt, order: .reverse) private var presets: [Preset]
     @SceneStorage("studio.lastAppliedPreset") private var lastAppliedID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,6 +50,8 @@ struct PresetListView: View {
     /// The jacket presses in while its brief types into the draft. Reduce Motion
     /// and VoiceOver get the whole brief at once.
     private func choose(_ preset: StudioStarterPreset) {
+        // Lyrics being written for the old brief would land on the new one.
+        intelligence?.lyricDesk.briefReplaced(in: draft)
         preset.apply(to: draft)
         lastAppliedID = preset.id
         guard !reduceMotion, !NSWorkspace.shared.isVoiceOverEnabled else { return }

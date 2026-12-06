@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The panes of the Settings window. Other windows choose one before opening it.
 enum SettingsPane: String {
-    case general, models, advanced
+    case general, models, storage, advanced
 
     static let storageKey = "settings.pane"
 }
@@ -21,6 +21,9 @@ struct SettingsView: View {
             ModelsSettingsPane()
                 .tabItem { Label("Models", systemImage: "internaldrive") }
                 .tag(SettingsPane.models)
+            StorageSettingsPane()
+                .tabItem { Label("Storage", systemImage: "externaldrive") }
+                .tag(SettingsPane.storage)
             AdvancedSettingsPane()
                 .tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
                 .tag(SettingsPane.advanced)
@@ -35,6 +38,7 @@ private struct GeneralSettingsPane: View {
     let showModels: () -> Void
     @Environment(SettingsViewModel.self) private var viewModel
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(StudioIntelligence.self) private var intelligence
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
 
@@ -57,16 +61,47 @@ private struct GeneralSettingsPane: View {
                 }
                 SettingsRow("Studio controls") { StudioModePicker() }
             }
+            SettingsSection("Apple Intelligence", systemImage: "apple.intelligence") {
+                SettingsRow("Lyrics") {
+                    IntelligenceStatusView(feature: .lyrics, status: .lyrics(intelligence.lyricAvailability))
+                }
+                SettingsRow("Covers") {
+                    IntelligenceStatusView(feature: .covers, status: .covers(intelligence.coverCapability))
+                }
+                if intelligence.coverCapability.canMake {
+                    SettingsRow("New takes") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle("Make a cover for each new take", isOn: Bindable(viewModel).coverEachTake)
+                                .toggleStyle(.checkbox)
+                            Text(intelligence.coverCapability.drawsUnattended
+                                 ? "Drawn by Apple Intelligence while the take renders, then developed onto its jacket."
+                                 : "A studio print pressed while the take renders. Image Playground can’t draw unattended, so the take then offers an Apple Intelligence cover.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .task { await intelligence.refresh() }
             SettingsSection("Export", systemImage: "square.and.arrow.up") {
                 SettingsRow("Default format") {
                     Picker("Default format", selection: Bindable(viewModel).defaultExportFormat) {
                         ForEach(AudioExportFormat.allCases.filter(\.isAvailable)) { format in
-                            Text(format.rawValue.uppercased()).tag(format)
+                            Text(format.title).tag(format)
                         }
                     }
                     .labelsHidden()
                     .tint(StudioPalette.ink)
                     .fixedSize()
+                }
+                if viewModel.defaultExportFormat != .wav {
+                    SettingsRow(nil) {
+                        Text(viewModel.defaultExportFormat == .stored
+                             ? "Copies the take without re-encoding it. M4A takes carry their cover as artwork."
+                             : "Takes with a cover carry it as their artwork.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             SettingsSection("Performance", systemImage: "gauge.with.dots.needle.50percent") {
@@ -217,10 +252,10 @@ private struct AdvancedSettingsPane: View {
 
 // MARK: - Form builders
 
-private let settingsWidth: CGFloat = 620
+let settingsWidth: CGFloat = 620
 
 /// A pane's column of sections at the Settings window's width.
-private struct SettingsForm<Content: View>: View {
+struct SettingsForm<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -231,7 +266,7 @@ private struct SettingsForm<Content: View>: View {
     }
 }
 
-private struct SettingsSection<Content: View>: View {
+struct SettingsSection<Content: View>: View {
     let title: String
     let systemImage: String
     let content: Content
@@ -257,7 +292,7 @@ private struct SettingsSection<Content: View>: View {
 }
 
 /// A label in the shared trailing-aligned column, then its control.
-private struct SettingsRow<Control: View>: View {
+struct SettingsRow<Control: View>: View {
     let label: String?
     let control: Control
 

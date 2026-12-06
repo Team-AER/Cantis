@@ -13,6 +13,8 @@ struct MobileModelsView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.mobileFoldLine) private var foldLine
+    @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
+    @Environment(StorageCenter.self) private var storage: StorageCenter?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -22,6 +24,7 @@ struct MobileModelsView: View {
     var body: some View {
         GeometryReader { bounds in
             let columns = bounds.size.width >= 760 && !typeSize.isAccessibilitySize
+            ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     MobileStudioHeader(lead: "Studio", accent: "models.") {
@@ -45,6 +48,15 @@ struct MobileModelsView: View {
                 .padding(.bottom, 30)
                 .frame(maxWidth: 1080)
                 .frame(maxWidth: .infinity)
+            }
+            #if DEBUG
+            .task {
+                // `--ui-open-storage` (with `--ui-open-models`): scrolls to the Storage panel, for captures.
+                guard MobileIntelligence.Debug.flag("--ui-open-storage") else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                reader.scrollTo("storage", anchor: .top)
+            }
+            #endif
             }
         }
         .background(StudioPalette.backdrop.ignoresSafeArea())
@@ -195,6 +207,8 @@ struct MobileModelsView: View {
         VStack(alignment: .leading, spacing: 20) {
             filesPanel
             turboPanel
+            if let intelligence { MobileIntelligencePanel(intelligence: intelligence) }
+            if let storage { MobileStoragePanel(storage: storage).id("storage") }
         }
     }
 

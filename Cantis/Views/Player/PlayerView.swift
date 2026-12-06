@@ -1,4 +1,5 @@
 import AppKit
+import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -22,9 +23,14 @@ struct PlayerView: View {
     @Environment(PlayerViewModel.self) private var viewModel
     @Environment(SettingsViewModel.self) private var settings
     @Environment(GenerationViewModel.self) private var generation
+    @Environment(StudioIntelligence.self) private var intelligence
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var display: SignalDisplay = .waveform
+    /// The take's jacket travels between the header and the cover stage.
+    @Namespace private var jacket
 
     private enum SignalDisplay: String, CaseIterable {
         case waveform = "Waveform"
@@ -37,12 +43,48 @@ struct PlayerView: View {
 
     private var isPlaying: Bool { isLoaded && viewModel.isPlaying }
 
+    private static let stageAnchor = "cover-stage"
+
+    /// The cover session for this take, while its jacket is on the stage.
+    private var coverSession: TakeCoverSession? {
+        intelligence.session.flatMap { $0.take == track.id ? $0 : nil }
+    }
+
+    /// Image Playground is drawing this take's cover in the stage.
+    private var drawsInPlayground: Bool {
+        coverSession?.phase == .choosing && intelligence.artist.route == .playground
+    }
+
     var body: some View {
-        ScrollView {
-            Group {
-                if docked { strip } else { panel }
+        ScrollViewReader { reader in
+            ScrollView {
+                Group {
+                    if drawsInPlayground, let coverSession {
+                        // Image Playground has one size: the stage is all the player shows, so its Done is in view.
+                        TakeCoverStage(track: track, session: coverSession, jacket: jacket)
+                            .id(Self.stageAnchor)
+                            .padding(docked ? 16 : 20)
+                            .transition(.opacity)
+                    } else if docked {
+                        strip
+                    } else {
+                        panel
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: drawsInPlayground)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: coverSession?.id) { _, session in
+                // The cover stage is taller than the space under the header, Image Playground most of all: the
+                // player glides up to it as it opens.
+                guard session != nil else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout) {
+                        reader.scrollTo(Self.stageAnchor, anchor: .top)
+                    }
+                }
+            }
         }
         .foregroundStyle(.white)
         .background(StudioPalette.panel)
@@ -67,14 +109,26 @@ struct PlayerView: View {
                 }
                 header.padding(.top, 6)
             }
+            if let coverSession {
+                TakeCoverStage(track: track, session: coverSession, jacket: jacket)
+                    .id(Self.stageAnchor)
+                    .transition(stageTransition)
+            }
             notices
             instrument
-            addToMixButton
+            takeActions
+            drawnCoverSuggestion
             secondaryControls
             Divider()
             details
         }
         .padding(20)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.travel, value: coverSession?.id)
+    }
+
+    /// The stage opens below the header as the jacket travels onto it, and closes as the jacket travels home.
+    private var stageTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: -10)), removal: .opacity)
     }
 
     /// The docked strip keeps the transport beside the title and controls, and
@@ -85,23 +139,35 @@ struct PlayerView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     notices
-                    addToMixButton
+                    takeActions
+                    drawnCoverSuggestion
                     secondaryControls
                 }
                 .frame(width: 260)
                 instrument
             }
+            if let coverSession {
+                TakeCoverStage(track: track, session: coverSession, jacket: jacket)
+                    .transition(stageTransition)
+            }
             Divider()
             details
         }
         .padding(16)
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.travel, value: coverSession?.id)
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: docked ? 12 : 16) {
-            RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying)
-                .frame(width: docked ? 44 : 55, height: docked ? 44 : 55)
-                .padding(.trailing, 3)
+            ZStack {
+                // While the cover stage is open the jacket is up there; its place in the header waits for it.
+                if coverSession == nil {
+                    RecordSleeve(name: track.title, tags: track.tags, lifted: isPlaying, cover: track.coverURL)
+                        .modifier(SharedJacket(namespace: jacket, enabled: !reduceMotion))
+                }
+            }
+            .frame(width: docked ? 44 : 55, height: docked ? 44 : 55)
+            .padding(.trailing, 3)
             VStack(alignment: .leading, spacing: docked ? 3 : 5) {
                 Text(track.title)
                     .font(.system(size: docked ? 21 : 27, weight: .medium, design: .serif).italic())
@@ -131,6 +197,44 @@ struct PlayerView: View {
         }
     }
 
+    private var takeActions: some View {
+        HStack(spacing: 8) {
+            addToMixButton
+            coverControl
+        }
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: coverSession == nil)
+    }
+
+    /// A quiet offer under a new take that got a studio print while it rendered because Image Playground can't draw
+    /// unattended on this Mac: it says so, and opens the cover desk with Image Playground in it.
+    @ViewBuilder private var drawnCoverSuggestion: some View {
+        if intelligence.suggestsDrawnCover(for: track) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "apple.intelligence")
+                    .foregroundStyle(StudioPalette.ink)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Printed while it rendered. Image Playground can draw this take a cover with you here.")
+                        .font(.system(size: 13, design: .serif).italic())
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        Button("Make an Apple Intelligence cover") {
+                            intelligence.makeCover(for: track, in: modelContext, undoManager: undoManager)
+                        }
+                        .buttonStyle(.studioSecondary)
+                        .accessibilityIdentifier("player-drawn-cover")
+                        Button("Not now") { intelligence.dismissDrawnCoverSuggestion(for: track) }
+                            .buttonStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
     private var addToMixButton: some View {
         Button("Add to Mix", systemImage: "slider.horizontal.3") { addToMix(track) }
             .buttonStyle(.studioSecondary)
@@ -138,6 +242,37 @@ struct PlayerView: View {
             .disabled(track.audioFilePath == nil)
             .accessibilityIdentifier("player-add-to-mix")
             .help("Open Mix and add this recording to the current mix")
+    }
+
+    /// The Cover menu: make one with Apple Intelligence where it can here, choose an image from Finder or Photos,
+    /// share the cover, or go back to the printed sleeve. Only what can work here is offered.
+    @ViewBuilder private var coverControl: some View {
+        if coverSession == nil, track.audioFilePath != nil {
+            let actions = intelligence.coverActions(hasCover: track.coverURL != nil)
+            Menu {
+                TakeCoverMenuItems(track: track, actions: actions, perform: perform)
+            } label: {
+                Label("Cover", systemImage: "photo.artframe")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.studioSecondary)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(track.coverURL == nil ? "Make or choose an album cover for this take" : "Change, share or remove this take’s cover")
+            .accessibilityLabel("Cover")
+            .accessibilityValue(track.coverURL == nil ? "Printed sleeve" : "Album cover")
+            .accessibilityIdentifier("player-cover")
+            .transition(.opacity)
+        }
+    }
+
+    private func perform(_ action: TakeCoverAction) {
+        switch action {
+        case .make, .replace: intelligence.makeCover(for: track, in: modelContext, undoManager: undoManager)
+        case .chooseImage: intelligence.chooseImage(for: track, from: .files)
+        case .choosePhoto: intelligence.chooseImage(for: track, from: .photos)
+        case .remove: intelligence.removeCover(from: track, in: modelContext, undoManager: undoManager)
+        }
     }
 
     @ViewBuilder private var details: some View {
@@ -254,7 +389,7 @@ struct PlayerView: View {
                 .buttonStyle(.studioSecondary)
                 .fixedSize()
                 .disabled(track.audioFilePath == nil || viewModel.exportingTrack != nil)
-                .help("Export as \(settings.defaultExportFormat.rawValue.uppercased()) (set the format in Settings)")
+                .help("Export \(settings.defaultExportFormat == .stored ? "as stored" : "as " + settings.defaultExportFormat.title) (set the format in Settings)")
             }
             if let exporting = viewModel.exportingTrack {
                 let label = "Exporting " + (exporting.id == track.id ? "audio…" : "“" + exporting.title + "”…")
@@ -294,9 +429,10 @@ struct PlayerView: View {
     private func exportAudio() {
         let format = settings.defaultExportFormat
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = MixSessionStore.exportName(track.title) + "." + format.fileExtension
+        let fileExtension = format.fileExtension(for: URL(fileURLWithPath: track.audioFilePath ?? ""))
+        panel.nameFieldStringValue = MixSessionStore.exportName(track.title) + "." + fileExtension
         panel.canCreateDirectories = true
-        if let utType = UTType(filenameExtension: format.fileExtension) {
+        if let utType = UTType(filenameExtension: fileExtension) {
             panel.allowedContentTypes = [utType]
         } else {
             panel.allowedContentTypes = [.audio]

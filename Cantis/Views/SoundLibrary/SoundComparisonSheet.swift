@@ -225,8 +225,9 @@ struct SoundComparisonSheet: View {
                 let temporary = FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath()
                 guard files.second.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath() == folder,
                       folder.deletingLastPathComponent().path == temporary.path,
-                      folder.lastPathComponent.hasPrefix("Cantis-Comparison-"),
-                      UUID(uuidString: String(folder.lastPathComponent.dropFirst("Cantis-Comparison-".count))) != nil
+                      folder.lastPathComponent.hasPrefix(TemporaryWork.prefix),
+                      folder.lastPathComponent.contains("-comparison-"),
+                      UUID(uuidString: String(folder.lastPathComponent.suffix(36))) != nil
                 else { throw CocoaError(.fileReadInvalidFileName) }
                 outputFolder = folder
                 try Task.checkCancellation()

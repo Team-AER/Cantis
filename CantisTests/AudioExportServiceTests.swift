@@ -1,4 +1,6 @@
 import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import Cantis
 
@@ -77,6 +79,65 @@ final class AudioExportServiceTests: XCTestCase {
             sourceURL: sourceURL, destinationDirectory: outputDir, configuration: config(.alac))
         try assertExportedFile(url, format: .alac)
         XCTAssertEqual(url.pathExtension, "m4a")
+    }
+
+    func testAACAndALACCarryTheTakesNameAndCover() async throws {
+        let cover = outputDir.appending(path: "cover.jpg")
+        let pixel = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        pixel.setFillColor(CGColor(srgbRed: 0.12, green: 0.36, blue: 1, alpha: 1))
+        pixel.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        // A JPEG cover's bytes go into the file unchanged.
+        let encoded = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(pixel.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        try (encoded as Data).write(to: cover)
+        let jpeg = try Data(contentsOf: cover)
+
+        for format in [AudioExportFormat.aac, .alac] {
+            let destination = outputDir.appending(path: "take-\(format.rawValue).m4a")
+            _ = try await service.export(sourceURL: sourceURL, destinationURL: destination, format: format,
+                                         title: "Neon on wet streets", artwork: cover)
+            let metadata = try await AVURLAsset(url: destination).load(.metadata)
+            let artwork = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first
+                ?? AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .iTunesMetadataCoverArt).first
+            let artworkData = try await artwork?.load(.dataValue)
+            XCTAssertEqual(artworkData, jpeg, "\(format.rawValue) carries the cover as its artwork")
+            let title = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierTitle).first
+                ?? AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .iTunesMetadataSongName).first
+            let titleValue = try await title?.load(.stringValue)
+            XCTAssertEqual(titleValue, "Neon on wet streets")
+        }
+        // No cover, no artwork.
+        let plain = outputDir.appending(path: "plain.m4a")
+        _ = try await service.export(sourceURL: sourceURL, destinationURL: plain, format: .aac)
+        let metadata = try await AVURLAsset(url: plain).load(.metadata)
+        XCTAssertTrue(AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .iTunesMetadataCoverArt).isEmpty)
+        XCTAssertTrue(AudioExportService.metadata(title: nil, artwork: outputDir.appending(path: "missing.jpg")).isEmpty)
+    }
+
+    func testAPNGCoverIsEmbeddedAsIs() async throws {
+        let pixel = try XCTUnwrap(CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        pixel.setFillColor(CGColor(srgbRed: 1, green: 0.36, blue: 0.61, alpha: 1))
+        pixel.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(pixel.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let cover = outputDir.appending(path: "cover.png")
+        try (png as Data).write(to: cover)
+
+        let output = outputDir.appending(path: "take-png.m4a")
+        _ = try await service.export(sourceURL: sourceURL, destinationURL: output, format: .aac, title: "Pink", artwork: cover)
+        let metadata = try await AVURLAsset(url: output).load(.metadata)
+        let artwork = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first
+            ?? AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .iTunesMetadataCoverArt).first
+        let artworkData = try await artwork?.load(.dataValue)
+        XCTAssertEqual(artworkData, png as Data, "The PNG goes in byte for byte")
     }
 
     func testExportMP3IsUnsupported() async {

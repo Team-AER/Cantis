@@ -33,7 +33,7 @@ struct MixGenerationSheet: View {
     @State private var lyricsExpanded = false
 
     private var sourceURL: URL {
-        FileManager.default.temporaryDirectory.appending(path: "Cantis-clip-\(request.id).wav")
+        TemporaryWork.file("clip-\(request.id).caf")
     }
 
     var body: some View {

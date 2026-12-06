@@ -18,6 +18,8 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored var describe: @MainActor (URL) -> (title: String, tags: [String]) = {
         ($0.deletingPathExtension().lastPathComponent, [])
     }
+    /// The generated cover of the take whose audio is at the URL, shown on the Lock Screen in place of its print.
+    @ObservationIgnored var cover: @MainActor (URL) -> URL? = { _ in nil }
     @ObservationIgnored private var nowPlaying: NowPlayingSession!
 
     override init() {
@@ -143,9 +145,11 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
             return
         }
         let (title, tags) = describe(url)
+        let cover = cover(url)
         nowPlaying.update(.init(title: title, artist: "Cantis", duration: duration, elapsed: currentTime, isPlaying: isPlaying),
-                          artworkKey: url.absoluteString + "|" + title) {
-            NowPlayingSession.artwork {
+                          artworkKey: url.absoluteString + "|" + title + "|" + (cover?.lastPathComponent ?? "print")) {
+            if let cover, let artwork = NowPlayingSession.artwork(contentsOf: cover) { return artwork }
+            return NowPlayingSession.artwork {
                 ZStack {
                     StudioPalette.backdrop
                     RecordSleeve(name: title, tags: tags).padding(36)
@@ -153,6 +157,12 @@ final class MobilePlayer: NSObject, AVAudioPlayerDelegate {
                 .environment(\.colorScheme, .dark)
             }
         }
+    }
+
+    /// Publishes again, for example after the playing take's cover changed.
+    func refreshNowPlaying() {
+        guard url != nil else { return }
+        publishNowPlaying()
     }
 
     private func stopClock() {
