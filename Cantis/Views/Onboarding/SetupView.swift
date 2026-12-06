@@ -20,8 +20,6 @@ struct SetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Label("Cantis", systemImage: "waveform")
-                    .font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button { dismiss() } label: {
                     // The whole 28 pt square takes the click, not just the glyph.
@@ -44,7 +42,7 @@ struct SetupView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 330, alignment: .leading)
             }
-            .padding(.top, 22)
+            .padding(.top, 6)
             .frame(minHeight: 125, alignment: .topLeading)
             .padding(.bottom, 22)
 

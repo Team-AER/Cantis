@@ -21,7 +21,7 @@ struct SoundLibraryList: View {
         Divider()
         if projects.isEmpty {
             StudioEmptyShelf(title: "Make your first sound",
-                             message: "Teach Cantis your playing from a few recordings. Until then, start a track from a jacket.") {
+                             message: "Train a sound from a few of your recordings, then use it in Compose.") {
                 createSound
             }
         } else {

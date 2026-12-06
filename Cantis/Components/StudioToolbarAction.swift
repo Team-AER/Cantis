@@ -137,7 +137,7 @@ struct StudioToolbarAction: View {
     /// The first-run action names what it fetches and how much, using the
     /// same forecast as the download sheet.
     private var setupTitle: String {
-        if generation.mode == .instrumentLayer { return "Set up Base…" }
+        if generation.mode == .instrumentLayer { return "Set up the Exploratory model…" }
         guard engine.activeCustomModel == nil else { return "Set up model…" }
         return downloadSize.map { "Download model · " + $0 } ?? "Download model…"
     }

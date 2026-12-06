@@ -17,11 +17,6 @@ struct MobileIntelligencePanel: View {
                 }
                 .font(.headline)
                 .foregroundStyle(.white)
-                Text("Lyrics · Covers")
-                    .font(.caption.weight(.medium))
-                    .textCase(.uppercase)
-                    .tracking(0.8)
-                    .foregroundStyle(StudioPalette.ink)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -39,7 +34,7 @@ struct MobileIntelligencePanel: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Make a cover for each new take")
                                 .font(.subheadline.weight(.medium))
-                            Text("Apple Intelligence draws one while the take is pressed, and the jacket develops into it.")
+                            Text("Apple Intelligence draws the cover while the take renders.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)

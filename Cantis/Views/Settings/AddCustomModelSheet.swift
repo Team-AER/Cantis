@@ -12,7 +12,7 @@ struct AddCustomModelSheet: View {
 
     enum Source: String, CaseIterable, Identifiable {
         case huggingFace = "Hugging Face"
-        case localFolder = "Local Folder"
+        case localFolder = "Local folder"
         var id: String { rawValue }
     }
 
@@ -49,24 +49,22 @@ struct AddCustomModelSheet: View {
             footer
         }
         .frame(width: 460)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.18), radius: 28, y: 10)
+        .background(StudioPalette.panel)
     }
 
     private var header: some View {
         VStack(spacing: 8) {
-            Image(systemName: "plus.app")
-                .font(.system(size: 30, weight: .medium))
-                .foregroundStyle(.tint)
-                .padding(.top, 22)
-            Text("Add Custom Model")
+            Text("Add custom model")
                 .font(.headline)
-            Text("ACE-Step-compatible weights, MLX format. Inherits step count and CFG behavior from a base variant.")
+                .padding(.top, 22)
+                .accessibilityAddTraits(.isHeader)
+            Text("ACE-Step weights in MLX format. Steps and guidance follow the model it was trained from.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
         }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -84,7 +82,7 @@ struct AddCustomModelSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Display Name")
+                Text("Name")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 TextField("e.g. ACE-Step Lo-Fi finetune", text: $displayName)
@@ -97,7 +95,7 @@ struct AddCustomModelSheet: View {
                     .foregroundStyle(.secondary)
                 Picker("Source model", selection: $baseVariant) {
                     ForEach(DiTVariant.studioChoices) { variant in
-                        Text(variant.shortName).tag(variant)
+                        Text("\(variant.plainName) (\(variant.technicalName))").tag(variant)
                     }
                 }
                 .labelsHidden()
@@ -115,7 +113,7 @@ struct AddCustomModelSheet: View {
     @ViewBuilder
     private var hfFields: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Hugging Face Repo URL")
+            Text("Hugging Face repo URL")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             TextField("https://huggingface.co/owner/repo", text: $hfURL)
@@ -130,7 +128,7 @@ struct AddCustomModelSheet: View {
     @ViewBuilder
     private var localFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Model Folder")
+            Text("Model folder")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             HStack {
@@ -148,11 +146,11 @@ struct AddCustomModelSheet: View {
     }
 
     private var baseVariantHint: String {
-        if baseVariant == .turbo { return "Turbo checkpoints include the generator, audio and text files." }
+        if baseVariant == .turbo { return "Fast (Turbo) checkpoints include the generator, audio and text files." }
         if source == .localFolder {
             return "Use the audio and text files in the folder, or share them with a built-in model already on this Mac."
         }
-        return "Cantis downloads the custom generator and uses the audio and text files from the Turbo installation."
+        return "Cantis downloads the custom generator and uses the audio and text files from the Fast model."
     }
 
     private var footer: some View {

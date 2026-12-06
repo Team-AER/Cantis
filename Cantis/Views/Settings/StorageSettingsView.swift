@@ -14,7 +14,7 @@ struct StorageSettingsPane: View {
         ScrollViewReader { reader in
         ScrollView {
             SettingsForm {
-                SettingsSection("Saved formats", systemImage: "square.and.arrow.down.on.square") {
+                SettingsSection("Saved formats") {
                     SettingsRow("Takes") {
                         choice("Takes", TakeAudioFormat.allCases, $storage.preferences.takes, title: \.title,
                                caption: { format in
@@ -54,10 +54,10 @@ struct StorageSettingsPane: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                SettingsSection("Usage", systemImage: "internaldrive") {
+                SettingsSection("Usage") {
                     StorageUsageView(storage: storage)
                 }
-                SettingsSection("Clean up", systemImage: "sparkles") {
+                SettingsSection("Clean up") {
                     Color.clear.frame(height: 0).id("clean-up")
                     SettingsRow("Cache limit") {
                         VStack(alignment: .leading, spacing: 4) {

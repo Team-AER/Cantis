@@ -67,6 +67,11 @@ import UniformTypeIdentifiers
 /// - `--ui-demo-cover-gallery`: lays out the four source-sleeve compositions for each of nine briefs (with the real art
 ///   direction unless `--ui-demo-intelligence`) into a temporary folder and prints its path.
 /// - `--ui-demo-remove-cover <n>`: after everything above, removes the nth take's cover.
+///
+/// Sheets, for captures (ignored without `--ui-layout-audit`, so they never open over the real settings and models):
+/// - `--ui-demo-welcome`: opens the welcome tour.
+/// - `--ui-demo-model-sheet <turbo|sft|base|xl-turbo|xl-sft|xl-base>`: opens the model sheet for that model, as the
+///   studio's model button does.
 enum DemoDriver {
     private static let arguments = ProcessInfo.processInfo.arguments
 
@@ -76,6 +81,15 @@ enum DemoDriver {
     }
 
     private static func has(_ flag: String) -> Bool { arguments.contains(flag) }
+
+    /// `--ui-demo-welcome`.
+    static var opensWelcome: Bool { CantisApp.isLayoutAudit && has("--ui-demo-welcome") }
+
+    /// `--ui-demo-model-sheet <variant>`.
+    static var modelSheet: DiTVariant? {
+        guard CantisApp.isLayoutAudit else { return nil }
+        return value(after: "--ui-demo-model-sheet").flatMap(DiTVariant.init(rawValue:))
+    }
 
     private static let briefs = [
         ("synthwave track with pulsing bass arpeggios and gated snare", ["electronic", "synth", "driving"]),

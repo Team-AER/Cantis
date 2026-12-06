@@ -86,8 +86,8 @@ struct TakeCoverStage: View {
                                                                       removal: .opacity.combined(with: .offset(y: 30))))
             } else if let caption = chosen?.spec.caption ?? artist.spec?.caption, !caption.isEmpty {
                 Text(caption)
-                    .font(.system(size: 15, design: .serif).italic())
-                    .foregroundStyle(.secondary)
+                    .font(CoverCaption.captionFont)
+                    .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
             }

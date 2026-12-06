@@ -55,13 +55,13 @@ Open **Mix** (⌘4). Choose **Add audio…**, drop recordings onto the editor, o
 
 ## Models and memory
 
-Choose a music model in **Settings → General**. Cantis remembers your choice.
+Choose a music model in **Settings → General**. Cantis remembers your choice. The technical name, step count and source of each model are under **Model details** in its sheet.
 
-| Model | When to choose it | Default sampling |
+| Model (technical name) | When to choose it | Default sampling |
 | --- | --- | --- |
-| **SFT** | Start here for a finished track. It spends more time on musical detail and following your description. | 60 steps with adjustable prompt guidance |
-| **Turbo** | Hear an idea quickly, try several arrangements, or generate with a trained personal sound. | 8 steps with guidance built in |
-| **Base** | Explore different interpretations of an open-ended prompt. Try it with the same brief and seed to compare its character with SFT. | 60 steps with adjustable prompt guidance |
+| **Detailed** (SFT) | Start here for a finished track. It spends more time on musical detail and following your description. | 60 steps with adjustable prompt guidance |
+| **Fast** (Turbo) | Hear an idea quickly, try several arrangements, or generate with a trained personal sound. | 8 steps with guidance built in |
+| **Exploratory** (Base) | Explore different interpretations of an open-ended prompt. Try it with the same brief and seed to compare its character with Detailed. | 60 steps with adjustable prompt guidance |
 
 The Settings window has three panes. **General** holds the music model, the Easy or Advanced studio controls, the export format, memory use and the welcome tour. **Models** starts with a setup card for the selected model: what it does, its download size against the free space on your Mac, the steps that remain, one **Download model** button with its progress, and what already works without a model. Below the card you can download, select, redownload or delete each model and add custom models. **Advanced** holds the generation defaults. Each built-in model has its own weights. All three reuse one copy of the text encoder and audio codec on your Mac.
 

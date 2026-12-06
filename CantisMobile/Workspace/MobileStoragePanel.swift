@@ -19,11 +19,6 @@ struct MobileStoragePanel: View {
                 }
                 .font(.headline)
                 .foregroundStyle(.white)
-                Text("Formats · Usage")
-                    .font(.caption.weight(.medium))
-                    .textCase(.uppercase)
-                    .tracking(0.8)
-                    .foregroundStyle(StudioPalette.ink)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)

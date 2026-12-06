@@ -406,7 +406,7 @@ struct MobileComposeView: View {
             HStack(spacing: 6) {
                 Image(systemName: ready ? "checkmark.circle.fill" : "shippingbox")
                     .foregroundStyle(ready ? StudioPalette.ink : .secondary)
-                Text(ready ? "\(name) · ready" : "\(name) · not set up")
+                Text(ready ? "\(name) model" : "\(name) model · not set up")
                     .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))

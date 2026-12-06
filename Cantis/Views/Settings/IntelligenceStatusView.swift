@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// What Apple Intelligence can do on this Mac, as Settings shows it: a mark for the feature, a lamp, the state in a
-/// word or two and, beneath, what it means or what to do, with a way to System Settings when that is where it's fixed.
+/// What Apple Intelligence can do on this Mac, as Settings shows it: a mark for the feature, a status light, the
+/// state in a word or two and, beneath, what it means or what to do, with a way to System Settings when that is where
+/// it's fixed.
 struct IntelligenceStatusView: View {
     enum Feature { case lyrics, covers }
 
@@ -22,7 +23,6 @@ struct IntelligenceStatusView: View {
                     Circle()
                         .fill(status.lamp.color)
                         .frame(width: 7, height: 7)
-                        .shadow(color: status.lamp == .ready ? StudioPalette.cobalt.opacity(0.8) : .clear, radius: 3)
                     Text(status.title)
                         .font(.system(size: 13, weight: .semibold))
                 }
@@ -86,7 +86,7 @@ struct IntelligenceStatus: Equatable {
         switch availability {
         case .available:
             IntelligenceStatus(lamp: .ready, title: "Ready",
-                               detail: "Writes and refines lyrics on this Mac, shaped to each take’s length.")
+                               detail: "Writes and refines lyrics on this Mac to fit each take’s length.")
         case .unavailable(let issue):
             IntelligenceStatus(lamp: issue.kind == .modelNotReady ? .checking : .off, title: issue.title,
                                detail: issue.recovery ?? issue.message, settingsURL: issue.settingsURL)
@@ -99,7 +99,7 @@ struct IntelligenceStatus: Equatable {
             IntelligenceStatus(lamp: .checking, title: "Checking…", detail: "Finding out what this Mac can draw.")
         case .automatic:
             IntelligenceStatus(lamp: .ready, title: "Automatic",
-                               detail: "Apple Intelligence draws covers from each take’s lyrics, brief and style, and new takes can get one as they render.")
+                               detail: "Draws covers from each take’s lyrics, brief and style. New takes can get one as they render.")
         case .playground:
             IntelligenceStatus(lamp: .ready, title: "Image Playground",
                                detail: "Covers are drawn in Image Playground inside the cover desk, seeded from the take.")

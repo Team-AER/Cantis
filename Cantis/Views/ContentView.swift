@@ -29,6 +29,9 @@ struct ContentView: View {
     @State private var playerPanelWidth: CGFloat? = nil
     @State private var dragStartWidth: CGFloat = 0
     @State private var showModelSetup = false
+    #if DEBUG
+    @State private var demoModelSheet: DiTVariant?
+    #endif
     private let minPanelWidth: CGFloat = 280
     private let playerDividerWidth: CGFloat = 12
     /// Below this width the player docks as a strip under the page instead of beside it.
@@ -80,6 +83,9 @@ struct ContentView: View {
         .sheet(isPresented: $showModelSetup) {
             ModelDownloadSheet(variant: settings.ditVariant, customModel: engine.activeCustomModel)
         }
+        #if DEBUG
+        .sheet(item: $demoModelSheet) { ModelDownloadSheet(variant: $0) }
+        #endif
         .task(id: generationViewModel.state) {
             guard generationViewModel.state == .completed else { return }
             try? await Task.sleep(for: .seconds(3))
@@ -156,6 +162,8 @@ struct ContentView: View {
             await DemoDriver.drive(draft: generationViewModel, sidebar: sidebarViewModel, history: historyViewModel,
                                    recordings: recordings, editor: editor, settings: settings, intelligence: intelligence,
                                    context: modelContext, openSettings: openSettings)
+            if DemoDriver.opensWelcome { engine.isOnboarding = true }
+            if let variant = DemoDriver.modelSheet { demoModelSheet = variant }
             await DemoMouse.run(.init(sidebar: sidebarViewModel, history: historyViewModel, recordings: recordings,
                                       editor: editor, player: player, draft: generationViewModel))
         }
@@ -189,7 +197,7 @@ struct ContentView: View {
             }
         } message: {
             Text(
-                "Cantis works best on Macs with 32 GB or more RAM. On this machine generation may swap heavily or fail under load. “Use less memory” is on by default — you can change it in Settings."
+                "Cantis works best on Macs with 32 GB or more RAM. On this machine generation may swap heavily or fail under load. “Use less memory” is on by default. You can change it in Settings."
             )
         }
     }

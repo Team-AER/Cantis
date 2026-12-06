@@ -101,19 +101,8 @@ struct PlayerView: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Playback", systemImage: "waveform")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(StudioPalette.ink)
-                    Spacer()
-                    Text(track.format.uppercased())
-                        .font(.caption.monospaced().weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-                header.padding(.top, 6)
-            }
-            .id(Self.headerAnchor)
+            header
+                .id(Self.headerAnchor)
             if let coverSession {
                 TakeCoverStage(track: track, session: coverSession, jacket: jacket)
                     .id(Self.stageAnchor)
@@ -178,7 +167,7 @@ struct PlayerView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("track-title")
-                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened))
+                Text(track.createdAt.formatted(date: .abbreviated, time: .shortened) + " · " + track.format.uppercased())
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

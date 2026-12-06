@@ -921,7 +921,7 @@ struct MobileLibraryView: View {
                         if firstImported == nil { firstImported = result.recording.id }
                         if result.reused { reused.append(result.recording.title) }
                     }
-                    catch { failures.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
+                    catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
                 }
                 if let firstImported {
                     recordingID = firstImported.uuidString

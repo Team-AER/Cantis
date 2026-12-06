@@ -315,8 +315,8 @@ struct CoverCandidatePicker: View {
             }
             HStack(spacing: 8) {
                 Text("More like")
-                    .font(.system(size: 13, design: .serif).italic())
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .semibold, design: .serif).italic())
+                    .foregroundStyle(.primary)
                 TextField("a postcard from the seaside…", text: $nudge)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
@@ -473,6 +473,9 @@ private struct ChipFlowLayout: Layout {
 /// way to System Settings where that is where it's fixed). Centred under the crate, or leading beside a thumbnail of
 /// the jacket.
 struct CoverCaption: View {
+    /// The studio's serif italic, in the primary colour so it reads a step above the note beneath it.
+    static var captionFont: Font { .system(size: 15, design: .serif).italic() }
+
     let artist: CoverArtist
     var alignment: HorizontalAlignment = .center
 
@@ -520,8 +523,8 @@ struct CoverCaption: View {
                 if let caption = artist.plan?.caption ?? artist.spec?.caption, !caption.isEmpty { Text(caption) }
             }
         }
-        .font(.system(size: 15, design: .serif).italic())
-        .foregroundStyle(.secondary)
+        .font(Self.captionFont)
+        .foregroundStyle(.primary)
         .multilineTextAlignment(textAlignment)
         .lineLimit(2)
         .contentTransition(.opacity)

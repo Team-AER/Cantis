@@ -28,7 +28,7 @@ struct ModelSetupCard: View {
     var body: some View {
         let stage = stage
         VStack(alignment: .leading, spacing: 16) {
-            title(ready: stage == .ready)
+            title
             Text(summary(for: stage))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -82,28 +82,11 @@ struct ModelSetupCard: View {
 
     // MARK: - Parts
 
-    private func title(ready: Bool) -> some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(engine.activeCustomModel?.displayName ?? settings.ditVariant.studioRole)
-                    .font(.system(.title2, design: .default, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(engine.activeCustomModel == nil ? settings.ditVariant.shortName + " · Music model" : "Custom music model")
-                    .font(.caption.weight(.medium))
-                    .textCase(.uppercase)
-                    .tracking(0.8)
-                    .foregroundStyle(StudioPalette.ink)
-            }
-            .accessibilityElement(children: .combine)
+    private var title: some View {
+        Text(engine.activeCustomModel?.displayName ?? settings.ditVariant.modelName)
+            .font(.system(.title2, design: .default, weight: .semibold))
+            .foregroundStyle(.white)
             .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 12)
-            if ready {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.title)
-                    .foregroundStyle(StudioPalette.ink)
-                    .accessibilityHidden(true)
-            }
-        }
     }
 
     private func summary(for stage: Stage) -> String {
@@ -111,8 +94,8 @@ struct ModelSetupCard: View {
         case .unsupported:
             "Making new music needs macOS 27 with Core AI. Everything else in Cantis works on this Mac now."
         case .setup, .ready:
-            engine.activeCustomModel.map { "A custom model based on " + $0.baseVariant.shortName + "." }
-                ?? settings.ditVariant.studioDescription
+            engine.activeCustomModel.map { "A custom model based on the " + $0.baseVariant.modelName + "." }
+                ?? settings.ditVariant.summary
         case .review:
             engine.selectedCustomModelMissing
                 ? "Your selected custom model is unavailable. Choose another model below, or add it again."
@@ -292,28 +275,9 @@ private struct ModelSetupStep: View {
 /// What works on this Mac before any music model is installed.
 private struct ModelSetupWithoutModel: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Already works without a model")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                chip("Play takes", systemImage: "play.fill")
-                chip("Library", systemImage: "clock.arrow.circlepath")
-                chip("Mix", systemImage: "slider.horizontal.3")
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Already works without a model: play takes, the Library and Mix.")
-    }
-
-    private func chip(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.white.opacity(0.86))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background(.white.opacity(0.07), in: Capsule())
-            .overlay { Capsule().strokeBorder(StudioPalette.rule) }
-            .fixedSize()
+        Text("Playback, the Library and Mix work without a model.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

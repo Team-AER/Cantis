@@ -109,7 +109,7 @@ actor SoundLibraryStore {
                     try? files.removeItem(at: clipURL(clip, in: id))
                     throw error
                 }
-            } catch { issues.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
+            } catch { issues.append("\(url.lastPathComponent): \(error.localizedDescription)") }
         }
         return issues
     }

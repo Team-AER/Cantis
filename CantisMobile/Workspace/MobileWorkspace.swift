@@ -254,29 +254,25 @@ struct MobileWorkspace: View {
         } message: { Text(notice ?? "") }
     }
 
-    /// The rail folds to a 72 pt column of icons, with the wordmark reduced to its initial.
+    /// The rail folds to a 72 pt column of icons, without the app's name.
     private func sidebar(collapsed: Bool) -> some View {
         GeometryReader { bounds in
             ScrollView {
                 VStack(alignment: collapsed ? .center : .leading, spacing: 4) {
                     sidebarToggle(collapsed: collapsed)
                         .padding(.leading, collapsed ? 0 : 2)
-                    Group {
-                        if collapsed {
-                            Text("C")
-                                .font(.system(.title, design: .serif, weight: .medium).italic())
-                                .accessibilityLabel("Cantis")
-                                .transition(.opacity)
-                        } else {
-                            Text("Cantis")
-                                .font(.system(.largeTitle, design: .serif, weight: .medium).italic())
-                                .tracking(-1.6)
-                                .fixedSize()
-                                .padding(.leading, 12)
-                                .transition(.opacity)
-                        }
+                    // The folded rail is icons only; the app's name would read as one more destination.
+                    if !collapsed {
+                        Text("Cantis")
+                            .font(.system(.largeTitle, design: .serif, weight: .medium).italic())
+                            .tracking(-1.6)
+                            .fixedSize()
+                            .padding(.leading, 12)
+                            .padding(.bottom, 28)
+                            .transition(.opacity)
+                    } else {
+                        Color.clear.frame(height: 12)
                     }
-                    .padding(.bottom, collapsed ? 20 : 28)
                     ForEach([MobileSection.compose, .library, .mix]) { section in
                         navigationButton(section, collapsed: collapsed)
                     }
@@ -685,9 +681,20 @@ struct MobileWorkspace: View {
     }
 
     #if DEBUG
-    /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`).
+    /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`), and
+    /// `--ui-open-section <Compose|Library|Mix>`, which opens that page, for captures. It only works in the
+    /// simulator, which never holds a musician's own library.
     private func automateIntelligence() async {
         typealias Debug = MobileIntelligence.Debug
+        #if targetEnvironment(simulator)
+        let requestedSection = Debug.option("--ui-open-section").flatMap(MobileSection.init(rawValue:))
+        #else
+        let requestedSection: MobileSection? = nil
+        #endif
+        if let section = requestedSection, Debug.once("section") {
+            try? await Task.sleep(for: .seconds(1))
+            selection = section
+        }
         if Debug.openModels, Debug.once("models") {
             try? await Task.sleep(for: .seconds(1))
             openModels()

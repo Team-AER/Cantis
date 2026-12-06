@@ -36,7 +36,7 @@ struct LyricEditorView: View {
                 .onDisappear { desk.fieldShown(false, for: draft) }
             LyricPenBar()
             if settings.ditVariant.usesCFGDistillation && !lyrics.isEmpty {
-                Text("For longer lyrics, the SFT model follows verses more closely.")
+                Text("For longer lyrics, the Detailed model follows verses more closely.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

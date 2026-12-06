@@ -8,7 +8,9 @@ struct ModelDownloadRequest {
     let engine: NativeInferenceEngine
 
     var base: DiTVariant { customModel?.baseVariant ?? variant }
-    var name: String { customModel?.displayName ?? variant.shortName }
+    var name: String { customModel?.displayName ?? variant.modelName }
+    /// The name inside a sentence: "the Detailed model", or a custom model's own name.
+    var theName: String { customModel?.displayName ?? "the " + variant.modelName }
     var local: Bool { customModel?.isHFManaged == false }
     var targetID: ModelID { customModel.map { .custom($0.id) } ?? .builtin(variant) }
     var installed: Bool {
@@ -25,7 +27,7 @@ struct ModelDownloadRequest {
     }
     var downloadingName: String? {
         if engine.activeDownloadID == targetID { return name }
-        if (customModel != nil || !base.canDownloadInApp), base.requiresTurboBase, engine.activeDownloadVariant == .turbo { return "shared files and Turbo" }
+        if (customModel != nil || !base.canDownloadInApp), base.requiresTurboBase, engine.activeDownloadVariant == .turbo { return "shared files and the Fast model" }
         return nil
     }
     private func remainingEntries(for package: DiTVariant) -> [ModelDownloader.ManifestEntry] {
@@ -59,7 +61,7 @@ struct ModelDownloadRequest {
         if needsTurbo {
             await engine.download(.turbo)
             guard engine.isDownloaded(.turbo) else {
-                throw SetupError(message: "The shared files and Turbo couldn’t finish downloading. Check your connection and available storage, then try again.")
+                throw SetupError(message: "The shared files and the Fast model couldn’t finish downloading. Check your connection and available storage, then try again.")
             }
         }
         guard canDownloadTarget else {

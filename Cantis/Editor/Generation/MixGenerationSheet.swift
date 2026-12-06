@@ -144,7 +144,7 @@ struct MixGenerationSheet: View {
                 }
             }
             .fixedSize().accessibilityIdentifier("redraw-output")
-            Text(draft.instrumentLayer.map { "Generate a separate \($0.rawValue) track using the original clip as context. Uses Base." }
+            Text(draft.instrumentLayer.map { "Generate a separate \($0.rawValue) track using the original clip as context. Uses the Exploratory model." }
                  ?? "Keep the full redraw as a separate take.")
                 .font(.callout).foregroundStyle(.secondary)
         }
