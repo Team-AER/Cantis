@@ -31,7 +31,7 @@ struct IntelligenceStatusView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let url = status.settingsURL {
-                    Button("Open System Settings…") { openURL(url) }
+                    Button("Open System Settings…") { openURL.intelligenceSettings(url) }
                         .buttonStyle(.studioSecondary)
                         .padding(.top, 4)
                 }

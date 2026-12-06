@@ -406,6 +406,27 @@ final class StudioIntelligenceTests: XCTestCase {
         XCTAssertTrue(coverFiles.isEmpty, "and writes nothing")
     }
 
+    func testStatusIsCheckedAgainWhileAppleIntelligenceGetsReady() async {
+        let ready = Flag(false)
+        let engine = CoverEngine(prepare: { ready.value ? .playground : .unavailable(IntelligenceIssue(.modelNotReady)) },
+                                 direct: { _, _ in StudioIntelligenceTests.direction },
+                                 generate: { _, _, limit in StudioIntelligenceTests.drawing(limit: limit) })
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: engine)
+        await studio.refresh()
+        XCTAssertTrue(studio.awaitsReadiness)
+        let following = Task { await studio.followReadiness(every: .milliseconds(20)) }
+        ready.value = true
+        await following.value
+        XCTAssertEqual(studio.coverCapability, .playground, "Caught up without the app being reactivated")
+        XCTAssertFalse(studio.awaitsReadiness, "and stopped checking once it cleared up")
+
+        let off = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: CoverEngine(
+            prepare: { .unavailable(IntelligenceIssue(.appleIntelligenceOff)) }, direct: { _, _ in StudioIntelligenceTests.direction },
+            generate: { _, _, limit in StudioIntelligenceTests.drawing(limit: limit) }))
+        await off.refresh()
+        XCTAssertFalse(off.awaitsReadiness, "Off waits for the musician, not a timer")
+    }
+
     func testCoverEachTakeIsRemembered() throws {
         // Named by absolute path, so the suite's file stays in the test's temporary folder.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "Preferences").path))

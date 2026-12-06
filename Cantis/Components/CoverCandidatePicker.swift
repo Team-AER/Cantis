@@ -500,7 +500,7 @@ struct CoverCaption: View {
                         .accessibilityIdentifier("cover-retry")
                 }
                 if let url = issue.settingsURL {
-                    Button("Open System Settings…") { openURL(url) }
+                    Button("Open System Settings…") { openURL.intelligenceSettings(url) }
                         .buttonStyle(CoverChipStyle(selected: false))
                 }
             }

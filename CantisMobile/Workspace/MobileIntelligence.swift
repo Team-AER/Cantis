@@ -139,6 +139,22 @@ final class MobileIntelligence {
         #endif
     }
 
+    /// Apple Intelligence is still downloading or getting Image Playground ready, so its status is worth checking
+    /// again while Cantis stays in front (`followReadiness()`).
+    var awaitsReadiness: Bool {
+        artist.capability.issue?.mayClearUp == true || lyricAvailability?.issue?.mayClearUp == true
+    }
+
+    /// Checks again about every 30 seconds while `awaitsReadiness`. Run it in a task keyed on `awaitsReadiness`, so it
+    /// stops once the status clears up or the view goes away.
+    func followReadiness(every interval: Duration = .seconds(30)) async {
+        while awaitsReadiness, !Task.isCancelled {
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled else { return }
+            await prepare()
+        }
+    }
+
     // MARK: Lyrics
 
     func lyricBrief(for draft: MobileComposition, pendingTag: String = "") -> LyricBrief {

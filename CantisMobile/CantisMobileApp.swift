@@ -48,6 +48,12 @@ struct CantisMobileApp: App {
                     // A take's audio is a file named `track`; its lane takes the take's title instead.
                     mix.describe = { url in studio.history.first { $0.audio == url }?.libraryTitle }
                 }
+                // While Apple Intelligence is still downloading or readying Image Playground, its status is checked
+                // again now and then, so the take pages and Models catch up without leaving Cantis.
+                .task(id: intelligence.awaitsReadiness && phase == .active) {
+                    guard phase == .active else { return }
+                    await intelligence.followReadiness()
+                }
                 .onChange(of: phase) { _, next in
                     if next == .active {
                         studio.refreshModel()

@@ -425,6 +425,39 @@ final class CoverArtistTests: XCTestCase {
         }
     }
 
+    func testTheTakesOwnWordsSayWhatToChangeRatherThanOfferTryAgain() async {
+        for kind in [IntelligenceIssue.Kind.tooLong, .unsupportedLanguage] {
+            let artist = CoverArtist(engine: engine(capability: .playground, directionFailure: IntelligenceIssue(kind)))
+            await artist.prepare()
+            artist.make(CoverBrief(description: "ambient"))
+            await waitWhileWorking(artist)
+            XCTAssertEqual(artist.issue?.kind, kind)
+            XCTAssertFalse(artist.canTryAgain, "\(kind): asking again with the same words can't work")
+            XCTAssertTrue(artist.issue?.recovery?.contains("Compose") == true, "and the issue says where to change them")
+        }
+    }
+
+    func testTryAgainAfterImageGenerationWentAwayChecksTheDeviceAgain() async {
+        let creatorGone = Flag(false)
+        let spec = spec
+        let artist = CoverArtist(engine: CoverEngine(
+            prepare: { creatorGone.value ? .playground : .automatic },
+            direct: { _, _ in spec },
+            generate: { _, _, _ in AsyncThrowingStream { $0.finish(throwing: IntelligenceIssue(.imagesNotSupported)) } }))
+        await artist.prepare()
+        artist.make(CoverBrief(description: "ambient"))
+        await waitWhileWorking(artist)
+        XCTAssertEqual(artist.issue?.kind, .imagesNotSupported)
+        XCTAssertTrue(artist.canTryAgain)
+
+        creatorGone.value = true
+        artist.tryAgain()
+        for _ in 0..<500 where artist.state != .inPlayground { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(artist.capability, .playground, "The stale automatic route isn't retried")
+        XCTAssertEqual(artist.route, .playground)
+        XCTAssertEqual(artist.state, .inPlayground)
+    }
+
     func testTryAgainChecksAgainOnceAppleIntelligenceIsOn() async {
         let off = IntelligenceIssue(.appleIntelligenceOff)
         let available = Flag(false)

@@ -249,7 +249,14 @@ final class CoverGuidanceTests: XCTestCase {
         XCTAssertEqual(IntelligenceIssue(.appleIntelligenceOff).coverLine, "Turn on Apple Intelligence in System Settings to draw covers.")
         XCTAssertEqual(IntelligenceIssue(.appleIntelligenceOff).settingsURL?.scheme, "x-apple.systempreferences")
         #endif
-        XCTAssertEqual(IntelligenceIssue(.modelNotReady).settingsURL, IntelligenceSettings.url)
+        XCTAssertNil(IntelligenceIssue(.modelNotReady).settingsURL, "A model still downloading needs nothing from the musician")
+        XCTAssertTrue(IntelligenceIssue(.modelNotReady).mayClearUp)
+        XCTAssertTrue(IntelligenceIssue(.imagesUnavailable).mayClearUp)
+        XCTAssertFalse(IntelligenceIssue(.appleIntelligenceOff).mayClearUp)
+        XCTAssertTrue(IntelligenceIssue(.imagesUnavailable).coverLine.contains("Screen Time"),
+                      "Image Playground's absence may be lasting, so it isn't promised to clear up")
+        XCTAssertTrue(IntelligenceIssue(.tooLong).forCovers.recovery?.contains("Compose") == true)
+        XCTAssertTrue(IntelligenceIssue(.unsupportedLanguage).forCovers.recovery?.contains("Compose") == true)
         XCTAssertNil(IntelligenceIssue(.refusal).settingsURL, "Only what Settings can fix goes there")
         XCTAssertNil(IntelligenceIssue(.deviceNotEligible).settingsURL)
     }

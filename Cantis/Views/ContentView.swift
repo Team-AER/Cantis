@@ -100,6 +100,9 @@ struct ContentView: View {
                 await intelligence.refresh()
             }
         }
+        // While Apple Intelligence is still downloading or readying Image Playground, its status is checked again
+        // now and then, so the menus and Settings catch up without the musician leaving Cantis.
+        .task(id: intelligence.awaitsReadiness) { await intelligence.followReadiness() }
         // An image of the musician's own for a take's cover, from Finder or Photos.
         .onChange(of: intelligence.imageRequest?.id) { _, _ in
             if let request = intelligence.imageRequest { imageTarget = request.track }

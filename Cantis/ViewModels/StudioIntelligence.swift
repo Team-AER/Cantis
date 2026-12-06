@@ -52,13 +52,27 @@ final class StudioIntelligence {
         TakeCoverAction.offered(for: coverCapability, hasCover: hasCover)
     }
 
-    /// Why Apple Intelligence can't make covers on this Mac right now, for the Cover menu to say in place of Make.
-    var coverIssue: IntelligenceIssue? { coverCapability.issue }
+    /// Apple Intelligence is still downloading or getting Image Playground ready, so its status is worth checking
+    /// again while Cantis stays in front (`followReadiness()`).
+    var awaitsReadiness: Bool {
+        coverCapability.issue?.mayClearUp == true || lyricAvailability.issue?.mayClearUp == true
+    }
 
-    /// Finds out what this Mac can do. Call once at launch and again when the app becomes active.
+    /// Checks again about every 30 seconds while `awaitsReadiness`. Run it in a task keyed on `awaitsReadiness`, so it
+    /// stops once the status clears up or the view goes away.
+    func followReadiness(every interval: Duration = .seconds(30)) async {
+        while awaitsReadiness, !Task.isCancelled {
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled else { return }
+            await refresh()
+        }
+    }
+
+    /// Finds out what this Mac can do. Call once at launch and again when the app becomes active. A cover being made
+    /// keeps the capability it started with until it's done; one that failed or waits in Image Playground doesn't.
     func refresh() async {
         lyricAvailability = lyricDesk.writer.availability
-        guard session == nil, autoCover == nil else { return }
+        guard !artist.isWorking, autoCover == nil else { return }
         await artist.prepare()
     }
 

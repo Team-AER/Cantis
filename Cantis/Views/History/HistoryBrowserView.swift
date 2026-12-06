@@ -357,7 +357,7 @@ struct HistoryBrowserView: View {
                 if track.audioFilePath != nil {
                     Divider()
                     TakeCoverMenuItems(track: track, actions: intelligence.coverActions(hasCover: track.coverURL != nil),
-                                       issue: intelligence.coverIssue) {
+                                       capability: intelligence.coverCapability) {
                         cover(track, $0)
                     }
                 }

@@ -191,7 +191,7 @@ struct LyricPenBar: View {
                         quiet(issue)
                         // Apple Intelligence off or still downloading: its pane in System Settings.
                         if let url = issue.settingsURL {
-                            Button("Open System Settings…") { openURL(url) }
+                            Button("Open System Settings…") { openURL.intelligenceSettings(url) }
                                 .buttonStyle(.plain)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(StudioPalette.ink)

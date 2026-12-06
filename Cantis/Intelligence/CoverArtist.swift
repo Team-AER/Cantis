@@ -167,11 +167,12 @@ final class CoverArtist {
         if case .failed(let issue) = state { issue } else { nil }
     }
 
-    /// Whether Try again can help after a failure: anything but a device Apple Intelligence doesn't run on, or a take
-    /// that has nothing to ask for.
+    /// Whether Try again can help after a failure. Not on a device Apple Intelligence doesn't run on, and not when the
+    /// take's own words are the problem (too long, or in a language it can't read): the desk can't change them, so the
+    /// issue says what to change and where instead.
     var canTryAgain: Bool {
         guard let issue, brief != nil, route != .treating else { return false }
-        return issue.kind != .deviceNotEligible
+        return ![.deviceNotEligible, .tooLong, .unsupportedLanguage].contains(issue.kind)
     }
 
     /// The controls the desk shows for this session.
@@ -218,6 +219,12 @@ final class CoverArtist {
     /// (checking first whether it has been turned on or finished downloading meanwhile).
     func tryAgain() {
         guard brief != nil, !isWorking, route != .treating else { return }
+        // Image generation that wasn't there means the device's capability may have changed (ImageCreator gone,
+        // Image Playground downloading): check it again rather than retrying a route that can't work.
+        if let kind = issue?.kind, [.imagesNotSupported, .imagesUnavailable].contains(kind) {
+            capability = .unknown
+            return direct()
+        }
         guard directed != nil, let spec, capability.canMake else { return direct() }
         round &+= 1
         realize(spec)
@@ -426,7 +433,12 @@ final class CoverArtist {
         return hash &+ round &* 0xD1B5_4A32_D192_ED03
     }
 
+    /// The musician-facing issue for a cover's failure, worded for the cover desk; nil for cancellation.
     nonisolated static func issue(for error: any Error) -> IntelligenceIssue? {
+        reported(error)?.forCovers
+    }
+
+    nonisolated private static func reported(_ error: any Error) -> IntelligenceIssue? {
         if error is CancellationError { return nil }
         if let issue = error as? IntelligenceIssue { return issue }
         if let issue = CoverPaintings.issue(for: error) { return issue }

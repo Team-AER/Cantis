@@ -65,10 +65,30 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
     }
 
     /// Where the musician can fix this in Settings, when Apple offers an address for it: Apple Intelligence & Siri in
-    /// the Mac's System Settings, for Apple Intelligence that is off or still downloading. iOS gives apps no address
-    /// for that pane, so there the words say where to go.
+    /// the Mac's System Settings, for Apple Intelligence that is off. (A model still downloading needs nothing from
+    /// them.) iOS gives apps no address for that pane, so there the words say where to go.
     var settingsURL: URL? {
-        [.appleIntelligenceOff, .modelNotReady].contains(kind) ? IntelligenceSettings.url : nil
+        kind == .appleIntelligenceOff ? IntelligenceSettings.url : nil
+    }
+
+    /// Something that may clear up by itself while the app stays open (a model downloading, Image Playground getting
+    /// ready), so the status is worth checking again now and then.
+    var mayClearUp: Bool { [.modelNotReady, .imagesUnavailable].contains(kind) }
+
+    /// The issue worded for the cover desk, where the take's words can't be edited: too long or in an unsupported
+    /// language says what to change, and where.
+    var forCovers: IntelligenceIssue {
+        switch kind {
+        case .tooLong:
+            IntelligenceIssue(.tooLong, title: "Too long to read at once",
+                              message: "The take’s brief and lyrics are longer than Apple Intelligence can read for a cover.",
+                              recovery: "Shorten the brief or lyrics in Compose, then make the new take’s cover.")
+        case .unsupportedLanguage:
+            IntelligenceIssue(.unsupportedLanguage, title: "Language not supported",
+                              message: "Apple Intelligence can’t read this take’s words in their language.",
+                              recovery: "Use a language Apple Intelligence supports: in “More like”, or in Compose’s brief for a new take.")
+        default: self
+        }
     }
 
     /// One plain line for where covers are made, saying what to do: "Turn on Apple Intelligence in System Settings to
@@ -77,7 +97,7 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
         switch kind {
         case .appleIntelligenceOff: "Turn on Apple Intelligence in \(Self.settingsApp) to draw covers."
         case .modelNotReady: "Apple Intelligence is still downloading. Covers can be drawn once it’s ready."
-        case .imagesUnavailable: "Image Playground is still getting ready. Covers can be drawn once it’s ready."
+        case .imagesUnavailable: "Image Playground isn’t available here right now, so covers can’t be drawn. It may still be downloading, or be limited by Screen Time or by region."
         case .deviceNotEligible: "Covers are drawn with Apple Intelligence, which this device doesn’t have."
         default: "\(title). \(recovery ?? message)"
         }
@@ -135,8 +155,8 @@ struct IntelligenceIssue: Error, Equatable, Sendable, Identifiable {
              "Try again.")
         case .imagesUnavailable:
             ("Image Playground is unavailable",
-             "Image Playground isn’t ready on this device right now.",
-             "Check that Apple Intelligence is on and try again later.")
+             "Image Playground isn’t available on this device right now.",
+             "It may still be downloading, or be limited by Screen Time or by region.")
         case .imagesNeedPerson:
             ("Covers can’t show people",
              "The idea for this cover included a person, which Image Playground won’t draw here.",
@@ -159,7 +179,29 @@ enum IntelligenceSettings {
         nil
         #endif
     }
+
+    /// System Settings itself, for when its Apple Intelligence pane can't be opened by address.
+    static var app: URL? {
+        #if os(macOS)
+        URL(string: "x-apple.systempreferences:")
+        #else
+        nil
+        #endif
+    }
 }
+
+#if canImport(SwiftUI)
+import SwiftUI
+
+extension OpenURLAction {
+    /// Opens `url` in System Settings, or System Settings itself if the pane's address isn't accepted.
+    @MainActor func intelligenceSettings(_ url: URL) {
+        self(url) { accepted in
+            if !accepted, let app = IntelligenceSettings.app { self(app) }
+        }
+    }
+}
+#endif
 
 /// Whether a feature can run, and if not, why not.
 enum IntelligenceAvailability: Equatable, Sendable {
