@@ -218,28 +218,35 @@ struct MobileTakeDetail: View {
         let columns = open && hingeSplit == nil && room >= 560 && !typeSize.isAccessibilitySize
         let three = columns && room >= 880
         let arrive: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 14))
+        let compact = open && !columns && hingeSplit == nil
+        // The crate beside the jacket at 880 pt and more, under it otherwise: one layout that changes shape rather
+        // than two branches, so the crate (and Image Playground in its place) keeps its place in the view tree as an
+        // iPad turns across the threshold. Image Playground's controller, and the musician's drawing in it, survive
+        // the rotation; only steering makes a fresh one (`CoverArtist.revision`).
+        let jacketAndCrate = three ? AnyLayout(HStackLayout(alignment: .center, spacing: 22))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
         return HStack(alignment: .top, spacing: 22) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center, spacing: 22) {
+                jacketAndCrate {
                     jacket(wide: wide)
                         .frame(width: three ? 300 : nil)
-                    if three {
-                        coverCrate.frame(height: crateHeight(300))
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 24)))
-                    }
-                }
-                if open && !three {
-                    if !columns && hingeSplit == nil, let artist = intelligence?.artist {
+                    if compact, let artist = intelligence?.artist {
                         MobileCoverHeader(artist: artist, close: closeDesk).transition(arrive)
                     }
-                    coverCrate.frame(height: crateHeight(columns || hingeSplit != nil ? 250 : compactCrateHeight(room)))
-                        .transition(arrive)
-                    if !columns && hingeSplit == nil, let artist = intelligence?.artist {
+                    if open {
+                        coverCrate
+                            .frame(height: three ? crateHeight(300)
+                                : crateHeight(columns || hingeSplit != nil ? 250 : compactCrateHeight(room)))
+                            .transition(three && !reduceMotion ? .opacity.combined(with: .offset(x: 24)) : arrive)
+                    }
+                }
+                if open {
+                    if compact, let artist = intelligence?.artist {
                         MobileCoverGuidance(artist: artist, selection: coverSelection, arrangement: .row, use: use)
                             .id(Self.deskAnchor)
                             .transition(arrive)
                     }
-                } else if !open && run.status == .complete {
+                } else if run.status == .complete {
                     coverActions.transition(.opacity)
                     drawnCoverSuggestion
                 }

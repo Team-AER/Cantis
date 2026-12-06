@@ -57,29 +57,21 @@ struct TakeCoverStage: View {
     /// The steering, shown under the row on narrow stages when the musician opens it.
     @State private var steersInline = false
 
+    /// Beside Image Playground on wide stages, above it on narrower ones. One layout that changes shape rather than
+    /// two branches, so Image Playground keeps its place in the view tree as the stage crosses the width threshold:
+    /// its controller, and the musician's drawing in it, survive a resize. Only steering makes a fresh one
+    /// (`CoverArtist.revision`).
+    private var drawingLayout: AnyLayout {
+        sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: 10))
+    }
+
     var body: some View {
         VStack(spacing: drawing ? 10 : 14) {
-            if sideBySide {
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        heading
-                        drawingHead
-                        steering
-                    }
-                    .frame(width: sideColumn)
+            if drawing {
+                drawingLayout {
+                    drawingControls
                     playground
                 }
-                .transition(.opacity)
-            } else if drawing {
-                HStack(alignment: .center, spacing: 12) {
-                    drawingHead
-                    steerToggle
-                    closeButton
-                }
-                if steersInline {
-                    steering.transition(.opacity.combined(with: .move(edge: .top)))
-                }
-                playground
             } else {
                 heading
                 hero
@@ -162,6 +154,32 @@ struct TakeCoverStage: View {
             .background(Circle().fill(.white.opacity(0.07)))
             .contentShape(Circle())
             .help("Leave the cover as it was (Esc)")
+    }
+
+    /// What stands with Image Playground: a column of the jacket, caption and steering beside it on wide stages; a row
+    /// of the jacket, caption, Steer and Close above it otherwise, with the steering under the row when opened.
+    @ViewBuilder private var drawingControls: some View {
+        if sideBySide {
+            VStack(alignment: .leading, spacing: 14) {
+                heading
+                drawingHead
+                steering
+            }
+            .frame(width: sideColumn)
+            .transition(.opacity)
+        } else {
+            VStack(spacing: 10) {
+                HStack(alignment: .center, spacing: 12) {
+                    drawingHead
+                    steerToggle
+                    closeButton
+                }
+                if steersInline {
+                    steering.transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .transition(.opacity)
+        }
     }
 
     /// The jacket as a thumbnail with the caption and Image Playground's one-line hint beside it.
