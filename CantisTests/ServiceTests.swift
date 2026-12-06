@@ -320,9 +320,10 @@ final class ServiceTests: XCTestCase {
             XCTAssertLessThanOrEqual(starter.duration, 30, starter.name)
             XCTAssertEqual(starter.lyricTemplate, "[Instrumental]", starter.name)
             XCTAssertTrue(starter.tags.contains("instrumental"), starter.name)
-            let words = starter.prompt.lowercased()
-            for vocal in ["vocal", "voice", "choir", "sing", "hum", "orchestra", "symphon", "cinematic"] {
-                XCTAssertFalse(words.contains(vocal), "\(starter.name) mentions \(vocal)")
+            // Whole words, so "rising" is not singing.
+            let words = starter.prompt.lowercased().split { !$0.isLetter }
+            for vocal in ["vocal", "voice", "choir", "sing", "hum", "orchestr", "symphon", "cinematic"] {
+                XCTAssertFalse(words.contains { $0.hasPrefix(vocal) }, "\(starter.name) mentions \(vocal)")
             }
         }
         let jingle = starters.first { $0.name == "Little Jingle" }
