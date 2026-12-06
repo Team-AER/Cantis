@@ -81,7 +81,6 @@ struct CoverCandidatePicker: View {
     /// Image Playground itself.
     @ViewBuilder private var playground: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 14).fill(StudioPalette.backdrop)
             if artist.state == .inPlayground || (artist.state == .finished && artist.plan != nil), let plan = artist.plan {
                 #if os(macOS)
                 // Image Playground's content has one size on the Mac. Where the stage is narrower (the smallest
@@ -108,8 +107,7 @@ struct CoverCandidatePicker: View {
                     .transition(.opacity)
             }
         }
-        .clipShape(.rect(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
+        // Image Playground sits straight on the page, without a frame of its own.
         #if os(macOS)
         // Image Playground's content has one size on the Mac; the frame is exactly that.
         .frame(maxWidth: ImagePlaygroundSurface.macSize.width)

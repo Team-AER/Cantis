@@ -102,9 +102,8 @@ struct TakeCoverStage: View {
         // Image Playground needs every point of the player's width it can get.
         .padding(drawing ? 10 : 16)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: steersInline)
+        // Straight on the player's page, not in a card.
         .frame(maxWidth: .infinity)
-        .background(StudioPalette.backdrop, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(StudioPalette.rule) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: session.phase)
         .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.quick, value: session.problem)
