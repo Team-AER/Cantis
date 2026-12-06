@@ -47,7 +47,7 @@ struct CoverConcept: Equatable, Sendable {
 
     static let maximumPhrases = 4
 
-    /// Words that ask for lettering in the image.
+    /// Words that ask for lettering in the image. Matched after `stem(_:)`, so plurals count too ("billboards").
     static let textWords: Set<String> = [
         "text", "texts", "lettering", "letter", "letters", "word", "words", "title", "titles", "typography", "typeface",
         "font", "fonts", "logo", "logos", "caption", "captions", "signature", "sign", "signs", "signage", "slogan",
@@ -56,9 +56,11 @@ struct CoverConcept: Equatable, Sendable {
         "posters", "emblem", "emblems", "symbol", "symbols", "badge", "badges", "icon", "icons", "glyph", "glyphs",
         "initial", "initials", "monogram", "alphabet", "sticker", "stickers", "stamp", "billboard", "marquee",
         "magazine", "flyer", "brand", "logotype", "numeral", "numerals", "digits", "graffiti", "crest", "insignia",
+        "newspaper", "book", "notebook", "page", "calligraphy", "handwriting", "handwritten", "script", "number",
+        "tattoo", "placard", "plaque", "menu", "ticket", "receipt", "pennant", "scoreboard",
     ]
 
-    /// Words that put a person in the image.
+    /// Words that put a person in the image. Matched after `stem(_:)`, so plurals count too ("ladies").
     static let personWords: Set<String> = [
         "person", "people", "man", "men", "woman", "women", "girl", "girls", "boy", "boys", "child", "children", "kid",
         "kids", "baby", "face", "faces", "portrait", "portraits", "singer", "singers", "band", "musician", "musicians",
@@ -67,8 +69,54 @@ struct CoverConcept: Equatable, Sendable {
         "artist", "guitarist", "drummer", "pianist", "rapper", "dj", "selfie", "human", "humans", "someone", "friends",
         // Players and singers in groups, which image models draw as rows of people.
         "choir", "choirs", "orchestra", "orchestras", "ensemble", "quartet", "audience", "performer", "performers",
-        "vocalist", "vocalists", "violinist", "cellist", "conductor", "players", "crew", "family", "children's",
+        "vocalist", "vocalists", "violinist", "cellist", "conductor", "player", "players", "crew", "family", "children's",
+        // Who someone is, and the parts of a body an image model grows a person from.
+        "lady", "ladies", "guy", "gentleman", "gentlemen", "mother", "father", "mom", "mum", "dad", "sister", "brother",
+        "daughter", "wife", "husband", "bride", "groom", "boyfriend", "girlfriend", "teenager", "stranger", "king",
+        "queen", "prince", "princess", "ballerina", "angel", "cherub", "mermaid", "witch", "cowboy", "soldier", "sailor",
+        "hair", "arm", "arms", "leg", "legs", "finger", "fingers", "shoulder", "shoulders",
     ]
+
+    /// Words compared by their stem, so a plural meets its singular: "billboards" and "billboard", "ladies" and
+    /// "lady", "glasses" and "glass". Deliberately simple: it only has to agree with itself.
+    static func stem(_ word: String) -> String {
+        let word = word.lowercased()
+        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") else { return word }
+        if word.hasSuffix("ies"), word.count > 4 { return String(word.dropLast(3)) + "y" }
+        if word.hasSuffix("es") {
+            let base = word.dropLast(2)
+            if base.hasSuffix("s") || base.hasSuffix("x") || base.hasSuffix("z") || base.hasSuffix("ch") || base.hasSuffix("sh") {
+                return String(base)
+            }
+        }
+        return String(word.dropLast())
+    }
+
+    /// Whether any of `words` is one of `stems` (a list passed through `stem(_:)`), plural or singular.
+    static func names(_ words: some Sequence<String>, in stems: Set<String>) -> Bool {
+        words.contains { stems.contains(stem($0)) }
+    }
+
+    static let textStems = Set(textWords.map(stem))
+    static let personStems = Set(personWords.map(stem))
+
+    /// Quote marks that set words apart to be read, which an image model draws as lettering. Straight and curly
+    /// single quotes are also apostrophes, so they count only around a quoted span (`quotes(_:)`).
+    private static let quoteMarks: Set<Character> = [
+        "\"", "“", "”", "„", "‟", "«", "»", "‹", "›", "「", "」", "『", "』", "〝", "〞", "＂", "‘", "‚", "‛",
+    ]
+
+    /// Whether the text quotes something: any double quote or guillemet, or a word or words between single quotes
+    /// ('stop', 'stop’). An apostrophe inside or at the end of a word ("night's", "dancers'") is not a quote.
+    static func quotes(_ text: String) -> Bool {
+        if text.contains(where: quoteMarks.contains) { return true }
+        return text.contains(/(?:^|[^\p{L}\p{N}])'[^']*\p{L}[^']*['’](?:[^\p{L}\p{N}]|$)/)
+    }
+
+    /// A record player is a thing to draw, not a player: it becomes a turntable before any word is matched.
+    private static func turntables(_ text: String) -> String {
+        text.replacing(/(?i)record[\s-]+player/) { _ in "turntable" }
+    }
 
     /// Phrases that merely restate the job.
     private static let fillerPhrases = ["album cover", "cover art", "album art", "record sleeve", "vinyl cover"]
@@ -76,16 +124,17 @@ struct CoverConcept: Equatable, Sendable {
     static func sanitized(_ raw: [String]) -> [String] {
         var kept: [String] = []
         for phrase in raw {
-            var text = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            var text = turntables(phrase.trimmingCharacters(in: .whitespacesAndNewlines))
+            // Quoted words would be drawn as lettering, whatever the quote marks. Checked before the ends are
+            // trimmed, so a phrase quoted whole is caught too.
+            guard !quotes(text) else { continue }
             for filler in fillerPhrases {
                 text = text.replacingOccurrences(of: filler, with: "", options: .caseInsensitive)
             }
             text = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
             guard text.count >= 3 else { continue }
-            let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-            guard words.isDisjoint(with: textWords), words.isDisjoint(with: personWords) else { continue }
-            // Quoted words would be drawn as lettering.
-            guard !text.contains("\""), !text.contains("“") else { continue }
+            let words = text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+            guard !names(words, in: textStems), !names(words, in: personStems) else { continue }
             let clipped = String(text.prefix(70))
             if !kept.contains(where: { $0.caseInsensitiveCompare(clipped) == .orderedSame }) { kept.append(clipped) }
             if kept.count == maximumPhrases { break }

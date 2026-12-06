@@ -141,6 +141,59 @@ final class CoverGuidanceTests: XCTestCase {
         }
     }
 
+    func testPluralsQuotesAndMoreLetteringPeopleAndSignageAreCaught() {
+        for phrase in ["neon billboards", "torn banners", "faded stamps", "old flyers", "stacked magazines", "gold monograms"] {
+            XCTAssertNil(CoverGuidance.concise(phrase), "Plurals carry lettering too: \(phrase)")
+        }
+        for phrase in ["a folded newspaper", "an open book", "flowing calligraphy", "faint handwriting",
+                       "glowing numbers", "a rose tattoo"] {
+            XCTAssertNil(CoverGuidance.concise(phrase), "Lettering: \(phrase)")
+        }
+        for phrase in ["a neon 'open' glow", "a ‘quiet’ moon", "a «calm» sea", "a „still“ lake", "rain ”here”"] {
+            XCTAssertNil(CoverGuidance.concise(phrase), "Quoted words, any quote marks: \(phrase)")
+        }
+        XCTAssertEqual(CoverGuidance.concise("the night's last glow"), "night's last glow", "An apostrophe is not a quote")
+        XCTAssertEqual(CoverConcept.sanitized(["the dancers' shadows"]), [], "but the people still are")
+        for phrase in ["a lady in red", "two guys", "my mother's garden", "a ballerina", "an angel", "flowing hair",
+                       "open arms", "three ladies"] {
+            XCTAssertNil(CoverGuidance.concise(phrase), "People: \(phrase)")
+        }
+        XCTAssertEqual(CoverGuidance.concise("a dusty record player"), "dusty turntable",
+                       "A record player is drawn as a turntable, never as a player")
+        XCTAssertEqual(CoverConcept.sanitized(["record players spinning"]), ["turntables spinning"])
+        for phrase in ["a corner cafe", "a quiet pub", "an old hotel", "a late restaurant", "humming streetlights",
+                       "wet backstreets"] {
+            XCTAssertNil(CoverGuidance.concise(phrase), "Signage: \(phrase)")
+        }
+        for phrase in ["misty fields", "storm clouds", "candy skies", "glass towers", "night rooftops"] {
+            XCTAssertNotNil(CoverGuidance.concise(phrase), "Plain plurals still pass: \(phrase)")
+        }
+        XCTAssertEqual(CoverConcept.stem("ladies"), "lady")
+        XCTAssertEqual(CoverConcept.stem("glasses"), "glass")
+        XCTAssertEqual(CoverConcept.stem("glass"), "glass")
+        XCTAssertEqual(CoverConcept.stem("billboards"), "billboard")
+    }
+
+    func testAtLeastTwoConceptsAlwaysRemain() {
+        var hostile = spec
+        hostile.subject = "a lady reading 'hello' on billboards"
+        hostile.phrases = ["two guys outside a cafe", "a «stop» sign", "flowing handwriting"]
+        for genre in CoverGuidance.Genre.allCases {
+            let tags = genre.keywords.first.map { [$0] } ?? []
+            for motif in CoverSpec.Motif.allCases {
+                hostile.motif = motif
+                let plan = CoverGuidance.plan(brief: CoverBrief(description: "", tags: tags,
+                                                                lyrics: "A lady on the hotel stairs\nNumbers on the old cafe door"),
+                                              spec: hostile)
+                XCTAssertGreaterThanOrEqual(plan.concepts.count, 2, "\(genre) \(motif): \(plan.concepts)")
+                for concept in plan.concepts {
+                    XCTAssertFalse(CoverConcept.names(words(concept), in: CoverConcept.personStems), concept)
+                    XCTAssertFalse(CoverConcept.names(words(concept), in: CoverConcept.textStems), concept)
+                }
+            }
+        }
+    }
+
     func testTempoWhenTheBriefSaysIt() {
         XCTAssertEqual(CoverGuidance.tempo(tags: ["124 bpm"], description: ""), .fast)
         XCTAssertEqual(CoverGuidance.tempo(tags: [], description: "a ballad at 70bpm"), .slow)

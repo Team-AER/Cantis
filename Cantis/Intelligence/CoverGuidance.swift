@@ -43,7 +43,7 @@ enum CoverGuidance {
     static let maximumConceptWords = 3
 
     /// Words that steer an image model toward type, posters, logos or badges even when no lettering is named. A
-    /// concept loses these words; phrases that name lettering outright are dropped by `CoverConcept.sanitized(_:)`.
+    /// concept loses these words, plural or singular (`CoverConcept.stem(_:)`); phrases that name lettering outright are dropped by `CoverConcept.sanitized(_:)`.
     static let typeWords: Set<String> = [
         "bold", "geometric", "graphic", "graphics", "poster", "posters", "print", "printed", "halftone", "risograph",
         "riso", "typographic", "album", "cover", "covers", "record", "records", "sleeve", "sleeves", "vinyl", "artwork",
@@ -52,12 +52,18 @@ enum CoverGuidance {
 
     /// Words that put the picture at street level among shopfronts, where an image model hangs signs and lettering
     /// (on macOS 27.2, "wet neon street" drew lettered neon signs in two of three tries). A concept naming one is
-    /// dropped; a skyline, rooftops or a road seen from a distance stay.
+    /// dropped, plural or singular; a skyline, rooftops or a road seen from a distance stay.
     static let signageWords: Set<String> = [
         "street", "streets", "avenue", "avenues", "alley", "alleys", "alleyway", "downtown", "boulevard", "storefront",
         "storefronts", "shop", "shops", "shopfront", "store", "stores", "bar", "bars", "diner", "motel", "arcade",
         "casino", "cinema", "theatre", "theater", "marquee", "market", "station", "subway", "mall",
+        "backstreet", "sidestreet", "streetlight", "streetlamp", "sidewalk", "pavement", "crosswalk", "cafe", "café",
+        "coffeehouse", "bistro", "bakery", "restaurant", "pub", "tavern", "saloon", "inn", "hotel", "hostel", "club",
+        "nightclub", "kiosk", "laundromat", "pharmacy", "bodega", "parlor", "parlour", "boutique", "pawnshop",
     ]
+
+    private static let typeStems = Set(typeWords.map(CoverConcept.stem))
+    private static let signageStems = Set(signageWords.map(CoverConcept.stem))
 
     private static let articles: Set<String> = ["a", "an", "the", "my", "your", "our", "their", "its", "this", "that"]
     private static let linkWords: Set<String> = [
@@ -75,7 +81,7 @@ enum CoverGuidance {
             .replacingOccurrences(of: "-", with: " ")
             .split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" })
             .map { String($0).trimmingCharacters(in: .punctuationCharacters) }
-            .filter { !$0.isEmpty && !typeWords.contains($0) }
+            .filter { !$0.isEmpty && !typeStems.contains(CoverConcept.stem($0)) }
         func trimEnds() {
             while let first = words.first, articles.contains(first) || linkWords.contains(first) { words.removeFirst() }
             while let last = words.last, articles.contains(last) || linkWords.contains(last) { words.removeLast() }
@@ -87,7 +93,7 @@ enum CoverGuidance {
             words = Array(head.suffix(maximumConceptWords))
             trimEnds()
         }
-        guard words.allSatisfy({ !signageWords.contains($0) }) else { return nil }
+        guard !CoverConcept.names(words, in: signageStems) else { return nil }
         let text = words.joined(separator: " ")
         return text.count >= 3 ? text : nil
     }
