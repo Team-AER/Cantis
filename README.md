@@ -10,7 +10,7 @@ Cantis for iPhone and iPad brings Compose, Library and the multitrack Mix editor
 
 [Product overview](https://aer.app/cantis/) · [Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) · [User guide](docs/USER_GUIDE.md) · [Development](docs/DEVELOPMENT.md) · [Issues](https://github.com/Team-AER/Cantis/issues)
 
-Model weights download from Hugging Face during setup or when you add models. Install the matching Core AI pack for your model to render prompts, lyrics and audio on your Mac. See the [privacy policy](PRIVACY.md) for network and local-data details.
+Model weights download from Hugging Face during setup or when you add models. Each built-in model's Core AI pack downloads with it, so Cantis can render prompts, lyrics and audio on your Mac. See the [privacy policy](PRIVACY.md) for network and local-data details.
 
 ## Studio features
 

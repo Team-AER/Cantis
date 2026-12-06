@@ -20,7 +20,7 @@ Open `Package.swift` in Xcode, select the `Cantis` executable target, and run (C
 swift run Cantis
 ```
 
-On first launch, review the active model’s download in the studio, or choose **Explore first** to work on a brief. On macOS 27 or later, choose **Install Core AI pack…** and select the folder for that exact checkpoint. The first generation loads all four Core AI components, tokenizes the brief and renders audio in the app process. The library and MLX sound training are available on macOS 26. Rendering requires both a 27 SDK build and a 27+ runtime.
+On first launch, review the active model’s download in the studio, or choose **Explore first** to work on a brief. On macOS 27 or later, the built-in model's Core AI pack downloads with it once it is published (see [publishing packs](../tools/coreai/README.md#publish-the-built-in-packs)). Custom models take a pack folder you build. The first generation loads all four Core AI components, tokenizes the brief and renders audio in the app process. The library and MLX sound training are available on macOS 26. Rendering requires both a 27 SDK build and a 27+ runtime.
 
 ## Converting XL or Custom Weights
 
@@ -40,7 +40,7 @@ Output is written into `~/Library/Application Support/Cantis/Models/<variant-dir
 
 ## Building a Core AI pack
 
-Once the full converted model folder exists, run the following command in the development environment from the [pack guide](../tools/coreai/README.md). The output directory must be new. Select that folder in Cantis when the build finishes.
+Once the full converted model folder exists, run the following command in the development environment from the [pack guide](../tools/coreai/README.md). The output directory must be new. For a custom model, choose **Choose a pack folder…** in Cantis and select it when the build finishes. Built-in packs are published with `tools/coreai/publish_packs.py`.
 
 ```sh
 python tools/coreai/build_pack.py '/path/to/converted/model' '/path/to/exports/Turbo Core AI'
