@@ -50,6 +50,54 @@ enum CoreAIPackStore {
         if let previous { try? fm.removeItem(at: previous) }
     }
 
+    // MARK: - Downloaded packs
+
+    /// Where a hosted pack collects while it downloads, kept between launches so the download resumes.
+    /// The folder is named for the pinned revision, so files from an older upload are never mixed in.
+    static func downloadStaging(for variant: DiTVariant, pack: CoreAIPackCatalog.Pack,
+                                under support: URL = FileUtilities.appSupportDirectory) -> URL {
+        downloadsRoot(under: support).appendingPathComponent(variant.rawValue + "-" + pack.revision.prefix(12), isDirectory: true)
+    }
+
+    private static func downloadsRoot(under support: URL) -> URL {
+        support.appendingPathComponent("CoreAIPackDownloads", isDirectory: true)
+    }
+
+    /// Removes partial downloads of `variant` from earlier pack revisions.
+    static func removeStaleDownloads(for variant: DiTVariant, keeping staging: URL,
+                                     under support: URL = FileUtilities.appSupportDirectory) {
+        let fm = FileManager.default
+        let root = downloadsRoot(under: support)
+        guard let folders = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for folder in folders where folder.lastPathComponent.hasPrefix(variant.rawValue + "-")
+            && folder.lastPathComponent != staging.lastPathComponent {
+            try? fm.removeItem(at: folder)
+        }
+    }
+
+    /// Installs a fully downloaded pack through the same verified, atomic path as a chosen folder,
+    /// then frees the download. A pack that fails verification is discarded, since downloading the
+    /// same files again can't fix it. Anything else keeps the files so a retry needs no download.
+    @concurrent
+    static func installDownload(from staging: URL, weights: URL, under support: URL = FileUtilities.appSupportDirectory,
+                                verify: @escaping @Sendable (URL) async throws -> Void) async throws {
+        do {
+            try await install(source: staging, weights: weights, under: support) { staged in
+                do { try await verify(staged) }
+                catch is CancellationError { throw CancellationError() }
+                catch { throw VerificationFailure(underlying: error) }
+            }
+        } catch let failure as VerificationFailure {
+            try? FileManager.default.removeItem(at: staging)
+            throw failure.underlying
+        }
+        try? FileManager.default.removeItem(at: staging)
+    }
+
+    private struct VerificationFailure: Error {
+        let underlying: any Error
+    }
+
     private enum PackError: LocalizedError {
         case link, unreadable
         var errorDescription: String? {

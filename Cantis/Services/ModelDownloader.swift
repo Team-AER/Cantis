@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Downloads ACE-Step MLX weights from HuggingFace into the app's model directory.
@@ -8,7 +9,7 @@ actor ModelDownloader {
 
     typealias Fetch = @Sendable (URL, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
     static let shared = ModelDownloader()
-    private let fetch: Fetch
+    let fetch: Fetch
 
     init(fetch: @escaping Fetch = ModelDownloader.downloadFile) {
         self.fetch = fetch
@@ -159,6 +160,75 @@ actor ModelDownloader {
         onProgress(1.0)
     }
 
+    // MARK: - Core AI packs
+
+    /// Bytes still to fetch for `pack`. Files reach their place in `staging` only after their
+    /// size and SHA-256 match the catalog, so a present file never needs fetching again.
+    nonisolated static func remainingBytes(of pack: CoreAIPackCatalog.Pack, in staging: URL) -> Int64 {
+        pack.files.reduce(0) { total, file in
+            FileManager.default.fileExists(atPath: staging.appending(path: file.path).path) ? total : total + file.bytes
+        }
+    }
+
+    /// Downloads a hosted pack into `staging`, resuming after the last verified file.
+    /// A 404 means the pack hasn't been published for this model.
+    func downloadPack(
+        _ pack: CoreAIPackCatalog.Pack,
+        variant: DiTVariant,
+        into staging: URL,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        let fm = FileManager.default
+        let incoming = staging.appending(path: ".incoming", directoryHint: .isDirectory)
+        try? fm.removeItem(at: incoming)
+        try fm.createDirectory(at: incoming, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: incoming) }
+
+        let remaining = pack.files.filter { !fm.fileExists(atPath: staging.appending(path: $0.path).path) }
+        let totalBytes = max(1, remaining.reduce(Int64(0)) { $0 + $1.bytes })
+        var doneSoFar: Int64 = 0
+        for file in remaining {
+            try Task.checkCancellation()
+            let destination = staging.appending(path: file.path)
+            let download = incoming.appending(path: UUID().uuidString)
+            let baseBytes = doneSoFar
+            do {
+                try await fetch(pack.remoteURL(for: file), download) { fraction in
+                    onProgress(Double(baseBytes + Int64(Double(file.bytes) * fraction)) / Double(totalBytes))
+                }
+            } catch ModelDownloadError.httpStatus(404) {
+                throw CoreAIPackDownloadError.notPublished(variant)
+            }
+            guard try Self.fileSize(download) == file.bytes, try Self.sha256(of: download) == file.sha256 else {
+                try? fm.removeItem(at: download)
+                throw CoreAIPackDownloadError.damaged
+            }
+            try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.removeItem(at: destination)
+            try fm.moveItem(at: download, to: destination)
+            doneSoFar += file.bytes
+        }
+        onProgress(1.0)
+    }
+
+    nonisolated static func fileSize(_ url: URL) throws -> Int64 {
+        Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1)
+    }
+
+    nonisolated static func sha256(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while try autoreleasepool(invoking: { () throws -> Bool in
+            guard let data = try handle.read(upToCount: 4 * 1024 * 1024), !data.isEmpty else { return false }
+            hash.update(data: data)
+            return true
+        }) {
+            try Task.checkCancellation()
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Estimated bytes for a custom model (uses the base variant's manifest sizes).
     static func estimatedBytes(forCustomBase variant: DiTVariant) -> Int64 {
         manifest(for: variant).reduce(0) { $0 + $1.bytes }
@@ -228,6 +298,21 @@ enum ModelDownloadError: LocalizedError {
             return "The model server returned HTTP \(code). Check the model source and try again."
         case .scriptRequired(let v):
             return "\(v.technicalName) requires script conversion. Run: python tools/convert_weights.py --variant \(v.rawValue)"
+        }
+    }
+}
+
+/// Why a hosted Core AI pack couldn't be added. The model files stay installed either way.
+enum CoreAIPackDownloadError: LocalizedError, Equatable {
+    case notPublished(DiTVariant)
+    case damaged
+
+    var errorDescription: String? {
+        switch self {
+        case .notPublished(let variant):
+            "The Core AI pack for the \(variant.modelName) isn’t available to download yet."
+        case .damaged:
+            "A Core AI pack file didn’t match the published copy. Download the pack again."
         }
     }
 }
