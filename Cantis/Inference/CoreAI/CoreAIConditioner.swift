@@ -65,21 +65,27 @@ actor CoreAIConditioner {
     }
 
     /// Each five-frame group has independent pooling, FSQ, and detokenization.
-    /// A trailing partial group is discarded as in the native cover path.
-    func coverHints(source: [Float]) async throws -> [Float] {
-        guard source.count.isMultiple(of: 64), source.count >= 5 * 64 else { throw ConditionError.invalidInput }
-        let frames = (source.count / (5 * 64)) * 5
+    /// Like upstream `tokenize()`, a trailing partial group is completed with the
+    /// model's silence latent, and the hints are cropped back to the source length.
+    func coverHints(source: [Float], silence: [Float]) async throws -> [Float] {
+        guard source.count.isMultiple(of: 64), !source.isEmpty, silence.count.isMultiple(of: 64), !silence.isEmpty else {
+            throw ConditionError.invalidInput
+        }
+        let sourceFrames = source.count / 64
+        let frames = (sourceFrames + 4) / 5 * 5
+        var padded = source
+        while padded.count < frames * 64 { padded.append(contentsOf: silence.prefix(frames * 64 - padded.count)) }
         let batchFrames = 40
         var hints: [Float] = []
         hints.reserveCapacity(frames * 64)
         for start in stride(from: 0, to: frames, by: batchFrames) {
             let end = min(frames, start + batchFrames)
-            var values = Array(source[(start * 64)..<(end * 64)])
+            var values = Array(padded[(start * 64)..<(end * 64)])
             values.append(contentsOf: repeatElement(0, count: (batchFrames - (end - start)) * 64))
             let input = NDArray(scalars: values, shape: [1, batchFrames, 64])
             try await append(coverFunction, ["source": input], length: batchFrames, width: 64, keep: end - start, to: &hints)
         }
-        return hints
+        return Array(hints.prefix(sourceFrames * 64))
     }
 
     private func positions(_ length: Int) -> NDArray {

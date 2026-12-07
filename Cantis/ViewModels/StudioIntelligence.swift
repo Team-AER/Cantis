@@ -25,6 +25,8 @@ import SwiftData
 @MainActor @Observable
 final class StudioIntelligence {
     let lyricDesk: LyricDesk
+    /// Takes a reimagined clip's sung words into the lyric sheet.
+    let clipLyrics = ClipLyricsListener()
     /// The artist behind cover sessions. It also reports what this Mac can do.
     let artist: CoverArtist
     private(set) var lyricAvailability = IntelligenceAvailability.available

@@ -4,20 +4,23 @@ import SwiftUI
 /// so the next step stays reachable with Style & lyrics or Advanced open.
 struct MobileComposeDock: View {
     let action: MobileComposeAction
-    let duration: MobilePreset
+    /// The take's length; zero until a clip is chosen for a take that follows it.
+    let seconds: Double
     let takesShortcut: Bool
     let run: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var summary: some View {
         HStack(spacing: 6) {
-            Text("\(duration.rawValue)s").monospacedDigit()
-            Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+            if seconds > 0 {
+                Text("\(Int(seconds.rounded()))s").monospacedDigit()
+                Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
             Text(action.modelName).foregroundStyle(.secondary)
         }
         .font(.subheadline.weight(.semibold))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(duration.rawValue) seconds, \(action.modelName) model")
+        .accessibilityLabel(seconds > 0 ? "\(Int(seconds.rounded())) seconds, \(action.modelName) model" : "\(action.modelName) model")
     }
 
     var body: some View {

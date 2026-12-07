@@ -1041,7 +1041,7 @@ private struct MobileLibraryTakeRow: View {
                     .font(.headline)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 HStack(spacing: 6) {
-                    Text(MobilePreviewControls.timeLabel(Double(run.preset.rawValue)))
+                    Text(MobilePreviewControls.timeLabel(run.takeSeconds))
                         .font(.caption.monospacedDigit())
                     if run.status != .complete {
                         Label(run.status.libraryTitle, systemImage: run.status.librarySymbol).font(.caption)

@@ -66,6 +66,7 @@
 		D5CB0000000000000000B001 /* LyricSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B001 /* LyricSheet.swift */; };
 		D5CB0000000000000000B002 /* IntelligenceIssue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B002 /* IntelligenceIssue.swift */; };
 		D5CB0000000000000000B003 /* LyricWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B003 /* LyricWriter.swift */; };
+		D5CB0000000000000000B0C1 /* ClipLyrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B0C1 /* ClipLyrics.swift */; };
 		D5CB0000000000000000B004 /* CoverConcept.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B004 /* CoverConcept.swift */; };
 		D5CB0000000000000000B005 /* CoverArtist.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B005 /* CoverArtist.swift */; };
 		D5CB0000000000000000B006 /* TakeCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B006 /* TakeCover.swift */; };
@@ -152,6 +153,7 @@
 		D5CA0000000000000000B001 /* LyricSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/LyricSheet.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B002 /* IntelligenceIssue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/IntelligenceIssue.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B003 /* LyricWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/LyricWriter.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000B0C1 /* ClipLyrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/ClipLyrics.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B004 /* CoverConcept.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverConcept.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B005 /* CoverArtist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverArtist.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B006 /* TakeCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/TakeCover.swift"; sourceTree = SOURCE_ROOT; };
@@ -271,6 +273,7 @@
 				D5CA0000000000000000B001 /* LyricSheet.swift */,
 				D5CA0000000000000000B002 /* IntelligenceIssue.swift */,
 				D5CA0000000000000000B003 /* LyricWriter.swift */,
+				D5CA0000000000000000B0C1 /* ClipLyrics.swift */,
 				D5CA0000000000000000B004 /* CoverConcept.swift */,
 				D5CA0000000000000000B005 /* CoverArtist.swift */,
 				D5CA0000000000000000B006 /* TakeCover.swift */,
@@ -494,6 +497,7 @@
 				D5CB0000000000000000B001 /* LyricSheet.swift in Sources */,
 				D5CB0000000000000000B002 /* IntelligenceIssue.swift in Sources */,
 				D5CB0000000000000000B003 /* LyricWriter.swift in Sources */,
+				D5CB0000000000000000B0C1 /* ClipLyrics.swift in Sources */,
 				D5CB0000000000000000B004 /* CoverConcept.swift in Sources */,
 				D5CB0000000000000000B005 /* CoverArtist.swift in Sources */,
 				D5CB0000000000000000B006 /* TakeCover.swift in Sources */,

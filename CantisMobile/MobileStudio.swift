@@ -365,7 +365,7 @@ final class MobileStudio {
         if let demo = MobileDemoRenderer.fromLaunchArguments() {
             if let issue = composition.validationIssue { message = issue; return }
             launch(composition) { request, destination, format, studio in
-                try await demo.render(request, preset: composition.duration, to: destination, format: format) {
+                try await demo.render(request, preset: composition.renderPreset, to: destination, format: format) {
                     await studio.record($0)
                 }
             }
@@ -386,7 +386,7 @@ final class MobileStudio {
         let renderer = MobileSFTRenderer(files: files, profile: composition.profile, compute: composition.compute,
                                          decoders: decoders)
         launch(composition) { request, destination, format, studio in
-            try await renderer.render(request, preset: composition.duration, to: destination, format: format,
+            try await renderer.render(request, preset: composition.renderPreset, to: destination, format: format,
                                       onSpecialization: { sample in await studio.recordSpecialization(sample) }) { event in
                 await studio.record(event)
             }
@@ -401,11 +401,12 @@ final class MobileStudio {
         let request = composition.request(seed: seed)
         let profile = composition.profile
         let compute = composition.compute
-        var run = RenderMeasurement(id: UUID(), started: Date(), preset: composition.duration,
+        var run = RenderMeasurement(id: UUID(), started: Date(), preset: composition.renderPreset,
                                     prompt: request.prompt, lyrics: request.lyrics, seed: seed,
                                     profile: profile, steps: request.numSteps, guidanceScale: request.cfgScale,
                                     decoderCompute: compute, pairedGuidance: profile.variant.respectsCFG,
                                     composition: composition)
+        run.seconds = request.duration
         let format = StoragePreferences.current.takes
         run.audioFileName = "track." + format.fileExtension
         let startTime = ProcessInfo.processInfo.systemUptime
@@ -418,7 +419,8 @@ final class MobileStudio {
                 try run.save()
                 history.insert(run, at: 0)
                 latestResultID = run.id
-                message = run.preset == .long ? "Try a 15-second take." : "Your brief is saved. Reopen Cantis to try this take again."
+                message = run.preset == .short ? "Your brief is saved. Reopen Cantis to try this take again."
+                    : composition.followsSource ? "Try a clip of 15 seconds or less." : "Try a 15-second take."
                 return
             }
             try run.save()

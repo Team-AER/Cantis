@@ -42,6 +42,9 @@ struct MobileModelFiles: Sendable {
 struct MobileSFTRenderer: Sendable {
     private struct AudioConditioning {
         var source: [Float]?
+        /// The source's own length, before silence fills the rest of the decoder's slot.
+        var sourceFrames: Int?
+        var sourceSamples: Int?
         var reference: [Float]?
     }
 
@@ -68,15 +71,18 @@ struct MobileSFTRenderer: Sendable {
         try Task.checkCancellation()
         await progress(.preparing(message: "Loading denoiser"))
         try Task.checkCancellation()
-        let latents = try await denoise(request, preset: preset, source: source, context: context,
+        var latents = try await denoise(request, preset: preset, source: source, context: context,
                                         conditioning: conditioning, onSpecialization: onSpecialization, progress: progress)
+        // A take from a clip is as long as the clip: the silence that filled the slot isn't decoded.
+        if let frames = audio.sourceFrames { latents = Array(latents.prefix(frames * MobileAudioGeometry.latentWidth)) }
         try Task.checkCancellation()
         await progress(.preparing(message: "Preparing audio decoder"))
         try Task.checkCancellation()
         let vae = try await makeCodec()
-        let pcm = try await vae.decode(latents) { ready, total in
+        var pcm = try await vae.decode(latents) { ready, total in
             await progress(.renderingAudio(frames: ready, totalFrames: total))
         }
+        if let samples = audio.sourceSamples { pcm = Array(pcm.prefix(samples * 2)) }
         try Task.checkCancellation()
         await progress(.saving)
         try Task.checkCancellation()
@@ -109,7 +115,7 @@ struct MobileSFTRenderer: Sendable {
                 throw NativeEngineError.generationFailed("Choose a source recording for this task.")
             }
             await progress(.preparing(message: "Reading the source recording"))
-            let clip = try MobileAudioGeometry.decode(url, preset: preset, padToPreset: true)
+            let clip = try MobileAudioGeometry.decode(url, preset: preset, padToPreset: false)
             if request.mode == .cover, clip.duration + 1 / Double(MobileAudioGeometry.sampleRate) < MobileAudioGeometry.coverMinimumSeconds {
                 throw NativeEngineError.generationFailed("Choose a source with at least 0.2 seconds of audio.")
             }
@@ -122,6 +128,8 @@ struct MobileSFTRenderer: Sendable {
             }
             await progress(.preparing(message: "Encoding the source recording"))
             audio.source = try await encode(clip, using: vae)
+            audio.sourceFrames = clip.latentFrames
+            audio.sourceSamples = clip.decodedSamples
         }
         if let url = request.referAudioURL {
             await progress(.preparing(message: "Reading the reference recording"))
@@ -158,10 +166,12 @@ struct MobileSFTRenderer: Sendable {
         switch mode {
         case .cover:
             guard let sourceAudio = audio.source else { throw MobileAudioError.invalidLatent }
-            source = try await model.coverHints(source: sourceAudio)
+            // The slot past the clip holds the model's silence, as upstream pads its tokenizer, never encoded zeros.
+            let filled = try MobileAudioGeometry.filled(sourceAudio, with: silence, frames: preset.frames)
+            source = try await model.coverHints(source: filled, silence: silence)
         case .repaint:
             guard let sourceAudio = audio.source else { throw MobileAudioError.invalidLatent }
-            source = sourceAudio
+            source = try MobileAudioGeometry.filled(sourceAudio, with: silence, frames: preset.frames)
         default:
             source = try MobileAudioGeometry.tiledLatent(silence, frames: preset.frames)
         }

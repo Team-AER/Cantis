@@ -154,9 +154,8 @@ private actor CoreAIMusicRenderer {
             if request.mode == .extract { timbre = try await tiled(encodeSource(request.referAudioURL), frames: 750) }
         case .cover:
             let encoded = try await encodeSource(request.sourceAudioURL)
-            let aligned = (encoded.count / (64 * 5)) * (64 * 5)
-            guard aligned > 0 else { throw NativeEngineError.generationFailed("Choose at least 0.2 seconds of audio for a cover.") }
-            source = try await conditioner.coverHints(source: Array(encoded.prefix(aligned)))
+            guard encoded.count >= 64 * 5 else { throw NativeEngineError.generationFailed("Choose at least 0.2 seconds of audio for a cover.") }
+            source = try await conditioner.coverHints(source: encoded, silence: silence)
             if let reference = request.referAudioURL { timbre = try await tiled(encodeSource(reference), frames: 750) }
         case .repaint:
             source = try await encodeSource(request.sourceAudioURL)

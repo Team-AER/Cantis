@@ -9,6 +9,9 @@ enum MusicRenderIO {
         return "# Languages\n\(lang)\n\n# Lyric\n\(lyrics)<|endoftext|>"
     }
 
+    /// Upstream `TASK_INSTRUCTIONS["text2music"]`. Other modes use `GenerationMode.taskInstruction`.
+    static let textToMusicInstruction = "Fill the audio semantic mask based on the given conditions:"
+
     /// Builds the `SFT_GEN_PROMPT` text input exactly as upstream
     /// (`acestep/constants.py:101-109` + `acestep/handler.py:_dict_to_meta_string` 920-944).
     ///
@@ -27,7 +30,7 @@ enum MusicRenderIO {
         prompt: String,
         tags: [String],
         duration: TimeInterval,
-        instruction: String = "Fill the audio semantic mask based on the given conditions:"
+        instruction: String = textToMusicInstruction
     ) -> String {
         var caption = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let tagsJoined = tags

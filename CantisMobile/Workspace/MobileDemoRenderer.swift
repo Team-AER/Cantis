@@ -64,7 +64,11 @@ struct MobileDemoRenderer: Sendable {
         try Task.checkCancellation()
         await progress(.saving)
         if savingSeconds > 0 { try await Task.sleep(for: .seconds(savingSeconds)) }
-        let pcm = Self.synthesize(seconds: preset.rawValue, seed: request.seed ?? 0)
+        var pcm = Self.synthesize(seconds: preset.rawValue, seed: request.seed ?? 0)
+        // Like a real take from a clip, the demo is as long as the clip rather than its slot.
+        if request.mode == .cover || request.mode == .repaint {
+            pcm = Array(pcm.prefix(Int(request.duration * Double(MobileAudioGeometry.sampleRate)) * 2))
+        }
         try Task.checkCancellation()
         try MusicRenderIO.writeTake(pcm: pcm, channels: 2, to: destination, sampleRate: MobileAudioGeometry.sampleRate,
                                     format: format)

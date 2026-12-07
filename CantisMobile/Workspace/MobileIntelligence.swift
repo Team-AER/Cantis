@@ -28,6 +28,8 @@ final class MobileIntelligence {
     static let coverEachTakeKey = "intelligence.coverEachTake"
 
     let writer: LyricWriter
+    /// Takes a reimagined clip's sung words into the lyric sheet.
+    let clipLyrics = ClipLyricsListener()
     /// The take page's cover desk.
     let artist: CoverArtist
     /// Covers for new takes, drawn while they render.
@@ -160,7 +162,7 @@ final class MobileIntelligence {
     func lyricBrief(for draft: MobileComposition, pendingTag: String = "") -> LyricBrief {
         var tags = draft.tags
         tags += MobileComposition.tagEntries(in: pendingTag).filter { !tags.contains($0) }
-        return LyricBrief(description: draft.wordsBrief, tags: tags, seconds: Double(draft.duration.rawValue),
+        return LyricBrief(description: draft.wordsBrief, tags: tags, seconds: draft.takeSeconds,
                           existingLyrics: draft.lyrics)
     }
 

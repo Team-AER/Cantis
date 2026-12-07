@@ -22,6 +22,18 @@ final class MobileStudioTests: XCTestCase {
         }
     }
 
+    func testClipLatentsFillTheSlotWithSilence() throws {
+        let clip = [Float](repeating: 2, count: 3 * 64)
+        let silence = (0..<(2 * 64)).map(Float.init)
+        let filled = try MobileAudioGeometry.filled(clip, with: silence, frames: 6)
+        XCTAssertEqual(filled.count, 6 * 64)
+        XCTAssertEqual(Array(filled.prefix(3 * 64)), clip)
+        // The silence latent repeats from its start, as upstream tiles it.
+        XCTAssertEqual(Array(filled[(3 * 64)..<(5 * 64)]), silence)
+        XCTAssertEqual(Array(filled.suffix(64)), Array(silence.prefix(64)))
+        XCTAssertThrowsError(try MobileAudioGeometry.filled(clip, with: silence, frames: 2))
+    }
+
     func testShortRecordingKeepsItsOriginalAndSurvivesDraftRelaunch() async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -41,6 +53,10 @@ final class MobileStudioTests: XCTestCase {
         XCTAssertEqual(recordings.map(\.originalName), ["Test piano.caf"])
         let copy = try XCTUnwrap(studio.draft.source?.url)
         XCTAssertNotEqual(copy, source)
+        // A take from a clip uses the smallest slot that holds it and is as long as the clip.
+        XCTAssertEqual(studio.draft.renderPreset, .short)
+        XCTAssertEqual(studio.draft.takeSeconds, 0.25, accuracy: 0.002)
+        XCTAssertEqual(studio.draft.request(seed: 1).duration, 0.25, accuracy: 0.002)
         let reopened = MobileStudio(defaults: defaults, libraryStore: library)
         XCTAssertEqual(reopened.draft.source?.url, copy)
         for preset in MobilePreset.allCases {

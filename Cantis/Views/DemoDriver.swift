@@ -193,7 +193,7 @@ enum DemoDriver {
     @MainActor private static func driveIntelligence(_ intelligence: StudioIntelligence, draft: GenerationViewModel,
                                                      sidebar: SidebarViewModel, history: HistoryViewModel,
                                                      context: ModelContext) async {
-        let lyricFlags = ["--ui-demo-write-lyrics", "--ui-demo-instrumental", "--ui-demo-lyrics-open"]
+        let lyricFlags = ["--ui-demo-write-lyrics", "--ui-demo-instrumental", "--ui-demo-lyrics-open", "--ui-demo-clip-lyrics"]
         let coverFlags = ["--ui-demo-cover", "--ui-demo-remove-cover", "--ui-demo-cover-new-takes", "--ui-demo-cover-gallery"]
         guard (lyricFlags + coverFlags).contains(where: has) else { return }
         _ = await waitFor(8) { intelligence.coverCapability != .unknown }
@@ -207,6 +207,14 @@ enum DemoDriver {
             sidebar.selectedSection = .generate
             draft.prompt = "Glassy arpeggios over a slow tape-warped pad, no vocals"
             draft.tags = ["ambient", "instrumental"]
+            draft.lyrics = ""
+            intelligence.lyricDesk.requestOpen()
+        } else if let path = value(after: "--ui-demo-clip-lyrics") {
+            // `--ui-demo-clip-lyrics <audio file>`: reimagine that clip with an empty lyric sheet.
+            sidebar.selectedSection = .generate
+            draft.mode = .cover
+            draft.sourceAudioURL = URL(filePath: path)
+            draft.prompt = "Warm acoustic folk, brushed drums"
             draft.lyrics = ""
             intelligence.lyricDesk.requestOpen()
         } else if has("--ui-demo-lyrics-open") {

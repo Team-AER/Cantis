@@ -57,7 +57,20 @@ struct MobileComposition: Codable, Sendable {
         return nil
     }
 
-    var usableSourceDuration: Double { min(source?.duration ?? 0, Double(duration.rawValue)) }
+    /// Whether the take follows its source clip's length instead of the chosen length.
+    var followsSource: Bool { mode == .cover || mode == .repaint }
+
+    /// The decoder slot for this take. A take from a clip uses the smallest slot that holds it.
+    var renderPreset: MobilePreset {
+        guard followsSource else { return duration }
+        let short = Double(MobilePreset.short.rawValue) + 1 / Double(MobileAudioGeometry.sampleRate)
+        return (source?.duration ?? 0) <= short ? .short : .long
+    }
+
+    var usableSourceDuration: Double { min(source?.duration ?? 0, Double(renderPreset.rawValue)) }
+
+    /// How long the take will be: the clip's usable length for cover and repaint, otherwise the chosen length.
+    var takeSeconds: Double { followsSource ? usableSourceDuration : Double(duration.rawValue) }
 
     var repaintRange: RepaintRange? {
         guard let start = Self.seconds(repaintStart), let end = Self.seconds(repaintEnd),
@@ -114,7 +127,7 @@ struct MobileComposition: Codable, Sendable {
     }
 
     func request(seed: Int) -> GenerationParameters {
-        GenerationParameters(prompt: prompt, lyrics: lyrics, tags: tags, duration: Double(duration.rawValue),
+        GenerationParameters(prompt: prompt, lyrics: lyrics, tags: tags, duration: takeSeconds,
                              variance: 0.5, seed: seed, mode: mode, variant: profile.variant, numSteps: profile.steps,
                              scheduleShift: Double(scheduleShift),
                              cfgScale: profile.variant.respectsCFG ? guidance : profile.variant.defaultCfgScale,
@@ -125,17 +138,14 @@ struct MobileComposition: Codable, Sendable {
     }
 
     func inputPolicy(for audio: MobileAudioInput, isReference: Bool) -> String {
-        let length = Double(duration.rawValue)
+        let length = renderPreset.rawValue
         if isReference {
-            return "Use up to the first \(duration.rawValue) seconds as a reference. The excerpt repeats as needed for sound matching."
+            return "Use up to the first \(length) seconds as a reference. The excerpt repeats as needed for sound matching."
         }
-        if audio.duration > length {
-            return "Use the first \(duration.rawValue) seconds of this recording."
+        if audio.duration > Double(MobilePreset.long.rawValue) {
+            return "The take uses the first \(MobilePreset.long.rawValue) seconds of this recording. The rest isn’t included."
         }
-        if audio.duration < length {
-            return "Extend the recording with silence to \(duration.rawValue) seconds."
-        }
-        return "Use the full \(duration.rawValue)-second recording."
+        return "The take matches this recording’s length."
     }
 
     static func display(_ value: Double) -> String {

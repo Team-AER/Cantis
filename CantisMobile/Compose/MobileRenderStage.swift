@@ -114,7 +114,7 @@ struct MobileRenderStage: View {
                     .font(.system(compact ? .title : .largeTitle, design: .serif).italic())
                     .lineLimit(typeSize.isAccessibilitySize ? 6 : 4)
                     .fixedSize(horizontal: false, vertical: true)
-                Label("\(run.preset.rawValue) seconds", systemImage: "clock")
+                Label("\(Int(run.takeSeconds.rounded())) seconds", systemImage: "clock")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

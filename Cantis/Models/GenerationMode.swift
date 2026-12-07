@@ -59,5 +59,16 @@ enum GenerationMode: String, Codable, CaseIterable, Identifiable, Sendable {
         self == .repaint
     }
 
+    /// The task line ACE-Step v1.5 was trained with for this mode (`acestep/constants.py`, `TASK_INSTRUCTIONS`).
+    /// "Match a clip’s sound" is text-to-music with a timbre reference, not upstream's stem extraction,
+    /// so it keeps the text-to-music line. Instrument layers use `InstrumentLayer.instruction`.
+    var taskInstruction: String {
+        switch self {
+        case .cover: "Generate audio semantic tokens based on the given conditions:"
+        case .repaint: "Repaint the mask area based on the given conditions:"
+        case .text2music, .text2musicLM, .extract, .instrumentLayer: MusicRenderIO.textToMusicInstruction
+        }
+    }
+
     static var studioModes: [Self] { allCases.filter { $0.isImplemented && $0 != .instrumentLayer } }
 }

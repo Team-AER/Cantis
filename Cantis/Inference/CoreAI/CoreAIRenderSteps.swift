@@ -5,13 +5,9 @@ import Foundation
 enum CoreAIRenderSteps {
     static func encode(_ request: GenerationParameters, tokenizer: Qwen3Tokenizer,
                        text: CoreAITextEncoder) async throws -> ([Float], [Float16]) {
-        let caption: String
-        if request.mode == .instrumentLayer, let layer = request.instrumentLayer {
-            caption = MusicRenderIO.formatTextPrompt(prompt: request.prompt, tags: request.tags,
-                                                    duration: request.duration, instruction: layer.instruction)
-        } else {
-            caption = MusicRenderIO.formatTextPrompt(prompt: request.prompt, tags: request.tags, duration: request.duration)
-        }
+        let instruction = request.mode == .instrumentLayer ? request.instrumentLayer?.instruction : nil
+        let caption = MusicRenderIO.formatTextPrompt(prompt: request.prompt, tags: request.tags, duration: request.duration,
+                                                     instruction: instruction ?? request.mode.taskInstruction)
         let words = request.lyrics.trimmingCharacters(in: .whitespacesAndNewlines)
         let instrumental = request.mode == .instrumentLayer && request.instrumentLayer != .vocals
         let defaultLyrics = instrumental ? "[Instrumental]" : "[verse]\n\n[chorus]"

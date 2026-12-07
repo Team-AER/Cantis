@@ -57,6 +57,12 @@ struct LyricPenBar: View {
 
     private var desk: LyricDesk { intelligence.lyricDesk }
     private var serving: Bool { desk.serves(draft) }
+    private var clip: ClipLyricsListener { intelligence.clipLyrics }
+    /// A reimagined clip whose words can fill the empty sheet.
+    private var clipSource: URL? {
+        guard draft.mode == .cover, draft.lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return draft.sourceAudioURL
+    }
     private var writing: Bool { serving && desk.isWriting }
     /// Another draft's lyrics are being written; this pen waits for them.
     private var waiting: Bool { !desk.canStart(for: draft) }
@@ -68,6 +74,11 @@ struct LyricPenBar: View {
     /// Identifies what the bar shows, so it cross-fades rather than snaps.
     private var face: String {
         if writing { return "writing" }
+        switch clip.state {
+        case .working: return "clip"
+        case .failed: return "clip-issue"
+        case .idle: break
+        }
         switch tools {
         case .hidden: return "hidden"
         case .unavailable(let issue): return "unavailable." + issue.kind.rawValue
@@ -114,7 +125,16 @@ struct LyricPenBar: View {
 
     @ViewBuilder private var actions: some View {
         HStack(spacing: 16) {
-            if writing {
+            if clip.isWorking {
+                Button {
+                    clip.stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                .buttonStyle(LyricPenButtonStyle())
+                .help("Stop listening to the clip")
+                .transition(.opacity)
+            } else if writing {
                 Button {
                     desk.stop()
                 } label: {
@@ -136,6 +156,18 @@ struct LyricPenBar: View {
                 .accessibilityIdentifier("write-lyrics")
                 .onHover(perform: reach)
                 .transition(.opacity)
+                if let clipSource {
+                    Button {
+                        takeWords(from: clipSource)
+                    } label: {
+                        Label("From the clip", systemImage: "waveform")
+                    }
+                    .buttonStyle(LyricPenButtonStyle())
+                    .disabled(waiting)
+                    .help("Write down the words sung in the clip, so the new take sings them")
+                    .accessibilityIdentifier("lyrics-from-clip")
+                    .transition(.opacity)
+                }
                 if !draft.lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Menu {
                         ForEach(LyricRefinement.allCases) { refinement in
@@ -174,11 +206,45 @@ struct LyricPenBar: View {
         }
     }
 
+    /// Fills the empty sheet with the clip's sung words as one undoable change.
+    private func takeWords(from url: URL) {
+        let undoManager = undoManager
+        clip.listen(to: url) { [draft] lyrics in
+            // Only the draft that asked, still reimagining the same clip, with its sheet still empty.
+            guard draft.mode == .cover, draft.sourceAudioURL == url,
+                  draft.lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            Self.setLyrics(lyrics, on: draft, undoManager: undoManager)
+            AccessibilityNotification.Announcement("Lyrics taken from the clip.").post()
+        }
+    }
+
+    /// Sets the lyrics as an undoable change whose undo can itself be redone.
+    private static func setLyrics(_ lyrics: String, on draft: GenerationViewModel, undoManager: UndoManager?) {
+        let before = draft.lyrics
+        draft.lyrics = lyrics
+        undoManager?.registerUndo(withTarget: draft) { [weak undoManager] draft in
+            setLyrics(before, on: draft, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Lyrics from the Clip")
+    }
+
     // MARK: Note
 
     @ViewBuilder private var note: some View {
         Group {
-            if writing {
+            if case .working(let stage) = clip.state {
+                Text(stage.words)
+                    .foregroundStyle(StudioPalette.ink)
+                    .contentTransition(.opacity)
+            } else if case .failed(let message) = clip.state {
+                HStack(spacing: 8) {
+                    Text(message).foregroundStyle(.secondary)
+                    Button("Dismiss") { clip.dismiss() }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(StudioPalette.ink)
+                }
+            } else if writing {
                 Text(LyricDeskCopy.progress(desk.writer.sheet))
                     .foregroundStyle(StudioPalette.ink)
                     .contentTransition(.opacity)

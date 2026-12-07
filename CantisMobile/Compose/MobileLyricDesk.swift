@@ -37,6 +37,14 @@ struct MobileLyricDesk: View {
     private var available: Bool { intelligence?.lyricAvailability == .available }
     private var instrumental: Bool { brief?.isInstrumental ?? false }
     private var hasLines: Bool { LyricSheet(parsing: studio.draft.lyrics).lineCount > 0 }
+    private var clip: ClipLyricsListener? { intelligence?.clipLyrics }
+    /// A reimagined clip whose sung words can fill the empty sheet.
+    private var clipSource: URL? {
+        guard studio.draft.mode == .cover, !hasLines, !writing, inkPhase == nil,
+              let source = studio.draft.source, source.isAvailable else { return nil }
+        return source.url
+    }
+    private var clipState: ClipLyricsListener.State { clip?.state ?? .idle }
     private var showsTools: Bool {
         eligible && available && !writing && inkPhase == nil && !instrumental
             && (hasLines || intelligence?.canUndoLyrics == true)
@@ -54,9 +62,13 @@ struct MobileLyricDesk: View {
                 note
                     .transition(.opacity)
             }
+            clipNote
+                .transition(.opacity)
         }
         .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: showsTools)
         .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: noteKey)
+        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: clipState)
+        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: clipSource)
         .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: writing)
         .sensoryFeedback(.impact(weight: .light), trigger: writing) { _, now in now }
         .sensoryFeedback(.success, trigger: inkPhase) { old, new in old == .finished && new == nil && writer?.state == .finished }
@@ -70,12 +82,16 @@ struct MobileLyricDesk: View {
             HStack(alignment: .center, spacing: 12) {
                 title
                 Spacer(minLength: 8)
+                clipAction
                 action
             }
-            // At large text sizes the action takes a row of its own under the title.
+            // At large text sizes the actions take a row of their own under the title.
             VStack(alignment: .leading, spacing: 8) {
                 title
-                action
+                HStack(spacing: 8) {
+                    clipAction
+                    action
+                }
             }
         }
     }
@@ -114,6 +130,78 @@ struct MobileLyricDesk: View {
                 }
             }
             .buttonStyle(MobileIntelligenceButtonStyle(active: writing))
+        }
+    }
+
+    @ViewBuilder private var clipAction: some View {
+        if let clip {
+            Group {
+                if clip.isWorking {
+                    Button {
+                        clip.stop()
+                    } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                    }
+                    .accessibilityHint("Stops listening to the clip.")
+                    .accessibilityIdentifier("lyrics-clip-stop")
+                } else if let clipSource {
+                    Button {
+                        focus.wrappedValue = nil
+                        takeWords(from: clipSource, using: clip)
+                    } label: {
+                        Label("From the clip", systemImage: "waveform")
+                    }
+                    .accessibilityHint("Writes down the words sung in the clip, so the new take sings them.")
+                    .accessibilityIdentifier("lyrics-from-clip")
+                }
+            }
+            .buttonStyle(MobileIntelligenceButtonStyle(active: clip.isWorking))
+            .transition(.opacity)
+        }
+    }
+
+    /// Fills the empty sheet with the clip's sung words as one change on the scene's undo history.
+    private func takeWords(from url: URL, using clip: ClipLyricsListener) {
+        let undoManager = undoManager
+        clip.listen(to: url) { [studio] lyrics in
+            // Only a draft still reimagining the same clip, with its sheet still empty.
+            guard studio.draft.mode == .cover, studio.draft.source?.url == url,
+                  LyricSheet(parsing: studio.draft.lyrics).lineCount == 0 else { return }
+            Self.setLyrics(lyrics, on: studio, undoManager: undoManager)
+            AccessibilityNotification.Announcement("Lyrics taken from the clip.").post()
+        }
+    }
+
+    /// Sets the draft's lyrics as an undoable change whose undo can itself be redone.
+    private static func setLyrics(_ lyrics: String, on studio: MobileStudio, undoManager: UndoManager?) {
+        let before = studio.draft.lyrics
+        studio.draft.lyrics = lyrics
+        undoManager?.registerUndo(withTarget: studio) { [weak undoManager] studio in
+            setLyrics(before, on: studio, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Lyrics from the Clip")
+    }
+
+    @ViewBuilder private var clipNote: some View {
+        switch clipState {
+        case .idle:
+            EmptyView()
+        case .working(let stage):
+            Text(stage.words)
+                .font(.footnote)
+                .foregroundStyle(StudioPalette.ink)
+                .accessibilityIdentifier("lyrics-clip-progress")
+        case .failed(let message):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Dismiss") { clip?.dismiss() }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(StudioPalette.ink)
+                    .buttonStyle(.plain)
+            }
         }
     }
 

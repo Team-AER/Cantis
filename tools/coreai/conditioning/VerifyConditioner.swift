@@ -54,8 +54,9 @@ struct VerifyConditioner {
         try check("text", Array(packed.suffix(text.count * 2)), Array(reference.suffix(text.count * 2)), tolerance: 0.001)
         let none = try await encoder.condition(text: [], lyricEmbeddings: [], timbre: [])
         try check("null", none, try read("null.f32", as: Float.self), tolerance: 0)
-        let source = try read("source.f32", as: Float.self)
-        let hints = try await encoder.coverHints(source: source)
+        // The reference covers the first nine whole groups, so no silence padding is read.
+        let source = Array(try read("source.f32", as: Float.self).prefix(45 * 64))
+        let hints = try await encoder.coverHints(source: source, silence: [Float](repeating: 0, count: 64))
         try check("cover", hints, try read("cover.f32", as: Float.self), tolerance: 0.001)
     }
 }

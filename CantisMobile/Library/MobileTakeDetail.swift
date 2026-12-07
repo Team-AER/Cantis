@@ -474,7 +474,7 @@ struct MobileTakeDetail: View {
             VStack(alignment: .leading, spacing: 23) {
                 title(jacket: showsJacket, wide: wide)
                 if hasPlayableAudio {
-                    MobilePreviewControls(player: player, url: run.audio, nominalDuration: Double(run.preset.rawValue),
+                    MobilePreviewControls(player: player, url: run.audio, nominalDuration: run.takeSeconds,
                                           playbackEnabled: playbackEnabled)
                 }
                 if run.status != .complete || !hasPlayableAudio {
@@ -614,7 +614,7 @@ struct MobileTakeDetail: View {
                 Label(run.status.libraryTitle, systemImage: run.status.librarySymbol)
                 Text(run.started, format: .dateTime.year().month(.abbreviated).day().hour().minute())
                     .foregroundStyle(.secondary)
-                LabeledContent("Length", value: "\(run.preset.rawValue) seconds")
+                LabeledContent("Length", value: "\(Int(run.takeSeconds.rounded())) seconds")
                 Button(isFavorite ? "Remove from favorites" : "Add to favorites",
                        systemImage: isFavorite ? "star.fill" : "star", action: saveFavorite)
                     .disabled(savingFavorite)

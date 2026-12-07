@@ -244,7 +244,7 @@ struct MobileComposeView: View {
                         .background(StudioPalette.backdrop, in: Capsule())
                 }
                 if showsDock {
-                    MobileComposeDock(action: action, duration: studio.draft.duration, takesShortcut: !isPresenting,
+                    MobileComposeDock(action: action, seconds: studio.draft.takeSeconds, takesShortcut: !isPresenting,
                                       run: performPrimaryAction)
                         .transition(MobileStatusPillMotion.transition(reduceMotion: reduceMotion))
                 }
@@ -493,14 +493,15 @@ struct MobileComposeView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 ViewThatFits(in: .horizontal) {
+                    // A take from a clip is as long as the clip, so only sound matching chooses a length.
                     HStack(spacing: 8) {
                         modePicker.fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 0)
-                        durationGroup
+                        if !studio.draft.followsSource { durationGroup }
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         modePicker
-                        durationGroup
+                        if !studio.draft.followsSource { durationGroup }
                     }
                 }
                 let mode = studio.draft.mode
@@ -746,10 +747,9 @@ struct MobileComposeView: View {
                     }
                 }
                 if input.isAvailable {
-                    let selectedDuration = Double(studio.draft.duration.rawValue)
-                    let available = min(input.duration, selectedDuration)
+                    let available = min(input.duration, Double(studio.draft.renderPreset.rawValue))
                     MobileComposeWaveform(waveforms: waveforms, input: input,
-                                          duration: slot == .source ? selectedDuration : available,
+                                          duration: available,
                                           previewDuration: available,
                                           range: supportsRange ? studio.draft.editableRepaintRange : nil) { range in
                         editing = nil

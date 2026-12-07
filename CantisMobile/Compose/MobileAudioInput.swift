@@ -70,8 +70,8 @@ enum MobileAudioGeometry {
         var latentFrames: Int { pcm.count / (samplesPerFrame * 2) }
     }
 
-    /// Read up to the chosen duration from the recording. Source clips use the full
-    /// decoder geometry. References use only their available codec frames.
+    /// Read up to the chosen duration from the recording. `padToPreset` fills the rest
+    /// of the slot with zeros; without it the clip keeps only its own codec frames.
     static func decode(_ url: URL, preset: MobilePreset, padToPreset: Bool) throws -> Clip {
         guard url.isFileURL else { throw MobileAudioError.unsupported }
         let file = try AVAudioFile(forReading: url)
@@ -166,6 +166,18 @@ enum MobileAudioGeometry {
         var result: [Float] = []
         result.reserveCapacity(count)
         while result.count < count { result.append(contentsOf: source.prefix(count - result.count)) }
+        return result
+    }
+
+    /// The clip's latents followed by the silence latent, filling a decoder slot of `frames`.
+    static func filled(_ source: [Float], with silence: [Float], frames: Int) throws -> [Float] {
+        guard !source.isEmpty, source.count.isMultiple(of: latentWidth), source.count <= frames * latentWidth,
+              !silence.isEmpty, silence.count.isMultiple(of: latentWidth) else { throw MobileAudioError.invalidLatent }
+        var result = source
+        result.reserveCapacity(frames * latentWidth)
+        while result.count < frames * latentWidth {
+            result.append(contentsOf: silence.prefix(frames * latentWidth - result.count))
+        }
         return result
     }
 

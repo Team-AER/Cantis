@@ -27,6 +27,10 @@ struct RenderMeasurement: Codable, Identifiable, Sendable {
     let pairedGuidance: Bool?
     var composition: MobileComposition?
     var specializations: [DecoderSpecialization]?
+    /// The take's own length. A take from a clip is as long as the clip; older reports decode as nil and were
+    /// as long as their preset.
+    var seconds: Double?
+    var takeSeconds: Double { seconds ?? Double(preset.rawValue) }
     var renderProfile: MobileRenderProfile { profile ?? .sft }
     var mode: GenerationMode { composition?.mode ?? .text2music }
     private(set) var systemVersion = ProcessInfo.processInfo.operatingSystemVersionString

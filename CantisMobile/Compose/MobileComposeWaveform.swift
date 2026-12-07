@@ -15,7 +15,7 @@ final class MobileComposeWaveforms {
         let inputs = [draft.selectedAudio, draft.mode == .cover ? draft.coverReference : nil]
         return Set(inputs.compactMap { input in
             guard let input, input.isAvailable else { return nil }
-            return Request(url: input.url, duration: min(input.duration, Double(draft.duration.rawValue)))
+            return Request(url: input.url, duration: min(input.duration, Double(draft.renderPreset.rawValue)))
         })
     }
 
