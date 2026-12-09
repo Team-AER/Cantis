@@ -3,20 +3,65 @@ import Foundation
 #if canImport(CoreAI)
 @available(macOS 27.0, iOS 27.0, *)
 enum CoreAIRenderSteps {
+    /// What a cover switches to once it stops following its clip (upstream's "non-cover" branch): the conditioning
+    /// built from the brief with the text-to-music task line, and context latents made from the silence latent.
+    struct CoverRelease: Sendable {
+        let context: [Float]
+        let conditioning: ([Float], [Float]?)
+    }
+
     static func encode(_ request: GenerationParameters, tokenizer: Qwen3Tokenizer,
                        text: CoreAITextEncoder) async throws -> ([Float], [Float16]) {
         let instruction = request.mode == .instrumentLayer ? request.instrumentLayer?.instruction : nil
-        let caption = MusicRenderIO.formatTextPrompt(prompt: request.prompt, tags: request.tags, duration: request.duration,
-                                                     instruction: instruction ?? request.mode.taskInstruction)
+        let captionHidden = try await encodeCaption(request, instruction: instruction ?? request.mode.taskInstruction,
+                                                    tokenizer: tokenizer, text: text)
         let words = request.lyrics.trimmingCharacters(in: .whitespacesAndNewlines)
         let instrumental = request.mode == .instrumentLayer && request.instrumentLayer != .vocals
         let defaultLyrics = instrumental ? "[Instrumental]" : "[verse]\n\n[chorus]"
         let lyrics = MusicRenderIO.formatLyrics(lyrics: words.isEmpty ? defaultLyrics : words, language: request.language)
-        let captionIDs = MusicRenderIO.clampTokenLength(tokenizer.encode(caption), max: 256)
         let lyricIDs = MusicRenderIO.clampTokenLength(tokenizer.encode(lyrics), max: 2048)
-        let captionHidden = try await text.encode(captionIDs)
         let lyricEmbeddings = try await text.embed(lyricIDs)
         return (captionHidden, lyricEmbeddings)
+    }
+
+    /// The brief's caption, metas and the given task line through the text encoder.
+    static func encodeCaption(_ request: GenerationParameters, instruction: String, tokenizer: Qwen3Tokenizer,
+                              text: CoreAITextEncoder) async throws -> [Float] {
+        let caption = MusicRenderIO.formatTextPrompt(prompt: request.prompt, tags: request.tags, duration: request.duration,
+                                                     instruction: instruction)
+        let captionIDs = MusicRenderIO.clampTokenLength(tokenizer.encode(caption), max: 256)
+        return try await text.encode(captionIDs)
+    }
+
+    /// True when a cover stops following its clip before the last step, so the render needs a `CoverRelease`.
+    static func releasesCover(_ request: GenerationParameters) -> Bool {
+        request.mode == .cover && request.coverStrength.isFinite && request.coverStrength < 1
+    }
+
+    /// Upstream `non_cover_text_hidden_states`: the same caption and metas under the text-to-music task line
+    /// (`conditioning_text.py`, `DEFAULT_DIT_INSTRUCTION`), with the brief's lyrics and the same reference timbre.
+    /// Call it while the text encoder and conditioner are loaded.
+    static func coverRelease(_ request: GenerationParameters, variant: DiTVariant, tokenizer: Qwen3Tokenizer,
+                             text: CoreAITextEncoder, lyricEmbeddings: [Float16], timbre: [Float],
+                             conditioner: CoreAIConditioner, context: [Float]) async throws -> CoverRelease {
+        let caption = try await encodeCaption(request, instruction: MusicRenderIO.textToMusicInstruction,
+                                              tokenizer: tokenizer, text: text)
+        let conditioning = try await condition(variant: variant, text: (caption, lyricEmbeddings), timbre: timbre,
+                                               conditioner: conditioner)
+        return CoverRelease(context: context, conditioning: conditioning)
+    }
+
+    /// The decoder's context: each latent frame followed by a mask of ones, as upstream `prepare_condition` builds it
+    /// for text-to-music and covers.
+    static func context(for source: [Float]) -> [Float] {
+        var context = [Float]()
+        context.reserveCapacity(source.count * 2)
+        let maskChannels = [Float](repeating: 1, count: 64)
+        for start in stride(from: 0, to: source.count - source.count % 64, by: 64) {
+            context.append(contentsOf: source[start..<(start + 64)])
+            context.append(contentsOf: maskChannels)
+        }
+        return context
     }
 
     static func condition(variant: DiTVariant, text: ([Float], [Float16]),
@@ -32,10 +77,11 @@ enum CoreAIRenderSteps {
     }
 
     static func sample(_ request: GenerationParameters, variant: DiTVariant, decoder: CoreAIDecoder,
-                       source: [Float], context: [Float], conditioning: ([Float], [Float]?),
+                       source: [Float], context: [Float], conditioning: ([Float], [Float]?), release: CoverRelease? = nil,
                        progress: @Sendable (GenerationProgress) async -> Void) async throws -> [Float] {
         let frames = source.count / 64
-        let (hidden, unconditioned) = conditioning
+        var (hidden, unconditioned) = conditioning
+        var context = context
         // The conditioner supplies the same learned null token at every unconditional position.
         let nullToken = decoder.usesPairedGuidance ? unconditioned.map { Array($0.prefix(2048)) } : nil
         let schedule = try buildFlowSchedule(numSteps: request.numSteps, maxSteps: variant.maxNumSteps, shift: request.scheduleShift)
@@ -45,8 +91,18 @@ enum CoreAIRenderSteps {
         let repaint = request.mode == .repaint
         let mask = repaint ? RepaintEnvelope(ranges: request.repaintMaskRanges, frames: frames, fade: request.repaintCrossfadeFrames) : nil
         let cutoff = Int((Double(schedule.count) * request.repaintInjectionRatio).rounded())
+        // Upstream follows the clip for the first `cover_steps` steps, then switches once to the non-cover branch.
+        let coverSteps = release == nil ? schedule.count
+            : MusicRenderIO.coverSteps(total: schedule.count, strength: request.coverStrength)
+        if let release, release.context.count != context.count || (release.conditioning.1 == nil) != (unconditioned == nil) {
+            throw NativeEngineError.generationFailed("The cover’s text-to-music conditioning doesn’t match the clip’s.")
+        }
         for (index, t) in schedule.enumerated() {
             try Task.checkCancellation()
+            if let release, index == coverSteps {
+                (hidden, unconditioned) = release.conditioning
+                context = release.context
+            }
             let prediction = try await decoder.predictions(latent: state, context: context, conditioning: hidden,
                 nullToken: nullToken, timestep: t, frames: frames, conditionTokens: hidden.count / 2048)
             var velocity = prediction.conditional

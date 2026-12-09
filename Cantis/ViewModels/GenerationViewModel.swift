@@ -47,9 +47,24 @@ final class GenerationViewModel {
     var cfgScale: Double
     var referAudioURL: URL?
     var sourceAudioURL: URL? {
-        didSet { sourceDuration = sourceAudioURL.flatMap(Self.audioDuration) }
+        didSet {
+            sourceDuration = sourceAudioURL.flatMap(Self.audioDuration)
+            // Any other clip is not that recording any more; `useRecording` sets the link after the clip.
+            if sourceAudioURL != oldValue { sourceRecordingID = nil }
+        }
     }
     private(set) var sourceDuration: TimeInterval?
+    /// The library recording the source clip is, or was cut from. Saved on the take as `sourceRecordingID`.
+    private(set) var sourceRecordingID: UUID?
+    /// How closely a reimagined take follows its clip. Read only in cover mode.
+    var coverFollow = CoverFollow.standard
+
+    /// Makes `clip` the source, remembering it as library recording `id`: the recording's own file, or the part of
+    /// it the musician kept (see `ClipTrim`).
+    func useRecording(_ id: UUID, clip: URL) {
+        sourceAudioURL = clip
+        sourceRecordingID = id
+    }
 
     var trackLength: TimeInterval? {
         mode.requiresSourceAudio ? sourceDuration : duration
@@ -262,8 +277,10 @@ final class GenerationViewModel {
             referAudioURL: referAudioURL,
             sourceAudioURL: sourceAudioURL,
             instrumentLayer: mode == .instrumentLayer ? instrumentLayer : nil,
-            repaintMaskRanges: mode == .repaint ? repaintRanges : []
+            repaintMaskRanges: mode == .repaint ? repaintRanges : [],
+            coverStrength: mode == .cover ? coverFollow.strength : 1
         )
+        let recordingID = mode.requiresSourceAudio ? sourceRecordingID : nil
 
         log.info("Starting \(mode.rawValue) generation for \(duration) seconds", category: .generation)
         renderSleeve = RenderSleeve(title: request.prompt, tags: request.tags)
@@ -316,6 +333,7 @@ final class GenerationViewModel {
                             audioFilePath: Self.storedPath(for: audioURL),
                             format: audioURL.pathExtension.lowercased()
                         )
+                        track.sourceRecordingID = recordingID
                         track.soundID = sound?.id
                         track.soundName = sound?.name
                         track.soundVersionID = sound?.versionID

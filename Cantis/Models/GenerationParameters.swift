@@ -45,6 +45,10 @@ struct GenerationParameters: Codable, Hashable, Sendable {
     var repaintMaskRanges: [RepaintRange]
     var repaintCrossfadeFrames: Int
     var repaintInjectionRatio: Double
+    /// How much of the denoising a cover spends following its source clip: upstream ACE-Step's
+    /// `audio_cover_strength`. At 1 every step follows the clip; below it, the first `Int(steps × strength)` steps
+    /// do and the rest are conditioned as text-to-music. Read only in cover mode. See `CoverFollow`.
+    var coverStrength: Double
 
     static let `default` = GenerationParameters(
         prompt: "chill lofi piano",
@@ -71,6 +75,7 @@ struct GenerationParameters: Codable, Hashable, Sendable {
         case mode, numSteps, scheduleShift, cfgScale
         case referAudioURL, sourceAudioURL, instrumentLayer
         case repaintMaskRanges, repaintCrossfadeFrames, repaintInjectionRatio
+        case coverStrength
     }
 
     init(
@@ -91,7 +96,8 @@ struct GenerationParameters: Codable, Hashable, Sendable {
         instrumentLayer: InstrumentLayer? = nil,
         repaintMaskRanges: [RepaintRange] = [],
         repaintCrossfadeFrames: Int = 10,
-        repaintInjectionRatio: Double = 0.5
+        repaintInjectionRatio: Double = 0.5,
+        coverStrength: Double = 1.0
     ) {
         self.prompt   = prompt
         self.lyrics   = lyrics
@@ -110,6 +116,7 @@ struct GenerationParameters: Codable, Hashable, Sendable {
         self.repaintMaskRanges = repaintMaskRanges
         self.repaintCrossfadeFrames = repaintCrossfadeFrames
         self.repaintInjectionRatio = repaintInjectionRatio
+        self.coverStrength = coverStrength
     }
 
     init(from decoder: Decoder) throws {
@@ -137,5 +144,6 @@ struct GenerationParameters: Codable, Hashable, Sendable {
                                                        forKey: .repaintCrossfadeFrames) ?? 10
         repaintInjectionRatio = try c.decodeIfPresent(Double.self,
                                                       forKey: .repaintInjectionRatio) ?? 0.5
+        coverStrength = try c.decodeIfPresent(Double.self, forKey: .coverStrength) ?? 1.0
     }
 }

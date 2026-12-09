@@ -26,6 +26,8 @@ struct MobileComposition: Codable, Sendable {
     var guidance = DiTVariant.sft.defaultCfgScale
     var repaintFadeFrames = 10
     var repaintInjectionRatio = 0.5
+    /// How closely a reimagined take follows its source clip. Read only in cover mode.
+    var coverFollow = CoverFollow.standard
 
     var tags: [String] {
         // Repeats are dropped, ignoring case, so every tag is unique.
@@ -134,7 +136,8 @@ struct MobileComposition: Codable, Sendable {
                              referAudioURL: mode == .cover ? coverReference?.url : (mode.requiresReferAudio ? reference?.url : nil),
                              sourceAudioURL: mode.requiresSourceAudio ? source?.url : nil,
                              repaintMaskRanges: mode.requiresRepaintMask ? repaintRange.map { [$0] } ?? [] : [],
-                             repaintCrossfadeFrames: repaintFadeFrames, repaintInjectionRatio: repaintInjectionRatio)
+                             repaintCrossfadeFrames: repaintFadeFrames, repaintInjectionRatio: repaintInjectionRatio,
+                             coverStrength: mode == .cover ? coverFollow.strength : 1)
     }
 
     func inputPolicy(for audio: MobileAudioInput, isReference: Bool) -> String {
@@ -187,6 +190,7 @@ extension MobileComposition {
         repaintFadeFrames = try values.decodeIfPresent(Int.self, forKey: .repaintFadeFrames) ?? defaults.repaintFadeFrames
         repaintInjectionRatio = try values.decodeIfPresent(Double.self, forKey: .repaintInjectionRatio)
             ?? defaults.repaintInjectionRatio
+        coverFollow = try values.decodeIfPresent(CoverFollow.self, forKey: .coverFollow) ?? defaults.coverFollow
     }
 }
 

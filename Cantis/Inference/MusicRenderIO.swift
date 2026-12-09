@@ -58,6 +58,16 @@ enum MusicRenderIO {
         """
     }
 
+    /// How many of `total` denoising steps a cover follows its source before switching to text-to-music
+    /// conditioning: upstream `cover_steps = int(num_steps * audio_cover_strength)`, rounded down
+    /// (`acestep/models/turbo/modeling_acestep_v15_turbo.py` `generate_audio`, and the base, SFT and MLX samplers).
+    /// A strength outside 0...1 is held to it; one that isn't a number follows the source throughout.
+    static func coverSteps(total: Int, strength: Double) -> Int {
+        guard total > 0 else { return 0 }
+        guard strength.isFinite else { return total }
+        return Int(Double(total) * min(max(strength, 0), 1))
+    }
+
     static func clampTokenLength(_ ids: [Int], max: Int) -> [Int] {
         ids.count > max ? Array(ids.prefix(max)) : ids
     }

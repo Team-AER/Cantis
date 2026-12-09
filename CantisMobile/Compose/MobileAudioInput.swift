@@ -32,13 +32,19 @@ struct MobileAudioInput: Codable, Sendable {
     let name: String
     let duration: TimeInterval
     private let location: Location
+    /// The library recording this audio is, or was cut from: the link between a take and the recording it came
+    /// from. Inputs saved by earlier builds decode as nil.
+    let recordingID: UUID?
     var url: URL { location.url }
     var isAvailable: Bool { MobileLibraryStore.hasFile(at: url) }
 
-    init(recording: MobilePersonalRecording, url: URL) {
+    /// `url` is the recording's own file, or a part of it cut for this take (see `ClipTrim`), in which case
+    /// `duration` is that part's length.
+    init(recording: MobilePersonalRecording, url: URL, duration: TimeInterval? = nil) {
         name = recording.originalName
-        duration = recording.duration
+        self.duration = duration ?? recording.duration
         location = Location(url: url)
+        recordingID = recording.id
     }
 }
 

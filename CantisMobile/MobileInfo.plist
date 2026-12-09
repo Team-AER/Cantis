@@ -5,6 +5,8 @@
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UIUserInterfaceStyle</key><string>Dark</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Cantis records your ideas with the microphone so you can reimagine them. Recordings stay on this device.</string>
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>

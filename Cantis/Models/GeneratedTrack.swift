@@ -21,6 +21,9 @@ final class GeneratedTrack {
     var coverFilePath: String?
     /// The stored audio's file extension: `m4a` for AAC and Apple Lossless, `wav` for uncompressed takes.
     var format: String
+    /// The library recording (`LibraryRecording.id`) the take was made from, when its source clip came from one, as a
+    /// take reimagined in Record. Optional, so existing stores pick it up with SwiftData's lightweight migration.
+    var sourceRecordingID: UUID?
     var soundID: UUID?
     var soundName: String?
     var soundVersionID: UUID?

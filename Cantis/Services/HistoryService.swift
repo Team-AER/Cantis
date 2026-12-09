@@ -34,6 +34,24 @@ final class HistoryService {
         return try context.fetch(descriptor)
     }
 
+    /// The takes made from library recording `id`, newest first.
+    func takes(fromRecording id: UUID) throws -> [GeneratedTrack] {
+        let target: UUID? = id
+        let descriptor = FetchDescriptor<GeneratedTrack>(
+            predicate: #Predicate { $0.sourceRecordingID == target },
+            sortBy: [SortDescriptor(\GeneratedTrack.createdAt, order: .reverse)]
+        )
+        return try context.fetch(descriptor)
+    }
+
+    /// How many takes each recording has, for "2 takes" under a recording.
+    func takeCounts() throws -> [UUID: Int] {
+        let descriptor = FetchDescriptor<GeneratedTrack>(predicate: #Predicate { $0.sourceRecordingID != nil })
+        return try context.fetch(descriptor).reduce(into: [:]) { counts, take in
+            if let id = take.sourceRecordingID { counts[id, default: 0] += 1 }
+        }
+    }
+
     /// The take whose audio lives at `url`, if there is one.
     func track(forAudioAt url: URL) -> GeneratedTrack? {
         let generated = FileUtilities.generatedAudioDirectory.standardizedFileURL.path + "/"

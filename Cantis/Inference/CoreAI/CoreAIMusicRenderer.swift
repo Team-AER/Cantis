@@ -141,8 +141,10 @@ private actor CoreAIMusicRenderer {
     }
 
     /// The source latents, their context and the encoded brief: the steps that need the text encoder and conditioner.
-    private func prepare(_ request: GenerationParameters,
-                         progress: @Sendable (GenerationProgress) -> Void) async throws -> (source: [Float], context: [Float], conditioning: ([Float], [Float]?)) {
+    /// A cover that follows its clip only part of the way also gets its text-to-music conditioning here, while the
+    /// two are loaded, so "Use less memory" never loads them twice.
+    private func prepare(_ request: GenerationParameters, progress: @Sendable (GenerationProgress) -> Void) async throws
+        -> (source: [Float], context: [Float], conditioning: ([Float], [Float]?), release: CoreAIRenderSteps.CoverRelease?) {
         // The parts are only referenced in here, so they really go when releaseFront lets them.
         defer { releaseFront() }
         let (text, conditioner) = try await front()
@@ -172,19 +174,21 @@ private actor CoreAIMusicRenderer {
         guard frames > 0, frames <= 15_000, source.count == frames * 64 else {
             throw NativeEngineError.generationFailed("Choose a clip up to ten minutes long.")
         }
-        var context = [Float]()
-        context.reserveCapacity(frames * 128)
-        let maskChannels = [Float](repeating: 1, count: 64)
-        for start in stride(from: 0, to: source.count, by: 64) {
-            context.append(contentsOf: source[start..<(start + 64)])
-            context.append(contentsOf: maskChannels)
-        }
+        let context = CoreAIRenderSteps.context(for: source)
 
         progress(.preparing(message: "Encoding the prompt and lyrics…"))
         let encoded = try await CoreAIRenderSteps.encode(request, tokenizer: tokenizer, text: text)
         let conditioning = try await CoreAIRenderSteps.condition(variant: variant, text: encoded, timbre: timbre,
                                                                  conditioner: conditioner)
-        return (source, context, conditioning)
+        var release: CoreAIRenderSteps.CoverRelease?
+        if CoreAIRenderSteps.releasesCover(request) {
+            // Upstream builds the non-cover context from the silence latent, cut to the clip's length.
+            release = try await CoreAIRenderSteps.coverRelease(request, variant: variant, tokenizer: tokenizer, text: text,
+                                                               lyricEmbeddings: encoded.1, timbre: timbre,
+                                                               conditioner: conditioner,
+                                                               context: CoreAIRenderSteps.context(for: tiled(silence, frames: frames)))
+        }
+        return (source, context, conditioning, release)
     }
 
     func render(_ request: GenerationParameters, directory: URL, format: TakeAudioFormat,
@@ -194,9 +198,10 @@ private actor CoreAIMusicRenderer {
         guard request.duration.isFinite, request.duration > 0, request.duration <= 600 else {
             throw NativeEngineError.generationFailed("Choose a length or source clip of up to ten minutes.")
         }
-        let (source, context, conditioning) = try await prepare(request, progress: progress)
+        let (source, context, conditioning, release) = try await prepare(request, progress: progress)
         let state = try await CoreAIRenderSteps.sample(request, variant: variant, decoder: decoder, source: source,
-                                                       context: context, conditioning: conditioning, progress: progress)
+                                                       context: context, conditioning: conditioning, release: release,
+                                                       progress: progress)
         try Task.checkCancellation()
         let audio = try await vae.decode(state) { ready, total in
             progress(.renderingAudio(frames: ready, totalFrames: total))

@@ -60,6 +60,25 @@ struct RenderMeasurement: Codable, Identifiable, Sendable {
         return folder.appending(path: name, directoryHint: .notDirectory)
     }
     var json: URL { folder.appending(path: "metrics.json") }
+
+    /// The library recording this take was made from (reimagined or changed), when its source came from one.
+    var sourceRecordingID: UUID? {
+        guard let composition, composition.mode.requiresSourceAudio else { return nil }
+        return composition.source?.recordingID
+    }
+
+    /// The finished takes in `history` made from the recording `id`, newest first as `history` keeps them.
+    static func takes(from id: UUID, in history: [Self]) -> [Self] {
+        history.filter { $0.status == .complete && $0.sourceRecordingID == id }
+    }
+
+    /// How many finished takes each recording has, for "2 takes" under a recording.
+    static func takeCounts(in history: [Self]) -> [UUID: Int] {
+        history.reduce(into: [:]) { counts, take in
+            guard take.status == .complete, let id = take.sourceRecordingID else { return }
+            counts[id, default: 0] += 1
+        }
+    }
     static var renders: URL { URL.documentsDirectory.appending(path: "Renders", directoryHint: .isDirectory) }
 
     static func loadHistory(in directory: URL, keeping cachedRuns: [Self], excluding activeID: UUID?) -> [Self] {

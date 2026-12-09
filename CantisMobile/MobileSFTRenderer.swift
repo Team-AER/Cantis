@@ -48,6 +48,14 @@ struct MobileSFTRenderer: Sendable {
         var reference: [Float]?
     }
 
+    /// The encoded brief. A cover that follows its clip only part of the way also carries its caption under the
+    /// text-to-music task line, encoded while the text encoder is loaded.
+    private struct Brief {
+        var caption: [Float]
+        var lyrics: [Float16]
+        var releaseCaption: [Float]?
+    }
+
     let files: MobileModelFiles
     let profile: MobileRenderProfile
     let compute: MobileDecoderCompute
@@ -65,14 +73,22 @@ struct MobileSFTRenderer: Sendable {
         let audio = try await prepareAudio(request, preset: preset, progress: progress)
         await progress(.preparing(message: "Conditioning"))
         try Task.checkCancellation()
-        let (source, conditioning) = try await condition(encoded, audio: audio, silence: silence,
-                                                         mode: request.mode, preset: preset)
+        let (source, conditioning, releaseConditioning) = try await condition(encoded, audio: audio, silence: silence,
+                                                                              mode: request.mode, preset: preset)
         let context = try MobileAudioGeometry.context(source: source, preset: preset)
+        // Upstream's non-cover branch reads the silence latent as its source: the same latents text-to-music uses.
+        let release = try releaseConditioning.map {
+            CoreAIRenderSteps.CoverRelease(
+                context: try MobileAudioGeometry.context(source: MobileAudioGeometry.tiledLatent(silence, frames: preset.frames),
+                                                         preset: preset),
+                conditioning: $0)
+        }
         try Task.checkCancellation()
         await progress(.preparing(message: "Loading denoiser"))
         try Task.checkCancellation()
         var latents = try await denoise(request, preset: preset, source: source, context: context,
-                                        conditioning: conditioning, onSpecialization: onSpecialization, progress: progress)
+                                        conditioning: conditioning, release: release, onSpecialization: onSpecialization,
+                                        progress: progress)
         // A take from a clip is as long as the clip: the silence that filled the slot isn't decoded.
         if let frames = audio.sourceFrames { latents = Array(latents.prefix(frames * MobileAudioGeometry.latentWidth)) }
         try Task.checkCancellation()
@@ -151,15 +167,21 @@ struct MobileSFTRenderer: Sendable {
         return encoded
     }
 
-    private func encode(_ request: GenerationParameters) async throws -> ([Float], [Float16]) {
+    private func encode(_ request: GenerationParameters) async throws -> Brief {
         let tokenizer = try Qwen3Tokenizer.textEncoder(baseDir: files.shared)
         let text = try await CoreAITextEncoder(packageURL: files.shared.appending(path: "CoreAI/text/CoreAITextEncoder"),
                                                 weightsURL: files.shared.appending(path: "text/text_weights.safetensors"))
-        return try await CoreAIRenderSteps.encode(request, tokenizer: tokenizer, text: text)
+        let (caption, lyrics) = try await CoreAIRenderSteps.encode(request, tokenizer: tokenizer, text: text)
+        var brief = Brief(caption: caption, lyrics: lyrics)
+        if CoreAIRenderSteps.releasesCover(request) {
+            brief.releaseCaption = try await CoreAIRenderSteps.encodeCaption(
+                request, instruction: MusicRenderIO.textToMusicInstruction, tokenizer: tokenizer, text: text)
+        }
+        return brief
     }
 
-    private func condition(_ encoded: ([Float], [Float16]), audio: AudioConditioning, silence: [Float],
-                           mode: GenerationMode, preset: MobilePreset) async throws -> ([Float], ([Float], [Float]?)) {
+    private func condition(_ brief: Brief, audio: AudioConditioning, silence: [Float], mode: GenerationMode,
+                           preset: MobilePreset) async throws -> ([Float], ([Float], [Float]?), ([Float], [Float]?)?) {
         let model = try await CoreAIConditioner(packageURL: files.model.appending(path: "CoreAI/dit/CoreAIConditioner"),
                                                 weightsURL: files.model.appending(path: "dit/dit_weights.safetensors"))
         let source: [Float]
@@ -176,13 +198,20 @@ struct MobileSFTRenderer: Sendable {
             source = try MobileAudioGeometry.tiledLatent(silence, frames: preset.frames)
         }
         let timbre = try MobileAudioGeometry.tiledLatent(audio.reference ?? silence, frames: MobileAudioGeometry.referenceFrames)
-        let conditioning = try await CoreAIRenderSteps.condition(variant: profile.variant, text: encoded, timbre: timbre,
-                                                                 conditioner: model)
-        return (source, conditioning)
+        let conditioning = try await CoreAIRenderSteps.condition(variant: profile.variant, text: (brief.caption, brief.lyrics),
+                                                                 timbre: timbre, conditioner: model)
+        // Upstream's non-cover branch: the text-to-music caption with the same lyrics and reference timbre.
+        var release: ([Float], [Float]?)?
+        if let caption = brief.releaseCaption {
+            release = try await CoreAIRenderSteps.condition(variant: profile.variant, text: (caption, brief.lyrics),
+                                                            timbre: timbre, conditioner: model)
+        }
+        return (source, conditioning, release)
     }
 
     private func denoise(_ request: GenerationParameters, preset: MobilePreset, source: [Float], context: [Float],
-                         conditioning: ([Float], [Float]?), onSpecialization: (@Sendable (DecoderSpecialization) async -> Void)?,
+                         conditioning: ([Float], [Float]?), release: CoreAIRenderSteps.CoverRelease?,
+                         onSpecialization: (@Sendable (DecoderSpecialization) async -> Void)?,
                          progress: @escaping @Sendable (GenerationProgress) async -> Void) async throws -> [Float] {
         let decoder = try await CoreAIDecoder(packageURL: decoders.appending(path: "\(preset.rawValue)s"),
                                              weightsURL: files.model.appending(path: "dit/dit_weights.safetensors"),
@@ -190,7 +219,7 @@ struct MobileSFTRenderer: Sendable {
                                              pairedGuidance: profile.variant.respectsCFG,
                                              onSpecialization: onSpecialization)
         return try await CoreAIRenderSteps.sample(request, variant: profile.variant, decoder: decoder, source: source, context: context,
-                                                  conditioning: conditioning, progress: progress)
+                                                  conditioning: conditioning, release: release, progress: progress)
     }
 
     private func makeCodec() async throws -> CoreAIAudioVAE {

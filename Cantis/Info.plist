@@ -87,7 +87,7 @@
 
     <!-- Privacy usage descriptions -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>Cantis needs microphone access for audio-to-audio style transfer features.</string>
+    <string>Cantis records your ideas with the microphone so you can reimagine them. Recordings stay on this Mac.</string>
 
     <!-- Export compliance: no custom encryption used -->
     <key>ITSAppUsesNonExemptEncryption</key>

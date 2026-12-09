@@ -59,13 +59,13 @@ Source builds with no monitoring DSN configured do not send reports. The reporti
 
 ## Microphone access
 
-Cantis requests microphone access for one feature: audio-to-audio style transfer. The system permission prompt explains this with the following text:
+Cantis asks for the microphone for one feature: recording an idea in Record, so you can reimagine it. The system permission prompt explains this with the following text:
 
-> "Cantis needs microphone access for audio-to-audio style transfer features."
+> "Cantis records your ideas with the microphone so you can reimagine them. Recordings stay on this Mac."
 
-When you use this feature, audio captured from the microphone is processed locally and in memory by the on-device model. Captured audio is not stored persistently unless you explicitly export it. It is never transmitted off your Mac.
+(On iPhone and iPad the last sentence reads "Recordings stay on this device.") The microphone is open only while the Record page is showing its input level or recording. A recording you keep is stored in your Library on the device, like an imported recording, and is processed by the on-device model when you reimagine it. It is never transmitted off the device.
 
-You can decline microphone access at install time, revoke it later in **System Settings → Privacy & Security → Microphone**, or simply not use the audio-to-audio feature. Text-to-music generation does not require the microphone.
+You can decline microphone access when asked, revoke it later in **System Settings → Privacy & Security → Microphone** on the Mac or **Settings → Privacy & Security → Microphone** on iPhone and iPad, or simply not use Record. Every other feature works without the microphone.
 
 ## Imported audio
 
