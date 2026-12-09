@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import SwiftData
 import SwiftUI
@@ -16,8 +17,16 @@ import UniformTypeIdentifiers
 ///   Sonata), at its own length, instead of the demo briefs. With `--ui-render-check` it hears a starter for real.
 /// - `--ui-demo-autocancel`: cancels the first render partway through.
 /// - `--ui-demo-library`: opens Library before the renders, so takes land on its shelf.
-/// - `--ui-demo-page <compose|sounds|library|recordings|mix>`: opens a page after any renders.
+/// - `--ui-demo-page <compose|record|sounds|library|recordings|mix>`: opens a page after any renders.
 /// - `--ui-demo-recordings`: imports three demo recordings into Library.
+/// - `--ui-demo-record <audio path>`: opens Record with a copy of that file kept as a reviewed recording, trimmed a
+///   little at each end, and a brief typed, so the page can be captured without a microphone (the input stays
+///   closed). Add `--ui-demo-record-reimagine` to press Reimagine (pair it with `--ui-demo-render`).
+/// - `--ui-demo-record-live`: opens Record and starts recording from the microphone.
+/// - `--ui-demo-record-phase <ready|denied|short>`: Record with the input closed, as it first opens, as if the
+///   microphone were refused, or as if the last recording were too short to keep.
+///   With any of these, `--ui-demo-snapshot <path>` draws the window into a PNG after `--ui-demo-snapshot-after`
+///   seconds (3 by default).
 /// - `--ui-demo-settings <general|models|storage|advanced>`: opens the Settings window on that pane (after any
 ///   renders, so Storage measures them).
 /// - `--ui-demo-window-width <points>`: resizes the studio window, for narrow layouts. `--ui-demo-window-height
@@ -103,8 +112,9 @@ enum DemoDriver {
 
     @MainActor
     static func drive(draft: GenerationViewModel, sidebar: SidebarViewModel, history: HistoryViewModel,
-                      recordings: RecordingLibraryViewModel, editor: MusicEditorViewModel, settings: SettingsViewModel,
-                      intelligence: StudioIntelligence, context: ModelContext, openSettings: OpenSettingsAction) async {
+                      recordings: RecordingLibraryViewModel, record: RecordRoomViewModel, editor: MusicEditorViewModel,
+                      settings: SettingsViewModel, intelligence: StudioIntelligence, context: ModelContext,
+                      openSettings: OpenSettingsAction) async {
         guard CantisApp.isLayoutAudit || CantisApp.usesTemporaryStorage else { return }
         // A demo launch stays in the background, often with the screen locked, where App Nap would hold the
         // driver's timers back for minutes; its steps are timed, so it keeps the app awake while it runs.
@@ -115,6 +125,7 @@ enum DemoDriver {
         if let width = value(after: "--ui-demo-window-width").flatMap(Double.init) { resizeStudio(to: width) }
         if let height = value(after: "--ui-demo-window-height").flatMap(Double.init) { resizeStudio(height: height) }
         if has("--ui-demo-recordings") { await importRecordings(into: recordings) }
+        await driveRecord(record, sidebar: sidebar, context: context)
         // With renders, Settings opens once they are pressed, so Storage measures the new takes.
         let settingsAfterRenders = has("--ui-demo-autorender")
         if !settingsAfterRenders { await openSettingsPane(openSettings) }
@@ -166,6 +177,48 @@ enum DemoDriver {
             case "advanced": settings.advancedStudio = true
             default: open(String(step), sidebar: sidebar, history: history)
             }
+        }
+    }
+
+    /// `--ui-demo-record`, `--ui-demo-record-live` and `--ui-demo-record-phase`: Record in a state to capture.
+    @MainActor
+    private static func driveRecord(_ room: RecordRoomViewModel, sidebar: SidebarViewModel, context: ModelContext) async {
+        let path = value(after: "--ui-demo-record")
+        let phase = value(after: "--ui-demo-record-phase")
+        let live = has("--ui-demo-record-live")
+        guard path != nil || phase != nil || live else { return }
+        room.context = context
+        if path != nil || phase != nil { room.monitors = false }
+        switch phase {
+        case "denied": room.phaseOverride = .denied(ClipRecorder.deniedMessage)
+        case "short": room.phaseOverride = .failed(ClipRecorder.shortMessage(minimum: room.recorder.minimum))
+        default: break  // "ready": the page as it first opens, with the input closed.
+        }
+        if let path {
+            let url = URL(filePath: path)
+            let duration = (try? AVAudioFile(forReading: url)).map { Double($0.length) / $0.fileFormat.sampleRate } ?? 0
+            await room.keep(ClipRecorder.Take(url: url, duration: duration))
+            if let recording = room.recording {
+                room.setTrim(start: recording.duration * 0.04, end: recording.duration * 0.9)
+            }
+            room.draft.tags = ["lofi"]
+        }
+        sidebar.selectedSection = .record
+        if path != nil {
+            try? await Task.sleep(for: .milliseconds(600))
+            room.draft.typeBrief("a warm lo-fi band with brushed drums and upright bass")
+            if has("--ui-demo-record-reimagine") {
+                try? await Task.sleep(for: .seconds(1))
+                await room.reimagine()
+            }
+        }
+        if live {
+            try? await Task.sleep(for: .seconds(1))
+            await room.record()
+        }
+        if let snapshot = value(after: "--ui-demo-snapshot"), !has("--ui-demo-cover-hold") {
+            try? await Task.sleep(for: .seconds(value(after: "--ui-demo-snapshot-after").flatMap(Double.init) ?? 3))
+            snapshotStudio(to: snapshot)
         }
     }
 
@@ -459,6 +512,7 @@ enum DemoDriver {
     @MainActor static func open(_ page: String?, sidebar: SidebarViewModel, history: HistoryViewModel) {
         switch page {
         case "compose": sidebar.selectedSection = .generate
+        case "record": sidebar.selectedSection = .record
         case "sounds": sidebar.selectedSection = .soundLibrary
         case "library":
             history.collection = .takes

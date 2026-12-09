@@ -70,6 +70,7 @@
 		D5CB0000000000000000C0D1 /* ClipRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000C0D1 /* ClipRecorder.swift */; };
 		D5CB0000000000000000C0D2 /* ClipTrim.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000C0D2 /* ClipTrim.swift */; };
 		D5CB0000000000000000C0D3 /* CoverFollow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000C0D3 /* CoverFollow.swift */; };
+		D5CB0000000000000000C0D4 /* RecordDisc.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000C0D4 /* RecordDisc.swift */; };
 		D5CB0000000000000000B004 /* CoverConcept.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B004 /* CoverConcept.swift */; };
 		D5CB0000000000000000B005 /* CoverArtist.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B005 /* CoverArtist.swift */; };
 		D5CB0000000000000000B006 /* TakeCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B006 /* TakeCover.swift */; };
@@ -160,6 +161,7 @@
 		D5CA0000000000000000C0D1 /* ClipRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/ClipRecorder.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000C0D2 /* ClipTrim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/ClipTrim.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000C0D3 /* CoverFollow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Models/CoverFollow.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000C0D4 /* RecordDisc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/RecordDisc.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B004 /* CoverConcept.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverConcept.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B005 /* CoverArtist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverArtist.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B006 /* TakeCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/TakeCover.swift"; sourceTree = SOURCE_ROOT; };
@@ -203,6 +205,7 @@
 		0E63C8E08DFE9A839FD88D43 /* Compose */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Compose"; sourceTree = SOURCE_ROOT; };
 		5BBEB59F675DCEA2257C765C /* Library */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Library"; sourceTree = SOURCE_ROOT; };
 		72C622458F16FB9AC194554E /* Mix */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Mix"; sourceTree = SOURCE_ROOT; };
+		A7C0DE000000000000000001 /* Record */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Record"; sourceTree = SOURCE_ROOT; };
 		54EA6661CAA03316E503B781 /* CantisMobileUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CantisMobileUITests; sourceTree = "<group>"; };
 		66C5B5EEF8BB960570011501 /* CantisMobileTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CantisMobileTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -283,6 +286,7 @@
 				D5CA0000000000000000C0D1 /* ClipRecorder.swift */,
 				D5CA0000000000000000C0D2 /* ClipTrim.swift */,
 				D5CA0000000000000000C0D3 /* CoverFollow.swift */,
+				D5CA0000000000000000C0D4 /* RecordDisc.swift */,
 				D5CA0000000000000000B004 /* CoverConcept.swift */,
 				D5CA0000000000000000B005 /* CoverArtist.swift */,
 				D5CA0000000000000000B006 /* TakeCover.swift */,
@@ -310,6 +314,7 @@
 				0E63C8E08DFE9A839FD88D43 /* Compose */,
 				5BBEB59F675DCEA2257C765C /* Library */,
 				72C622458F16FB9AC194554E /* Mix */,
+				A7C0DE000000000000000001 /* Record */,
 				90805B0DA8A5E36CB5633DC5 /* MixSession.swift */,
 				3DF97D27665761763F6B6A38 /* MixSessionStore.swift */,
 				BAD2A9B52F8418498D481F28 /* MixRenderer.swift */,
@@ -377,6 +382,7 @@
 				0E63C8E08DFE9A839FD88D43 /* Compose */,
 				5BBEB59F675DCEA2257C765C /* Library */,
 				72C622458F16FB9AC194554E /* Mix */,
+				A7C0DE000000000000000001 /* Record */,
 			);
 			name = "Cantis Mobile";
 			productName = Cantis;
@@ -510,6 +516,7 @@
 				D5CB0000000000000000C0D1 /* ClipRecorder.swift in Sources */,
 				D5CB0000000000000000C0D2 /* ClipTrim.swift in Sources */,
 				D5CB0000000000000000C0D3 /* CoverFollow.swift in Sources */,
+				D5CB0000000000000000C0D4 /* RecordDisc.swift in Sources */,
 				D5CB0000000000000000B004 /* CoverConcept.swift in Sources */,
 				D5CB0000000000000000B005 /* CoverArtist.swift in Sources */,
 				D5CB0000000000000000B006 /* TakeCover.swift in Sources */,

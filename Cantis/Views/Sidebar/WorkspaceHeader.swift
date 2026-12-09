@@ -24,8 +24,9 @@ struct WorkspaceToolbar: ToolbarContent {
         let trailing = (playback == nil ? 0 : playbackWidth + 7)
             + (tasks.isEmpty ? 36 : progressWidth) + 2 * actionWidth + 26
         let available = windowWidth - leading - trailing
-        if available >= 420 { return .labeled }
-        if available >= 310 { return .dense }
+        // Five tabs: labeled they need about 440 pt, dense about 350.
+        if available >= 480 { return .labeled }
+        if available >= 380 { return .dense }
         return .icons
     }
 
@@ -126,6 +127,7 @@ private struct WorkspaceHeader: View {
     private func symbol(for section: SidebarSection) -> String {
         switch section {
         case .generate, .audioToAudio: "music.note"
+        case .record: "record.circle"
         case .soundLibrary: "square.stack.3d.up"
         case .history: "clock.arrow.circlepath"
         case .musicEditor: "slider.horizontal.3"

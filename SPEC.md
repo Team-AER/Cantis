@@ -14,7 +14,7 @@ It is a studio, not a prompt box. Generation is one instrument among the editor,
 
 | Surface | Role | Minimum |
 | --- | --- | --- |
-| Mac | The full studio: Compose, Library, Mix editor, Sounds (personal-sound training), Models | macOS 26 for library, editing and training; macOS 27 for generation |
+| Mac | The full studio: Compose, Record, Library, Mix editor, Sounds (personal-sound training), Models | macOS 26 for library, editing and training; macOS 27 for generation |
 | iPad | The studio in a smaller form, and a compact mixing desk | iPadOS 27 |
 | iPhone | Sketch, audition variations, export a take | iOS 27 |
 
@@ -37,6 +37,7 @@ These settle most arguments. In priority order:
 | Area | What a musician can do |
 | --- | --- |
 | **Compose** | Write a brief with tags and structured lyrics, choose a length and a model, and render. Four modes: start with words, reimagine a clip, change part of a clip, match a clip's sound. Easy by default; Advanced shows only the parameters inference actually uses. |
+| **Record** | Record an idea with the microphone, trim it, describe what it should become and reimagine it on the same page, then compare the take with the recording. Up to 2 minutes on Mac, 30 seconds on iPhone and iPad. |
 | **Lyrics and covers** | Foundation Models drafts and refines lyrics, and the "Write lyrics" App Intent works from Siri and Shortcuts. Image Playground, embedded inline on the cover desk, paints cover art the musician can steer. ImageCreator is used where the OS supports it. |
 | **Library** | Search, favorite, play, reuse a brief, and export as WAV, AAC or ALAC. |
 | **Mix** | Arrange takes and recordings on a timeline: trim, split, gain, pan, mute and solo, stem separation, Mix Check and tempo alignment. Generate a new lane or add an instrument (Exploratory model). Export a stereo mix or aligned tracks. |

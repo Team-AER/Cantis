@@ -85,8 +85,9 @@ struct MobileComposeView: View {
     /// accessibility sizes the masthead stops growing at the first accessibility size, and the page scrolls on to
     /// Cancel.
     private var renderAnchor: String { Self.masthead }
-    /// The take the render page shows: the one rendering, or one that has just ended.
-    private var stageRun: RenderMeasurement? { studio.active ?? ending }
+    /// The take the render page shows: the one Compose is rendering, or one that has just ended. A take the Record
+    /// room renders shows there; Compose waits with its form and the render strip.
+    private var stageRun: RenderMeasurement? { studio.composeActive ?? ending }
     private var action: MobileComposeAction { MobileComposeAction(studio: studio) }
     private var topPadding: CGFloat { compact ? 6 : 10 }
     /// One rule: the dock shows unless the inline button is fully visible, and while it shows the
@@ -157,9 +158,9 @@ struct MobileComposeView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .studioScrollEdge("Compose", revealAfter: topPadding + mastheadHeight * 0.8)
                 .onAppear {
-                    if rendering { scroll.scrollTo(renderAnchor, anchor: .top) }
+                    if studio.composeActive != nil { scroll.scrollTo(renderAnchor, anchor: .top) }
                 }
-                .onChange(of: studio.active?.id) { old, id in
+                .onChange(of: studio.composeActive?.id) { old, id in
                     inlineActionFrame = nil
                     if id != nil {
                         scroll.scrollTo(renderAnchor, anchor: .top)
@@ -206,7 +207,7 @@ struct MobileComposeView: View {
         .background(StudioPalette.backdrop)
         .onAppear {
             onScreen = true
-            sleeveSession?.pressing = studio.active?.id
+            sleeveSession?.pressing = studio.composeActive?.id
         }
         .onDisappear {
             editing = nil
@@ -1054,7 +1055,7 @@ struct MobileComposeView: View {
         let rowMinX = frame.minX + (frame.width - min(frame.width, 1080)) / 2 + 28
         let folded = MobileFold.leadingWidth(foldLine: foldLine, rowMinX: rowMinX, rowWidth: rowWidth, gutter: 30,
                                              minimumLeading: 260, minimumTrailing: 240)
-        let ended = studio.active == nil
+        let ended = studio.composeActive == nil
         return MobileRenderStage(run: run,
                                  activity: ended ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling),
                                  outcome: ended ? run.status : nil, cancelling: studio.cancelling, room: room,

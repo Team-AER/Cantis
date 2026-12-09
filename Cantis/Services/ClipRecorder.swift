@@ -92,24 +92,43 @@ final class ClipRecorder {
     private var file: URL?
     private var sampleRate: Double = 0
     private var observers: [NSObjectProtocol] = []
+    /// Counts recordings, so the tap's events from an earlier one never reach the next.
+    private var recordingNumber = 0
+    /// Counts monitoring requests, so a request still waiting for permission when the page went away does nothing.
+    private var monitorRequest = 0
+    /// An input chosen while recording: the engine is rebuilt on it once the recording ends.
+    private var inputChanged = false
+    /// How Cantis asks for the microphone; tests stand in for the system prompt.
+    @ObservationIgnored var askPermission: @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() }
+    #if os(macOS)
+    private var hardwareListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+    #endif
     #if os(iOS)
     private var savedSession: (category: AVAudioSession.Category, mode: AVAudioSession.Mode,
                                options: AVAudioSession.CategoryOptions)?
     #endif
 
     /// `limit` and `minimum` are in seconds; `scratch` is where `TemporaryWork` folders go.
-    init(limit: TimeInterval, minimum: TimeInterval = 5, scratch: URL = FileManager.default.temporaryDirectory) {
+    /// `permission` stands in for the system's answer in tests.
+    init(limit: TimeInterval, minimum: TimeInterval = 5, scratch: URL = FileManager.default.temporaryDirectory,
+         permission: Permission? = nil) {
         self.limit = limit
         self.minimum = min(minimum, limit)
         self.scratch = scratch
-        permission = Self.systemPermission
-        if permission == .denied { phase = .denied(Self.deniedMessage) }
+        self.permission = permission ?? Self.systemPermission
+        if self.permission == .denied { phase = .denied(Self.deniedMessage) }
         observe()
         refreshInputs()
     }
 
     isolated deinit {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        #if os(macOS)
+        for (address, listener) in hardwareListeners {
+            var address = address
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
+        }
+        #endif
         events?.cancel()
         engine?.stop()
     }
@@ -128,7 +147,7 @@ final class ClipRecorder {
     @discardableResult
     func requestPermission() async -> Bool {
         if permission == .undetermined {
-            permission = await AVAudioApplication.requestRecordPermission() ? .granted : .denied
+            permission = await askPermission() ? .granted : .denied
         } else {
             // The musician may have changed it in Settings while Cantis was open.
             permission = Self.systemPermission
@@ -146,7 +165,11 @@ final class ClipRecorder {
     /// Opens the input so `level` moves before recording. Call it when the Record page appears; it asks for the
     /// microphone the first time.
     func startMonitoring() async {
+        monitorRequest &+= 1
+        let request = monitorRequest
         guard await requestPermission() else { return }
+        // The page may have gone while the system asked for the microphone.
+        guard request == monitorRequest else { return }
         isMonitoring = true
         guard engine == nil else { return }
         do { try openInput() } catch { fail(error) }
@@ -154,6 +177,7 @@ final class ClipRecorder {
 
     /// Closes the input when the Record page goes away. A recording in progress keeps going.
     func stopMonitoring() {
+        monitorRequest &+= 1
         isMonitoring = false
         if !isRecording { closeInput() }
     }
@@ -164,8 +188,12 @@ final class ClipRecorder {
     /// left there for the caller, who keeps or discards it.
     func record(named name: String? = nil) async {
         guard !isRecording else { return }
-        guard await requestPermission() else { return }
+        guard await requestPermission(), !isRecording else { return }
         do {
+            if inputChanged, engine != nil {
+                closeInput(keepSession: true)
+            }
+            inputChanged = false
             if engine == nil { try openInput() }
             guard let tap, sampleRate > 0 else { throw RecorderError.noInput }
             let folder = try TemporaryWork.folder("recording", in: scratch)
@@ -185,7 +213,8 @@ final class ClipRecorder {
             levels = []
             levels.reserveCapacity(Int(limit) * Self.levelsPerSecond + 1)
             phase = .recording
-            tap.begin(writer, limit: AVAudioFramePosition((limit * sampleRate).rounded()))
+            recordingNumber &+= 1
+            tap.begin(writer, limit: AVAudioFramePosition((limit * sampleRate).rounded()), recording: recordingNumber)
         } catch {
             fail(error)
         }
@@ -231,7 +260,9 @@ final class ClipRecorder {
     func select(_ input: Input?) {
         selectedInput = input
         currentInputName = input?.name ?? Self.systemInputName()
-        guard !isRecording, engine != nil else { return }
+        // A recording keeps its input; the new one takes over when it ends.
+        if isRecording { inputChanged = true; return }
+        guard engine != nil else { return }
         // The engine is rebuilt on the new input.
         closeInput(keepSession: true)
         do { try openInput() } catch { fail(error) }
@@ -367,16 +398,16 @@ final class ClipRecorder {
 
     private func handle(_ event: ClipRecorderTap.Event) {
         switch event {
-        case .levels(let batch, let recorded, let written):
+        case .levels(let batch, let recording, let written):
             level = batch.last ?? level
-            guard isRecording, recorded else { return }
+            guard isRecording, recording == recordingNumber else { return }
             levels.append(contentsOf: batch)
             if sampleRate > 0 { elapsed = Double(written) / sampleRate }
-        case .reachedLimit:
-            if isRecording { finish(reason: .limit) }
-        case .failed(let message):
+        case .reachedLimit(let recording):
+            if isRecording, recording == recordingNumber { finish(reason: .limit) }
+        case .failed(let message, let recording):
             log.error("Recording failed: \(message, privacy: .public)")
-            if isRecording {
+            if isRecording, recording == recordingNumber {
                 _ = tap?.end()
                 removeScratch()
                 phase = .failed("Cantis couldn’t save the recording. \(message)")
@@ -389,7 +420,15 @@ final class ClipRecorder {
         let frames = tap?.end() ?? 0
         let duration = sampleRate > 0 ? Double(frames) / sampleRate : 0
         elapsed = duration
-        if !isMonitoring || reason == .interrupted { closeInput() }
+        if !isMonitoring || reason == .interrupted {
+            closeInput()
+            inputChanged = false
+        } else if inputChanged {
+            // An input chosen during the recording takes over now.
+            inputChanged = false
+            closeInput(keepSession: true)
+            do { try openInput() } catch { fail(error) }
+        }
         guard let file, Self.keeps(duration: duration, minimum: minimum, reachedLimit: reason == .limit) else {
             removeScratch()
             phase = .failed(reason == .interrupted
@@ -400,12 +439,23 @@ final class ClipRecorder {
         phase = .finished(Take(url: file, duration: duration))
     }
 
+    /// The input couldn't be opened or used. A recording in progress is lost; a finished take waiting for the library
+    /// is never touched, so changing or losing a microphone while it is kept can't remove it.
     private func fail(_ error: Error) {
         log.error("Microphone unavailable: \(error.localizedDescription, privacy: .public)")
-        if isRecording { _ = tap?.end() }
-        removeScratch()
+        let recording = isRecording
+        if recording { _ = tap?.end() }
         closeInput()
-        phase = .failed(error.localizedDescription)
+        let outcome = Self.afterFailure(phase, recording: recording, message: error.localizedDescription)
+        if outcome.removesScratch { removeScratch() }
+        phase = outcome.phase
+    }
+
+    /// What a failed input leaves: a recording in progress fails and its file goes; a finished take stays as it is.
+    nonisolated static func afterFailure(_ phase: Phase, recording: Bool, message: String) -> (phase: Phase, removesScratch: Bool) {
+        if recording { return (.failed(message), true) }
+        if case .finished = phase { return (phase, false) }
+        return (.failed(message), false)
     }
 
     private func removeScratch() {
@@ -422,7 +472,8 @@ final class ClipRecorder {
 
     /// The input stopped under the recorder: kept as far as it got, then reopened if the page still monitors.
     private func inputWasLost() {
-        guard engine != nil else { return }
+        // A change the engine rode out, such as the one setting its own input device makes, changes nothing.
+        guard let engine, !engine.isRunning else { return }
         if isRecording { finish(reason: .interrupted) }
         refreshInputs()
         guard isMonitoring else { return }
@@ -441,10 +492,16 @@ final class ClipRecorder {
             }
         })
         #if os(macOS)
-        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        // Core Audio's own device list and default input, which cover every input, not only capture devices.
+        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.refreshInputs() }
-            })
+            }
+            if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener) == noErr {
+                hardwareListeners.append((address, listener))
+            }
         }
         #else
         let session = AVAudioSession.sharedInstance()
@@ -578,10 +635,11 @@ final class ClipRecorder {
 /// to the take's file, up to the limit.
 final class ClipRecorderTap: @unchecked Sendable {
     enum Event: Sendable {
-        /// New levels, whether they are in the file, and the frames written so far.
-        case levels([Float], recorded: Bool, written: AVAudioFramePosition)
-        case reachedLimit
-        case failed(String)
+        /// New levels, the recording they belong to (nil while only monitoring), and the frames written so far.
+        case levels([Float], recording: Int?, written: AVAudioFramePosition)
+        /// The recording numbered so reached the limit.
+        case reachedLimit(recording: Int)
+        case failed(String, recording: Int)
     }
 
     /// The channels the file keeps: mono from a mono input, otherwise the first two.
@@ -594,6 +652,7 @@ final class ClipRecorderTap: @unchecked Sendable {
     private var file: AVAudioFile?
     private var written: AVAudioFramePosition = 0
     private var limit: AVAudioFramePosition = 0
+    private var recording = 0
     private var scratch: AVAudioPCMBuffer?
     private var squares: Float = 0
     private var counted = 0
@@ -609,11 +668,12 @@ final class ClipRecorderTap: @unchecked Sendable {
         { [self] buffer, _ in receive(buffer) }
     }
 
-    /// Starts writing every buffer to `file`, up to `limit` frames.
-    func begin(_ file: AVAudioFile, limit: AVAudioFramePosition) {
+    /// Starts writing every buffer to `file`, up to `limit` frames, as recording number `recording`.
+    func begin(_ file: AVAudioFile, limit: AVAudioFramePosition, recording: Int = 0) {
         lock.withLock {
             self.file = file
             self.limit = limit
+            self.recording = recording
             written = 0
         }
     }
@@ -661,7 +721,7 @@ final class ClipRecorderTap: @unchecked Sendable {
             }
         }
         guard let file else {
-            if !batch.isEmpty { events.yield(.levels(batch, recorded: false, written: written)) }
+            if !batch.isEmpty { events.yield(.levels(batch, recording: nil, written: written)) }
             return
         }
         let room = max(0, limit - written)
@@ -672,18 +732,18 @@ final class ClipRecorderTap: @unchecked Sendable {
                 written += AVAudioFramePosition(count)
             } catch {
                 self.file = nil
-                events.yield(.failed(error.localizedDescription))
+                events.yield(.failed(error.localizedDescription, recording: recording))
                 return
             }
         }
         // Levels past the limit aren't in the file; they only move the meter.
         let kept = count == frames ? batch.count : Int((Double(batch.count) * Double(count) / Double(frames)).rounded(.up))
-        if kept > 0 { events.yield(.levels(Array(batch.prefix(kept)), recorded: true, written: written)) }
-        if kept < batch.count { events.yield(.levels(Array(batch.dropFirst(kept)), recorded: false, written: written)) }
+        if kept > 0 { events.yield(.levels(Array(batch.prefix(kept)), recording: recording, written: written)) }
+        if kept < batch.count { events.yield(.levels(Array(batch.dropFirst(kept)), recording: nil, written: written)) }
         if written >= limit {
             file.close()
             self.file = nil
-            events.yield(.reachedLimit)
+            events.yield(.reachedLimit(recording: recording))
         }
     }
 

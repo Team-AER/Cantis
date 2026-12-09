@@ -68,7 +68,19 @@ import UniformTypeIdentifiers
         hoverHistory[key, default: []].append(hovered)
     }
 
-    private static let tabNames = ["compose": 0, "sounds": 1, "library": 2, "mix": 3]
+    /// Each toolbar tab's name in steps (`tab:mix`) and its place in the toolbar.
+    private static let tabNames: [String: Int] = {
+        let names: [SidebarSection: String] = [.generate: "compose", .record: "record", .soundLibrary: "sounds",
+                                               .history: "library", .musicEditor: "mix"]
+        return Dictionary(uniqueKeysWithValues: SidebarSection.destinations.enumerated().compactMap { index, section in
+            names[section].map { ($0, index) }
+        })
+    }()
+
+    /// The cell key the toolbar tab for `section` registers under.
+    private static func tabKey(_ section: SidebarSection) -> String {
+        "tab:\(SidebarSection.destinations.firstIndex(of: section) ?? -1)"
+    }
 
     /// `take:1`, `tab:mix` → the key the cell registered under.
     private static func key(_ kind: Substring, _ name: Substring) -> String {
@@ -521,18 +533,17 @@ import UniformTypeIdentifiers
         notes.append("page after resting \(page?.rawValue ?? "none")")
         var passed = own && !matching.isEmpty && dropCalls.contains("validated") && dropCalls.contains("entered")
         let cellKey = anchors.first { $0.value.view === cell.view }?.key ?? ""
-        switch cellKey {
-        case "tab:3":
+        if cellKey == tabKey(.musicEditor) {
             passed = passed && operation == .copy && page == .musicEditor && dropCalls.contains("marked Mix")
-        case "tab:0":
+        } else if cellKey == tabKey(.generate) {
             // Compose only opens; it offers no operation, so letting go there returns the sleeve.
             passed = passed && operation.isEmpty && page?.destination == .generate && dropCalls.contains("marked Compose")
-        default:
+        } else {
             passed = passed && operation == .copy
         }
         if drop {
             notes.append("drop \(performed ? "taken" : "refused")")
-            if cellKey == "tab:3" || cellKey.hasPrefix("drop:mix-") {
+            if cellKey == tabKey(.musicEditor) || cellKey.hasPrefix("drop:mix-") {
                 let added = await waitFor { models.editor.session.tracks.count == lanes + 1 }
                 passed = passed && performed && added && models.sidebar.selectedSection == .musicEditor
                 notes.append("lanes \(lanes) → \(models.editor.session.tracks.count), last \"\(models.editor.session.tracks.last?.name ?? "none")\", page \(models.sidebar.selectedSection?.rawValue ?? "none")")

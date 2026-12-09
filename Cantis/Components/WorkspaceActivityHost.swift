@@ -12,6 +12,7 @@ struct WorkspaceActivityHost<Content: View>: View {
     @Environment(PlayerViewModel.self) private var player
     @Environment(MusicEditorViewModel.self) private var editor
     @Environment(GenerationViewModel.self) private var draft
+    @Environment(RecordRoomViewModel.self) private var recordRoom
     @Environment(SoundTrainingService.self) private var training
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -27,6 +28,13 @@ struct WorkspaceActivityHost<Content: View>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
             .toolbar { WorkspaceToolbar(tasks: tasks, playback: playback, windowWidth: windowWidth) }
             .animation(reduceMotion ? nil : StudioMotion.quick, value: playback?.source)
+            .onChange(of: recordRoom.draft.state) { _, state in
+                switch state {
+                case .completed: AccessibilityNotification.Announcement("Take saved to the track library.").post()
+                case .failed(let message): AccessibilityNotification.Announcement("The take didn’t finish. \(message)").post()
+                default: break
+                }
+            }
             .onChange(of: draft.state) { _, state in
                 switch state {
                 case .completed: AccessibilityNotification.Announcement("Track saved to the track library.").post()
@@ -82,6 +90,14 @@ struct WorkspaceActivityHost<Content: View>: View {
                                returnLabel: "Return to Compose", open: {
                 sidebar.selectedSection = draft.mode.requiresSourceAudio || draft.mode.requiresReferAudio ? .audioToAudio : .generate
             }, cancel: draft.cancel))
+        }
+        // Record shows its own render on its page; elsewhere the pill follows it and returns there.
+        if recordRoom.draft.state.isBusy, sidebar.selectedSection != .record {
+            let take = recordRoom.draft
+            tasks.append(.init(id: "record", title: take.progressMessage,
+                               progress: take.progressIsIndeterminate ? nil : take.progress,
+                               returnLabel: "Return to Record", open: { sidebar.selectedSection = .record },
+                               cancel: take.cancel))
         }
         if let operation = editor.operation {
             tasks.append(.init(id: "mix", title: operation, progress: editor.progress,

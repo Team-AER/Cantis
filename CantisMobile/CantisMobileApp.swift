@@ -6,6 +6,7 @@ struct CantisMobileApp: App {
     @State private var intelligence: MobileIntelligence
     @State private var player: MobilePlayer
     @State private var mix: MobileMixStudio
+    @State private var record: MobileRecordRoom
     @State private var installer = MobilePackInstaller()
     @State private var storage = StorageCenter(locations: MobileStorageLocations.standard, defaults: .standard)
     private let audio: MobileAudioSession
@@ -19,12 +20,20 @@ struct CantisMobileApp: App {
         let mix = MobileMixStudio()
         _player = State(initialValue: player)
         _mix = State(initialValue: mix)
+        let record = MobileRecordRoom(studio: studio, player: player)
+        // Recording starts in silence: a playing take or mix stops first.
+        record.silence = {
+            player.stop()
+            mix.stop()
+        }
+        record.isAudible = { player.isPlaying || mix.isPlaying }
+        _record = State(initialValue: record)
         audio = MobileAudioSession(player: player, mix: mix)
     }
 
     var body: some Scene {
         WindowGroup {
-            MobileWorkspace(studio: studio, player: player, mix: mix, installer: installer)
+            MobileWorkspace(studio: studio, player: player, mix: mix, installer: installer, record: record)
                 .environment(intelligence)
                 .environment(storage)
                 .preferredColorScheme(.dark)
@@ -66,6 +75,8 @@ struct CantisMobileApp: App {
                         // Lock Screen, and one a call paused stays there to resume. Anything the musician paused
                         // is released so Now Playing does not show stale controls.
                         studio.cancelForBackground()
+                        // A recording stops and keeps what it has; the microphone closes.
+                        record.enterBackground()
                         audio.enterBackground()
                     }
                 }

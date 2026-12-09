@@ -201,7 +201,7 @@ final class ClipRecorderTests: XCTestCase {
                                    commonFormat: .pcmFormatFloat32, interleaved: false)
         // Metering only: nothing is written before `begin`.
         tap.receive(try buffer(format, frames: 4_800) { _, _ in 0.5 })
-        tap.begin(file, limit: 12_000)
+        tap.begin(file, limit: 12_000, recording: 7)
         for _ in 0..<4 {
             tap.receive(try buffer(format, frames: 4_800) { channel, frame in channel == 3 ? 0.9 : Float(channel + 1) / 8 * (frame.isMultiple(of: 2) ? 1 : -1) })
         }
@@ -212,11 +212,18 @@ final class ClipRecorderTests: XCTestCase {
         var recordedLevels = 0, meteredLevels = 0, limits = 0
         for event in events {
             switch event {
-            case .levels(let levels, let recorded, _):
-                if recorded { recordedLevels += levels.count } else { meteredLevels += levels.count }
+            case .levels(let levels, let recording, _):
+                if let recording {
+                    XCTAssertEqual(recording, 7, "Levels in the file carry their recording's number")
+                    recordedLevels += levels.count
+                } else {
+                    meteredLevels += levels.count
+                }
                 XCTAssertTrue(levels.allSatisfy { (0...1).contains($0) })
-            case .reachedLimit: limits += 1
-            case .failed(let message): XCTFail(message)
+            case .reachedLimit(let recording):
+                XCTAssertEqual(recording, 7, "A late limit can't finish a later recording")
+                limits += 1
+            case .failed(let message, _): XCTFail(message)
             }
         }
         XCTAssertEqual(limits, 1)
@@ -276,6 +283,35 @@ final class ClipRecorderTests: XCTestCase {
         XCTAssertTrue(ClipRecorder.keeps(duration: 5, minimum: 5, reachedLimit: false))
         XCTAssertTrue(ClipRecorder.keeps(duration: 3, minimum: 5, reachedLimit: true))
         XCTAssertEqual(ClipRecorder.shortMessage(minimum: 5), "Record at least 5 seconds.")
+    }
+
+    func testAFailedInputNeverTouchesAFinishedTake() {
+        let take = ClipRecorder.Take(url: URL(filePath: "/tmp/idea.wav"), duration: 12)
+        let kept = ClipRecorder.afterFailure(.finished(take), recording: false, message: "No microphone")
+        XCTAssertEqual(kept.phase, .finished(take), "Changing or losing a microphone while a take is kept leaves it")
+        XCTAssertFalse(kept.removesScratch)
+        let lost = ClipRecorder.afterFailure(.recording, recording: true, message: "No microphone")
+        XCTAssertEqual(lost.phase, .failed("No microphone"))
+        XCTAssertTrue(lost.removesScratch)
+        let idle = ClipRecorder.afterFailure(.ready, recording: false, message: "No microphone")
+        XCTAssertEqual(idle.phase, .failed("No microphone"))
+        XCTAssertFalse(idle.removesScratch)
+    }
+
+    @MainActor
+    func testMonitoringStoppedWhileAskingForTheMicrophoneStaysOff() async {
+        let recorder = ClipRecorder(limit: 30, scratch: folder, permission: .undetermined)
+        recorder.askPermission = {
+            try? await Task.sleep(for: .milliseconds(150))
+            return true
+        }
+        let start = Task { await recorder.startMonitoring() }
+        await Task.yield()
+        // The page goes away while the system asks.
+        recorder.stopMonitoring()
+        await start.value
+        XCTAssertFalse(recorder.isMonitoring, "The input stays closed with no page to show it")
+        XCTAssertEqual(recorder.permission, .granted)
     }
 
     func testFilenamesAreSafeForTheLibrary() {

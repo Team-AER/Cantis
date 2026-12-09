@@ -6,6 +6,8 @@ struct MobileLibraryView: View {
     let studio: MobileStudio
     let player: MobilePlayer
     @Binding var requestedTake: UUID?
+    /// Set by another page, such as Record's "All recordings", to open the recordings collection.
+    @Binding var requestedRecordings: Bool
     /// True while this page shows a sheet, dialog, alert or file picker, so the workspace's shortcuts stand aside.
     @Binding var presenting: Bool
     let compose: () -> Void
@@ -85,11 +87,12 @@ struct MobileLibraryView: View {
     }
 
     init(studio: MobileStudio, player: MobilePlayer, requestedTake: Binding<UUID?> = .constant(nil),
-         presenting: Binding<Bool> = .constant(false), compose: @escaping () -> Void, reuse: @escaping (RenderMeasurement) -> Void,
+         requestedRecordings: Binding<Bool> = .constant(false), presenting: Binding<Bool> = .constant(false), compose: @escaping () -> Void, reuse: @escaping (RenderMeasurement) -> Void,
          useReference: @escaping (MobilePersonalRecording) -> Void, addToMix: @escaping (URL) -> Void) {
         self.studio = studio
         self.player = player
         _requestedTake = requestedTake
+        _requestedRecordings = requestedRecordings
         _presenting = presenting
         self.compose = compose
         self.reuse = reuse
@@ -197,6 +200,12 @@ struct MobileLibraryView: View {
         }
         .onAppear(perform: refreshTakes)
         .onChange(of: requestedTake, initial: true) { openRequestedTake() }
+        .onChange(of: requestedRecordings, initial: true) { _, requested in
+            guard requested else { return }
+            requestedRecordings = false
+            requestedTake = nil
+            scope = .recordings
+        }
         .onChange(of: studio.history.map(\.id)) { openRequestedTake() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshTakes() } else { sleeveFlight = nil }

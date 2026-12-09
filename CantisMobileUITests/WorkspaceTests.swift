@@ -43,11 +43,14 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists)
     }
 
-    func testCompactTabBarHasThreeDestinations() {
+    func testCompactTabBarHasFourDestinations() {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
         guard !app.buttons["workspace-nav-Models"].exists else { return }
+        for title in ["Compose", "Record", "Library", "Mix"] {
+            XCTAssertTrue(app.tabBars.buttons[title].exists, "The tab bar should offer \(title).")
+        }
         XCTAssertFalse(app.tabBars.buttons["Models"].exists)
         // The model status in the Compose masthead stands in for Models, set up or not.
         XCTAssertTrue(app.buttons["compose-model-status"].exists)

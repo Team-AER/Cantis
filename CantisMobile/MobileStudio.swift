@@ -6,6 +6,11 @@ enum MobileComposeAudioSlot {
     case source, reference, coverReference
 }
 
+/// The page that started a render. Its progress shows there; other pages show the render strip, which leads back.
+enum MobileRenderOrigin: Sendable {
+    case compose, record
+}
+
 @MainActor @Observable
 final class MobileStudio {
     private static let footprintLimit: UInt64 = 2_500_000_000
@@ -41,6 +46,8 @@ final class MobileStudio {
     private(set) var installed = false
     private(set) var turboInstalled = false
     private(set) var active: RenderMeasurement?
+    /// The page that started `active`.
+    private(set) var activeOrigin: MobileRenderOrigin = .compose
     private(set) var renderProgress: GenerationProgress?
     private(set) var latestResultID: UUID?
     private(set) var history: [RenderMeasurement] = []
@@ -48,6 +55,8 @@ final class MobileStudio {
     private(set) var importingAudio = false
     private(set) var cancelling = false
     var message: String?
+    /// What stopped a render the Record room asked for, kept apart from Compose's `message`.
+    var recordMessage: String?
     /// Text typed in the style tag field that has not become a chip yet. It counts toward
     /// validation and joins the draft's tags before a render starts.
     var pendingTag = ""
@@ -79,6 +88,9 @@ final class MobileStudio {
         false
         #endif
     }
+
+    /// The render Compose started, which Compose's own page shows.
+    var composeActive: RenderMeasurement? { activeOrigin == .compose ? active : nil }
 
     var canGenerate: Bool {
         Self.supportsInference && installed && active == nil && !importingAudio && validationIssue == nil
@@ -131,7 +143,7 @@ final class MobileStudio {
             benchmark.duration = duration
             benchmark.profile = requestedProfile ?? .sft
             benchmark.compute = requestedCompute ?? .gpu
-            start(benchmark)
+            start(benchmark, from: .compose)
         } else {
             if let requestedProfile { profile = requestedProfile }
             if let requestedCompute { draft.compute = requestedCompute }
@@ -224,8 +236,22 @@ final class MobileStudio {
         }
         brief.seedText = String(run.seed)
         if !MobileRenderProfile.selectable.contains(brief.profile) { brief.profile = .sft }
+        // A take reimagined in Record followed a part cut into a temporary file. The brief follows the Library
+        // recording it was cut from instead, the whole of it, so it outlives the cut.
+        if let source = brief.source, let recording = relinkedRecording(for: source) {
+            brief.source = MobileAudioInput(recording: recording, url: libraryStore.recordingURL(recording))
+        }
         adopt(brief)
         message = nil
+    }
+
+    /// The Library recording an input was cut from, when the input is a temporary cut or has gone.
+    func relinkedRecording(for input: MobileAudioInput) -> MobilePersonalRecording? {
+        guard let id = input.recordingID else { return nil }
+        let temporary = input.url.deletingLastPathComponent().lastPathComponent.hasPrefix(TemporaryWork.prefix)
+        guard temporary || !input.isAvailable, let recording = libraryStore.recording(id),
+              MobileLibraryStore.hasFile(at: libraryStore.recordingURL(recording)) else { return nil }
+        return recording
     }
 
     func useReference(_ recording: MobilePersonalRecording) throws {
@@ -346,7 +372,55 @@ final class MobileStudio {
 
     func start() {
         prepareToGenerate?()
-        start(draft)
+        start(draft, from: .compose)
+    }
+
+    /// Renders `composition`, which is not Compose's draft, for the page `origin`, and returns the take's identifier.
+    /// A take the memory check stops before it starts is filed in history at once with its reason. Nil when nothing
+    /// started; the reason is in `recordMessage` (or `message` for Compose).
+    @discardableResult
+    func start(_ composition: MobileComposition, from origin: MobileRenderOrigin) -> UUID? {
+        guard task == nil, !importingAudio else { return nil }
+        #if DEBUG
+        if let demo = MobileDemoRenderer.fromLaunchArguments() {
+            if let issue = composition.validationIssue { report(issue, origin); return nil }
+            return launch(composition, origin: origin) { request, destination, format, studio in
+                try await demo.render(request, preset: composition.renderPreset, to: destination, format: format) {
+                    await studio.record($0)
+                }
+            }
+        }
+        #endif
+        #if canImport(CoreAI) && !targetEnvironment(simulator)
+        let files = MobileModelFiles(profile: composition.profile)
+        guard files.isInstalled else {
+            report("Install the required model in Models before generating.", origin)
+            return nil
+        }
+        if let issue = composition.validationIssue { report(issue, origin); return nil }
+        guard let decoders = Bundle.main.url(forResource: "Decoders", withExtension: nil) else {
+            report("The app is missing its fixed-duration decoder graphs.", origin)
+            return nil
+        }
+        let renderer = MobileSFTRenderer(files: files, profile: composition.profile, compute: composition.compute,
+                                         decoders: decoders)
+        return launch(composition, origin: origin) { request, destination, format, studio in
+            try await renderer.render(request, preset: composition.renderPreset, to: destination, format: format,
+                                      onSpecialization: { sample in await studio.recordSpecialization(sample) }) { event in
+                await studio.record(event)
+            }
+        }
+        #else
+        report("Generate on a physical iPhone or iPad.", origin)
+        return nil
+        #endif
+    }
+
+    private func report(_ text: String?, _ origin: MobileRenderOrigin) {
+        switch origin {
+        case .compose: message = text
+        case .record: recordMessage = text
+        }
     }
 
     /// Called as Generate starts, before the draft is read: Apple Intelligence hands a finished lyric sheet to the
@@ -359,44 +433,9 @@ final class MobileStudio {
 
     private typealias Render = @Sendable (GenerationParameters, URL, TakeAudioFormat, MobileStudio) async throws -> Void
 
-    private func start(_ composition: MobileComposition) {
-        guard task == nil, !importingAudio else { return }
-        #if DEBUG
-        if let demo = MobileDemoRenderer.fromLaunchArguments() {
-            if let issue = composition.validationIssue { message = issue; return }
-            launch(composition) { request, destination, format, studio in
-                try await demo.render(request, preset: composition.renderPreset, to: destination, format: format) {
-                    await studio.record($0)
-                }
-            }
-            return
-        }
-        #endif
-        #if canImport(CoreAI) && !targetEnvironment(simulator)
-        let files = MobileModelFiles(profile: composition.profile)
-        guard files.isInstalled else {
-            message = "Install the required model in Models before generating."
-            return
-        }
-        if let issue = composition.validationIssue { message = issue; return }
-        guard let decoders = Bundle.main.url(forResource: "Decoders", withExtension: nil) else {
-            message = "The app is missing its fixed-duration decoder graphs."
-            return
-        }
-        let renderer = MobileSFTRenderer(files: files, profile: composition.profile, compute: composition.compute,
-                                         decoders: decoders)
-        launch(composition) { request, destination, format, studio in
-            try await renderer.render(request, preset: composition.renderPreset, to: destination, format: format,
-                                      onSpecialization: { sample in await studio.recordSpecialization(sample) }) { event in
-                await studio.record(event)
-            }
-        }
-        #endif
-    }
-
     /// Records the take, tracks it while `render` writes its audio, and files the outcome in history.
-    private func launch(_ composition: MobileComposition, render: @escaping Render) {
-        message = nil
+    private func launch(_ composition: MobileComposition, origin: MobileRenderOrigin, render: @escaping Render) -> UUID? {
+        report(nil, origin)
         let seed = composition.seed ?? Int.random(in: .min ... .max)
         let request = composition.request(seed: seed)
         let profile = composition.profile
@@ -419,13 +458,14 @@ final class MobileStudio {
                 try run.save()
                 history.insert(run, at: 0)
                 latestResultID = run.id
-                message = run.preset == .short ? "Your brief is saved. Reopen Cantis to try this take again."
-                    : composition.followsSource ? "Try a clip of 15 seconds or less." : "Try a 15-second take."
-                return
+                report(run.preset == .short ? "Your brief is saved. Reopen Cantis to try this take again."
+                       : composition.followsSource ? "Try a clip of 15 seconds or less." : "Try a 15-second take.", origin)
+                return run.id
             }
             try run.save()
-        } catch { message = error.localizedDescription; return }
+        } catch { report(error.localizedDescription, origin); return nil }
 
+        activeOrigin = origin
         beginTracking(run, at: startTime)
         UIApplication.shared.isIdleTimerDisabled = true
         timer = Task {
@@ -449,6 +489,7 @@ final class MobileStudio {
                 await self.finish(.failed, error: error.localizedDescription, codes: codes)
             }
         }
+        return run.id
     }
 
     func beginTracking(_ run: RenderMeasurement, at startTime: TimeInterval) {
@@ -485,7 +526,7 @@ final class MobileStudio {
             active?.error = Self.footprintError
         }
         if checkpoint || memoryLimitReached {
-            do { try active?.save() } catch { message = error.localizedDescription }
+            do { try active?.save() } catch { report(error.localizedDescription, activeOrigin) }
         }
     }
 
@@ -504,9 +545,10 @@ final class MobileStudio {
         run.status = exceededLimit ? .failed : cancellationStatus ?? status
         run.error = exceededLimit ? Self.footprintError : error
         run.errorCodes = codes
-        do { try run.save() } catch { message = error.localizedDescription }
+        do { try run.save() } catch { report(error.localizedDescription, activeOrigin) }
         history.insert(run, at: 0)
         active = nil
+        activeOrigin = .compose
         renderProgress = nil
         latestResultID = run.id
         task = nil

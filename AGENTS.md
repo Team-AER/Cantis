@@ -24,7 +24,7 @@ tools/build_app_bundle.sh        # Local Cantis.app with Core AI packs (see docs
 | Path | What lives there |
 | --- | --- |
 | `Cantis/CantisApp.swift` | Entry point: `ModelContainer`, services, environment injection |
-| `Cantis/Views/` | Mac screens: Generation (Compose), AudioToAudio, History (Library), Player, SoundLibrary (Sounds), Settings, Onboarding, Sidebar |
+| `Cantis/Views/` | Mac screens: Generation (Compose), Record, AudioToAudio, History (Library), Player, SoundLibrary (Sounds), Settings, Onboarding, Sidebar |
 | `Cantis/Editor/` | Mix editor: session engine, rendering, stem separation, timeline workspace |
 | `Cantis/Components/` | Shared studio UI: `StudioSwitch`, `StudioChips`, sleeves, pickers, motion |
 | `Cantis/ViewModels/` | `@Observable` state for each area |

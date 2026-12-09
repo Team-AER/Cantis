@@ -2,12 +2,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum MobileSection: String, CaseIterable, Identifiable {
-    case compose = "Compose", library = "Library", mix = "Mix", models = "Models"
+    case compose = "Compose", record = "Record", library = "Library", mix = "Mix", models = "Models"
     var id: Self { self }
 
     var symbol: String {
         switch self {
         case .compose: "music.note"
+        case .record: "record.circle"
         case .library: "square.stack"
         case .mix: "slider.horizontal.3"
         case .models: "cube"
@@ -16,7 +17,15 @@ enum MobileSection: String, CaseIterable, Identifiable {
 
     /// Destinations in the tab bar. Models is reached from the Compose masthead on a phone,
     /// and from the foot of the sidebar when there is room for one.
-    static func tabs(wide: Bool) -> [Self] { wide ? allCases : [.compose, .library, .mix] }
+    static func tabs(wide: Bool) -> [Self] { wide ? allCases : [.compose, .record, .library, .mix] }
+
+    /// The studio's pages, in the order the tab bar, the sidebar and ⌘1… list them.
+    static let pages: [Self] = [.compose, .record, .library, .mix]
+
+    /// The page whose render the render strip leads back to.
+    init(origin: MobileRenderOrigin) {
+        self = origin == .record ? .record : .compose
+    }
 }
 
 /// Whether the iPad sidebar shows labels or only icons. Stored, so the choice survives relaunch.
@@ -45,15 +54,18 @@ enum MobileSidebarChoice: String {
     }
 }
 
-/// What Space plays or pauses. Something audible is paused first; otherwise Mix plays the mix and the
-/// other destinations resume the loaded take.
+/// What Space plays or pauses. Something audible is paused first; otherwise Mix plays the mix, Record starts or
+/// stops a recording while it is ready to record, and the other destinations resume the loaded take.
 enum MobileSpaceTarget: Equatable {
-    case take, mix
+    case take, mix, record
 
-    static func resolve(inMix: Bool, mixAvailable: Bool, mixPlaying: Bool, takeLoaded: Bool, takePlaying: Bool) -> Self? {
+    static func resolve(inMix: Bool, mixAvailable: Bool, mixPlaying: Bool, takeLoaded: Bool, takePlaying: Bool,
+                        recordCapture: Bool = false, recording: Bool = false) -> Self? {
+        if recording { return .record }
         if takePlaying { return .take }
         if mixPlaying { return .mix }
         if inMix { return mixAvailable ? .mix : nil }
+        if recordCapture { return .record }
         return takeLoaded ? .take : nil
     }
 }
@@ -63,6 +75,7 @@ struct MobileWorkspace: View {
     let player: MobilePlayer
     let mix: MobileMixStudio
     let installer: MobilePackInstaller
+    let record: MobileRecordRoom
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,6 +84,8 @@ struct MobileWorkspace: View {
     @AppStorage("workspace.sidebar") private var sidebarChoice = MobileSidebarChoice.automatic
     @State private var selection: MobileSection = .compose
     @State private var requestedTake: UUID?
+    /// Record's "All recordings" opens Library's recordings.
+    @State private var requestedRecordings = false
     @State private var sleeveSession = MobileSleeveSession()
     @State private var composeWaveforms = MobileComposeWaveforms()
     @State private var notice: String?
@@ -117,6 +132,9 @@ struct MobileWorkspace: View {
     private var activity: MobileRenderActivity? {
         studio.active == nil ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling)
     }
+
+    /// The page that shows the render in progress; the others show the render strip back to it.
+    private var renderPage: MobileSection { MobileSection(origin: studio.activeOrigin) }
 
     /// Where an unfolded hinge creases the window, in global coordinates, half open or held flat. Only the sidebar
     /// layout follows it; a phone layout is already one column. Held flat the crease is faint, but a control or a
@@ -273,7 +291,7 @@ struct MobileWorkspace: View {
                     } else {
                         Color.clear.frame(height: 12)
                     }
-                    ForEach([MobileSection.compose, .library, .mix]) { section in
+                    ForEach(MobileSection.pages) { section in
                         navigationButton(section, collapsed: collapsed)
                     }
                     Spacer(minLength: 28)
@@ -502,17 +520,23 @@ struct MobileWorkspace: View {
     private var spaceTarget: MobileSpaceTarget? {
         MobileSpaceTarget.resolve(inMix: selection == .mix,
                                   mixAvailable: !mix.session.tracks.isEmpty && !mix.busy && studio.active == nil,
-                                  mixPlaying: mix.isPlaying, takeLoaded: player.url != nil, takePlaying: player.isPlaying)
+                                  mixPlaying: mix.isPlaying, takeLoaded: player.url != nil, takePlaying: player.isPlaying,
+                                  recordCapture: selection == .record && record.stage == .capture && record.canRecord
+                                      && !record.microphoneDenied,
+                                  recording: record.recorder.isRecording)
     }
 
     private func togglePlayback() {
         // Sheets opened deeper in a page, such as take details, are not tracked here, but this scene's window knows.
         guard hostWindow.window?.rootViewController?.presentedViewController == nil, let target = spaceTarget else { return }
         switch target {
+        case .record:
+            if record.recorder.isRecording { record.stopRecording() } else { Task { await record.startRecording() } }
         case .mix:
             mix.togglePlayback()
         case .take:
             guard let url = player.url else { return }
+            record.yieldMicrophone()
             do { try player.toggle(url) } catch { notice = error.localizedDescription }
         }
     }
@@ -537,7 +561,8 @@ struct MobileWorkspace: View {
             })
             // Apply this inside the destination so a dismissed keyboard cannot shorten the iPad editor after rotation.
             .ignoresSafeArea(.keyboard, edges: section == .mix || section == .models ? .bottom : [])
-            .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
+            // While Record records, only Stop and Discard are in reach.
+            .toolbarVisibility(tabBarHidden || (section == .record && record.hidesTabBar) ? .hidden : .visible, for: .tabBar)
     }
 
     @ViewBuilder private func workspace(_ section: MobileSection) -> some View {
@@ -547,8 +572,14 @@ struct MobileWorkspace: View {
                               openModels: openModels)
                 .disabled(mix.busy || installer.isInstalling)
                 .environment(player)
+        case .record:
+            MobileRecordView(room: record, openModels: openModels, showRecordings: {
+                requestedRecordings = true
+                selection = .library
+            }, addToMix: openInMix)
         case .library:
             MobileLibraryView(studio: studio, player: player, requestedTake: $requestedTake,
+                              requestedRecordings: $requestedRecordings,
                               presenting: $libraryPresenting, compose: { selection = .compose }, reuse: { run in
                 studio.reuse(run)
                 selection = .compose
@@ -570,8 +601,9 @@ struct MobileWorkspace: View {
     }
 
     @ViewBuilder private func status(for section: MobileSection) -> some View {
-        if section != .compose, let activity {
-            MobileRenderStrip(activity: activity) { selection = .compose }
+        if showsRenderStrip(on: section), let activity {
+            let page = renderPage
+            MobileRenderStrip(activity: activity, page: page.rawValue) { selection = page }
         } else if section == .compose && (mix.busy || installer.isInstalling) {
             // Compose is disabled while either runs, so this is its only way back to the work in progress.
             Button(mix.busy ? "View mix operation" : "View model installation") {
@@ -580,6 +612,7 @@ struct MobileWorkspace: View {
             .buttonStyle(MobileStudioButtonStyle(.secondary))
             .padding(.vertical, 4)
         } else if let id = studio.latestResultID, !(section == .compose && sleeveSession.pressing == id),
+                  !(section == .record && record.takeID == id),
                   let result = studio.history.first(where: { $0.id == id }) {
             // A sleeve handed over from Compose's pressing was printed there, and is drawn in flight until it lands.
             let arriving = sleeveSession.handoff?.id == id
@@ -601,22 +634,34 @@ struct MobileWorkspace: View {
                     Spacer(minLength: 0)
                 }
             }
-        } else if section != .library, let url = player.url, section != .mix || player.isPlaying {
+        } else if section != .library, let url = player.url, section != .mix || player.isPlaying,
+                  !(section == .record && record.shows(url)) {
             let title = studio.history.first { $0.audio == url }?.libraryTitle ?? url.deletingPathExtension().lastPathComponent
             MobilePlaybackStrip(title: title, elapsed: player.currentTime, playing: player.isPlaying) {
+                record.yieldMicrophone()
                 do { try player.toggle(url) } catch { notice = error.localizedDescription }
             }
         }
     }
 
+    /// Every page but the one showing the render offers the strip back to it. Record shows only its own take, so a
+    /// render it isn't showing, from Compose or one it has let go of, keeps the strip there too.
+    private func showsRenderStrip(on section: MobileSection) -> Bool {
+        guard studio.active != nil else { return false }
+        if section == .record { return record.takeID != studio.active?.id }
+        return section != renderPage
+    }
+
     /// Which status a page shows, so a pill arriving or changing kind can rise into place.
     private func statusKind(for section: MobileSection) -> String {
-        if section != .compose, activity != nil { return "render" }
+        if showsRenderStrip(on: section), activity != nil { return "render" }
         if section == .compose && (mix.busy || installer.isInstalling) { return "busy" }
         if let id = studio.latestResultID, !(section == .compose && sleeveSession.pressing == id),
+           !(section == .record && record.takeID == id),
            studio.history.contains(where: { $0.id == id }) { return "result-\(id)" }
         if section != .mix && mix.isPlaying { return "mix" }
-        if section != .library, player.url != nil, section != .mix || player.isPlaying { return "playback" }
+        if section != .library, player.url != nil, section != .mix || player.isPlaying,
+           !(section == .record && record.shows(player.url)) { return "playback" }
         return ""
     }
 
@@ -681,8 +726,9 @@ struct MobileWorkspace: View {
     }
 
     #if DEBUG
-    /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`), and
-    /// `--ui-open-section <Compose|Library|Mix>`, which opens that page, for captures. It only works in the
+    /// `--ui-open-models` and `--ui-auto-cover` (see `MobileIntelligence.Debug`),
+    /// `--ui-open-section <Compose|Record|Library|Mix>`, which opens that page, for captures, and the Record room's
+    /// `--ui-demo-record` flags. It only works in the
     /// simulator, which never holds a musician's own library.
     private func automateIntelligence() async {
         typealias Debug = MobileIntelligence.Debug
@@ -691,8 +737,15 @@ struct MobileWorkspace: View {
         #else
         let requestedSection: MobileSection? = nil
         #endif
+        if MobileRecordRoom.demoRequested, Debug.once("record") {
+            // `--ui-demo-record…` (see `MobileRecordRoom`) opens Record and runs there; `--ui-open-section` can then
+            // move on, as to Compose to see the render strip lead back.
+            try? await Task.sleep(for: .seconds(0.6))
+            selection = .record
+            Task { await record.runDemo(openModels: openModels) }
+        }
         if let section = requestedSection, Debug.once("section") {
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(MobileRecordRoom.demoRequested ? 10 : 1))
             selection = section
         }
         if Debug.openModels, Debug.once("models") {

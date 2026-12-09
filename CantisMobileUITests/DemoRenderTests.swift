@@ -184,10 +184,11 @@ final class DemoRenderTests: XCTestCase {
         let models = app.buttons["workspace-nav-Models"]
         XCTAssertTrue(compose.waitForExistence(timeout: 10))
 
-        app.typeKey("2", modifierFlags: .command)
-        XCTAssertTrue(waitForSelection(library), "⌘2 should open Library.")
+        // ⌘2 is Record, which opens the microphone (and its permission prompt), so the walk skips it.
         app.typeKey("3", modifierFlags: .command)
-        XCTAssertTrue(waitForSelection(mixNav), "⌘3 should open Mix.")
+        XCTAssertTrue(waitForSelection(library), "⌘3 should open Library.")
+        app.typeKey("4", modifierFlags: .command)
+        XCTAssertTrue(waitForSelection(mixNav), "⌘4 should open Mix.")
         XCTAssertTrue(app.buttons["Mix options"].waitForExistence(timeout: 5))
         app.typeKey("1", modifierFlags: .command)
         XCTAssertTrue(waitForSelection(compose), "⌘1 should open Compose.")
@@ -235,9 +236,9 @@ final class DemoRenderTests: XCTestCase {
         app.typeKey(XCUIKeyboardKey.space.rawValue, modifierFlags: [])
         XCTAssertTrue(waitForLabel(play, "Pause"), "Space should resume the take.")
         // Space keeps working from another destination.
-        app.typeKey("3", modifierFlags: .command)
+        app.typeKey("4", modifierFlags: .command)
         XCTAssertTrue(waitForSelection(mixNav))
-        app.typeKey("2", modifierFlags: .command)
+        app.typeKey("3", modifierFlags: .command)
         XCTAssertTrue(waitForSelection(library))
         app.typeKey(XCUIKeyboardKey.space.rawValue, modifierFlags: [])
         XCTAssertTrue(waitForLabel(play, "Play"))

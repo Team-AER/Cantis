@@ -27,8 +27,9 @@ extension FocusedValues {
 }
 
 /// Keyboard shortcuts as menu commands, so they need no hidden controls in the accessibility tree and are
-/// listed when ⌘ is held. ⌘1–⌘3 switch destinations, ⌘, opens Models, ⌘\ folds the sidebar, Space plays or
-/// pauses, and in Mix ⌘Z, ⇧⌘Z and Delete undo, redo and remove the selected track. Compose owns ⌘↩.
+/// listed when ⌘ is held. ⌘1–⌘4 switch destinations (Compose, Record, Library, Mix), ⌘, opens Models, ⌘\ folds
+/// the sidebar, Space plays or pauses (or, in Record, starts and stops a recording), and in Mix ⌘Z, ⇧⌘Z and Delete
+/// undo, redo and remove the selected track. Compose and Record own ⌘↩.
 /// Bare keys come after text entry, so Space and Delete still type in a focused field.
 struct MobileWorkspaceCommands: Commands {
     @FocusedValue(\.mobileWorkspace) private var workspace
@@ -39,9 +40,9 @@ struct MobileWorkspaceCommands: Commands {
             destination("Models…", .models, key: ",")
         }
         CommandGroup(before: .sidebar) {
-            destination(MobileSection.compose.rawValue, .compose, key: "1")
-            destination(MobileSection.library.rawValue, .library, key: "2")
-            destination(MobileSection.mix.rawValue, .mix, key: "3")
+            ForEach(Array(MobileSection.pages.enumerated()), id: \.element) { index, section in
+                destination(section.rawValue, section, key: KeyEquivalent(Character(String(index + 1))))
+            }
             Divider()
             Button(workspace?.sidebarCollapsed == true ? "Expand Sidebar" : "Collapse Sidebar") {
                 workspace?.toggleSidebar?()

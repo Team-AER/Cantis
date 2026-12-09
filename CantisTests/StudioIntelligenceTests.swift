@@ -365,6 +365,29 @@ final class StudioIntelligenceTests: XCTestCase {
         XCTAssertEqual(coverFiles.count, 1)
     }
 
+    func testAnotherDraftsStatesLeaveARendersCoverAlone() async throws {
+        let (track, context) = try take()
+        let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: coverEngine)
+        await studio.refresh()
+        // Two live drafts, so their identities differ.
+        let drafts = (NSObject(), NSObject())
+        let compose = ObjectIdentifier(drafts.0), record = ObjectIdentifier(drafts.1)
+        studio.followRender(state: .preparing, take: nil, brief: renderBrief, enabled: true, renderer: compose, in: context)
+        XCTAssertNotNil(studio.autoCover)
+        // Record's draft dismisses an old failure, then finishes with a take of its own: Compose's cover stays put.
+        studio.followRender(state: .failed("old"), take: nil, brief: renderBrief, enabled: true, renderer: record, in: context)
+        studio.followRender(state: .idle, take: nil, brief: renderBrief, enabled: true, renderer: record, in: context)
+        XCTAssertNotNil(studio.autoCover, "Another draft going idle doesn't stop this render's cover")
+        let other = try addTake("record", to: context)
+        studio.followRender(state: .completed, take: other, brief: renderBrief, enabled: true, renderer: record, in: context)
+        XCTAssertNil(studio.autoCover?.take, "Another draft's take never takes this render's cover")
+        studio.followRender(state: .completed, take: track, brief: renderBrief, enabled: true, renderer: compose, in: context)
+        await until { track.coverURL != nil }
+        XCTAssertNotNil(track.coverURL)
+        XCTAssertNil(other.coverURL)
+        withExtendedLifetime(drafts) {}
+    }
+
     func testATakeDeletedWhileThePressingSettlesGetsNoCover() async throws {
         let (track, context) = try take()
         let studio = StudioIntelligence(lyricEngine: lyricEngine(LyricSheet()), coverEngine: coverEngine)

@@ -15,6 +15,7 @@ struct HistoryBrowserView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SidebarViewModel.self) private var sidebar
     @Environment(GenerationViewModel.self) private var draft
+    @Environment(RecordRoomViewModel.self) private var recordRoom
     @Environment(MusicEditorViewModel.self) private var editor
     @Environment(StudioIntelligence.self) private var intelligence
     @Environment(\.undoManager) private var undoManager
@@ -589,6 +590,9 @@ struct HistoryBrowserView: View {
         let folder = recordings.folder(for: id)
         if draft.renderingInputs.contains(where: { inside($0, folder) }) {
             return "Compose is generating from this recording. Delete it after the track finishes or you cancel."
+        }
+        if recordRoom.isRendering, recordRoom.recording?.id == id {
+            return "Record is reimagining this recording. Delete it after the take finishes or you stop it."
         }
         if editor.filesBeingAdded.contains(where: { inside($0, folder) }) {
             return "Mix is still adding this recording. Delete it when Mix finishes."

@@ -39,7 +39,10 @@ final class StudioIntelligence {
     @ObservationIgnored private var autoTask: Task<Void, Never>?
     /// Waits for the new take's cover image.
     @ObservationIgnored private var autoPollTask: Task<Void, Never>?
-    @ObservationIgnored private var lastRenderState: GenerationState = .idle
+    /// Each draft's last render state, so Compose's and Record's renders are followed apart.
+    @ObservationIgnored private var lastRenderStates: [ObjectIdentifier?: GenerationState] = [:]
+    /// The draft whose render the automatic cover belongs to; only that draft's states move or stop it.
+    @ObservationIgnored private var autoCoverRenderer: ObjectIdentifier?
 
     init(lyricEngine: LyricEngine = .automatic, coverEngine: CoverEngine = .automatic) {
         lyricDesk = LyricDesk(writer: LyricWriter(engine: lyricEngine))
@@ -212,19 +215,23 @@ final class StudioIntelligence {
     func followRender(of draft: GenerationViewModel, settings: SettingsViewModel, in context: ModelContext) {
         followRender(state: draft.state, take: draft.lastTrack,
                      brief: CoverBrief(description: draft.prompt, tags: draft.tags, lyrics: draft.lyrics, title: draft.prompt),
-                     enabled: settings.coverEachTake, in: context)
+                     enabled: settings.coverEachTake, renderer: ObjectIdentifier(draft), in: context)
     }
 
-    /// `followRender(of:settings:in:)` with the draft's parts spelled out.
+    /// `followRender(of:settings:in:)` with the draft's parts spelled out. `renderer` names the draft, so one draft's
+    /// states never move or stop the cover another draft's render started.
     func followRender(state: GenerationState, take: GeneratedTrack?, brief: @autoclosure () -> CoverBrief, enabled: Bool,
-                      in context: ModelContext) {
-        defer { lastRenderState = state }
+                      renderer: ObjectIdentifier? = nil, in context: ModelContext) {
+        let previous = lastRenderStates[renderer] ?? .idle
+        defer { lastRenderStates[renderer] = state }
+        let owns = autoCover == nil || autoCoverRenderer == renderer
         switch state {
-        case .preparing where !lastRenderState.isBusy:
+        case .preparing where !previous.isBusy:
             guard AutoCoverRun.shouldStart(enabled: enabled, capability: coverCapability) else { return }
             startAutoCover(brief())
+            autoCoverRenderer = renderer
         case .completed:
-            guard var run = autoCover, run.take == nil, let take else { return }
+            guard owns, var run = autoCover, run.take == nil, let take else { return }
             run.take = take.id
             autoCover = run
             autoTask = Task { [weak self] in
@@ -236,7 +243,7 @@ final class StudioIntelligence {
                 self.applyAutoCoverIfReady(to: take, in: context)
             }
         case .failed, .idle:
-            if autoCover?.take == nil { stopAutoCover() }
+            if owns, autoCover?.take == nil { stopAutoCover() }
         default:
             break
         }

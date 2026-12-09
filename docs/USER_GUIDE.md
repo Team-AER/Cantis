@@ -10,7 +10,8 @@ Use **Cantis Mobile** on iOS or iPadOS 27. The iPhone uses tabs. A wide iPad win
 2. **Install a model to generate.** In **Models**, select the prepared SFT folder, or copy it into Cantis using Files or Finder and tap **Check installed files**. Prepare about 9.5 GB of storage for SFT. An optional Turbo add-on takes about 6.4 GB. The simulator supports the editing workflows. Generation needs a physical device. [Pack preparation](../tools/coreai/README.md#iphone-and-ipad)
 3. **Compose a take.** Write a brief or choose a starter preset, add style tags and lyrics, and choose 15 or 30 seconds. Advanced offers seed, schedule shift and guidance for SFT. Save your settings as a named preset. SFT uses 60 steps and the GPU-preferred denoiser by default.
 4. **Work from audio.** Choose **Reimagine a clip**, **Change part of a clip**, or **Match a clip’s sound**. Select a recording from Files. Reimagining or changing part of a clip makes a take as long as the clip, using up to its first 30 seconds. When the clip has singing, tap **From the clip** beside Lyrics to write down its words, so the new take sings them. Matching uses a bounded reference excerpt. Repaint requires a valid range within the recording. **Reimagine in Compose** starts with the trimmed audio from a Mix lane.
-5. **Review and share.** Keep the app foregrounded during generation. Compose shows the current stage and a percentage during measured stages. Tap the activity above the tabs to return to the render, or open **Library** to listen to a finished take or recover an interrupted brief. Search, favorite, play, scrub, share WAV, AAC or Apple Lossless, reuse the brief, or add the audio to a mix. **Recordings** holds personal audio for reference and editing.
+5. **Record an idea.** Open **Record**, hum, sing or play for up to 30 seconds, then trim it, describe what it should become and tap **Reimagine**. The steps are the same as [on the Mac](#record-an-idea).
+6. **Review and share.** Keep the app foregrounded during generation. Compose shows the current stage and a percentage during measured stages. Tap the activity above the tabs to return to the render, or open **Library** to listen to a finished take or recover an interrupted brief. Search, favorite, play, scrub, share WAV, AAC or Apple Lossless, reuse the brief, or add the audio to a mix. **Recordings** holds personal audio for reference and editing.
 
 The mobile pack uses the 2B checkpoint and fixed-duration decoder programs. The app checks its process footprint against a 2.5 GB limit and requests cancellation if the limit is reached. Each take’s folder in Files retains its timing and memory measurements in `metrics.json`. Physical peak can change between checks. Personal adapter training, learned instrument separation and Base-only generation are available on the Mac. [Mobile product requirements](MOBILE_PRD.md)
 
@@ -22,7 +23,7 @@ On first launch, the welcome tour opens on a two-minute piano sonata. It stays s
 
 When you want to generate music, choose **Download** on either tour page. The download continues while you edit or after you close the tour. SFT is the starting model. A first installation needs about 6.32 GB of weights, including the shared audio and text files. If another built-in model is already installed, SFT adds about 4.79 GB. The download includes the model's Core AI pack, which lets Cantis make music. If a model is already installed without its pack, choose **Download Core AI pack**. Allow space for the pack, temporary downloads and your tracks. Once setup finishes you can generate offline.
 
-The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and **Mix** (⌘4). Hover a tab for its name and shortcut; in a narrow window the tabs show icons only, and the player docks as a strip below the page instead of beside it. Player (⌥⌘P) and Settings (⌘,) sit at the trailing end of the toolbar. Settings opens in its own window. **Compose** holds the brief, the starting-point menu and any source clip. Until a music model is installed its main action reads **Download model** with the download size; afterward it reads **Generate**, which changes to **Cancel** during generation.
+The toolbar opens **Compose** (⌘1), **Record** (⌘2), **Sounds** (⌘3), **Library** (⌘4) and **Mix** (⌘5). Hover a tab for its name and shortcut; in a narrow window the tabs show icons only, and the player docks as a strip below the page instead of beside it. Player (⌥⌘P) and Settings (⌘,) sit at the trailing end of the toolbar. Settings opens in its own window. **Compose** holds the brief, the starting-point menu and any source clip. Until a music model is installed its main action reads **Download model** with the download size; afterward it reads **Generate**, which changes to **Cancel** during generation.
 
 ## Create a track
 
@@ -32,6 +33,17 @@ The toolbar opens **Compose** (⌘1), **Sounds** (⌘2), **Library** (⌘3) and 
 4. Choose **Advanced** to open the sampling controls below the brief: **Steps**, **Schedule shift** and **Seed**, each with a one-line explanation. SFT and Base also expose **Guidance**, how closely to follow the brief. Switching between Easy and Advanced keeps your draft and remembers your preferred interface for next time.
 
 Model results vary; compare settings with a fixed seed when exploring a control.
+
+## Record an idea
+
+Open **Record** (⌘2) to turn something you hum, sing or play into a finished track without leaving the page.
+
+1. **Record.** Choose a microphone, watch the level, and press the record button. A recording runs for up to 2 minutes on the Mac and 30 seconds on iPhone and iPad, and needs at least 5 seconds. Press the button again to stop. Each recording is kept in Library's recordings straight away.
+2. **Review.** Play it back and drag the ends of the waveform to keep only the part you want. The take will be as long as the part you keep.
+3. **Describe the new sound.** Write what the recording should become and pick styles. **Follow the recording** decides how much of your melody and rhythm survives: **Closely** keeps them throughout, **Somewhat** and **Loosely** let the model move away from them sooner. If you sang words, **From the recording** writes them into the lyrics.
+4. **Reimagine.** The take renders on the same page. Switch between **Recording** and **Take** to compare them at the same place, then try another, add it to a mix or export it. Takes are kept in Library with the recording they came from.
+
+Cantis asks for the microphone the first time you open Record. The microphone is on only while the Record page shows its level or is recording. Recording works before a music model is installed; Reimagine needs one.
 
 ## Work with existing audio
 
@@ -48,7 +60,7 @@ A reimagined clip keeps its melody and phrasing, but its words come only from th
 
 ## Edit and mix music
 
-Open **Mix** (⌘4). Choose **Add audio…**, drop recordings onto the editor, or choose **Open With → Cantis** in Finder. Mono and stereo files each start as one track. Files with more than two channels open as one track per channel in file order. To work on a previous Cantis generation, choose **Add to mix** in its player or Library context menu.
+Open **Mix** (⌘5). Choose **Add audio…**, drop recordings onto the editor, or choose **Open With → Cantis** in Finder. Mono and stereo files each start as one track. Files with more than two channels open as one track per channel in file order. To work on a previous Cantis generation, choose **Add to mix** in its player or Library context menu.
 
 - Choose **Generate a track…** to add a new recording to the mix. Choose **Reimagine…** on a selected track to use its trimmed audio as the source. The new take starts at the same timeline position as the original. Solo a take to compare them.
 - Drag a waveform to move it, or select it and choose **Trim & position…** to set the source boundaries and its start in the mix. To cut inside a recording, move the playhead to the cut and choose **Split at playhead** in the track actions menu. Edits can be undone. **Your mixes** reopens saved sessions.
@@ -73,7 +85,7 @@ On Macs with 16 GB or less, **Use less memory** is turned on by default.
 
 ## Train a personal sound
 
-1. Open **Sounds** (⌘2), choose **Create a sound**, and give it a name. Choose **Add clips…** or drop audio files from Finder. Cantis keeps private copies on this Mac.
+1. Open **Sounds** (⌘3), choose **Create a sound**, and give it a name. Choose **Add clips…** or drop audio files from Finder. Cantis keeps private copies on this Mac.
 2. Select a recording to describe what you hear. Choose **Train** and listen to the passage Cantis will learn. On longer recordings, move the slider to choose a different 12-second passage. **Compare** saves a recording and its description for a listening check. **Skip** keeps it for another session. One training recording is enough to start.
 3. Install the Turbo weights, then choose **Train sound**. The default is 40 updates. Advanced mode lets you set 1–1,000 updates. Cantis trains one sound at a time and shows the current update.
 4. To leave a run, choose **Pause training** and wait for the paused update count. **Resume training** continues from the saved update, including after reopening the app. If the training recordings, captions, or model changed, use **Start fresh run**. A previously trained sound remains available until its replacement finishes.

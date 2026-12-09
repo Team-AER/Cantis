@@ -137,6 +137,34 @@ actor MobileLibraryStore {
         return ImportResult(recording: recording, reused: false)
     }
 
+    /// The recording `id` as its record on disk describes it, or nil when it isn't in the library. A small read,
+    /// so callers that can't wait for the actor may use it.
+    nonisolated func recording(_ id: UUID) -> MobilePersonalRecording? {
+        let record = recordingDirectory(id).appending(path: "recording.json")
+        guard let data = try? Data(contentsOf: record),
+              let recording = try? JSONDecoder().decode(MobilePersonalRecording.self, from: data),
+              recording.id == id else { return nil }
+        return recording
+    }
+
+    /// Gives the recording `id` a new name, as the library lists it. Its audio file keeps its own name on disk.
+    func renameRecording(_ id: UUID, to name: String) throws -> MobilePersonalRecording {
+        let record = recordingDirectory(id).appending(path: "recording.json")
+        var recording = try JSONDecoder().decode(MobilePersonalRecording.self, from: Data(contentsOf: record))
+        guard recording.id == id else { throw RecordingError.invalidRecord }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != recording.title else { return recording }
+        let renamed = Self.filename(named: trimmed, for: URL(filePath: recording.originalName))
+        guard Self.validFilename(renamed) else { throw RecordingError.invalidRecord }
+        // The file is found by its stored name, so a recording kept under its original name keeps that one.
+        recording.storedName = recording.storedName ?? recording.originalName
+        recording = MobilePersonalRecording(id: recording.id, originalName: renamed, createdAt: recording.createdAt,
+                                            duration: recording.duration, storedName: recording.storedName,
+                                            sourceSize: recording.sourceSize)
+        try JSONEncoder().encode(recording).write(to: record, options: .atomic)
+        return recording
+    }
+
     /// Where a recording's sleeve waveform is cached. Deleting the recording removes it too.
     nonisolated func waveformCacheURL(_ recording: MobilePersonalRecording) -> URL {
         recordingDirectory(recording.id).appending(path: "waveform.peaks", directoryHint: .notDirectory)

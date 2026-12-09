@@ -416,7 +416,8 @@ struct PlayerView: View {
 
 }
 
-private struct TransportButtonStyle: ButtonStyle {
+/// The cobalt round transport button: the player's, and Record's play buttons.
+struct TransportButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var enabled
 

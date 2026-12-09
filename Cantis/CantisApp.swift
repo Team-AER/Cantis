@@ -7,6 +7,10 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var onTerminate: (() -> Void)?
+    /// Work that must finish before Cantis quits, such as keeping a recording in Library, and whether there is any.
+    /// Quitting waits for it, so the quit-time sweep of scratch folders (`onTerminate`) never removes it.
+    var finishBeforeQuit: (needed: () -> Bool, run: () async -> Void)?
+    private var finishingBeforeQuit = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         applyApplicationIcon()
@@ -35,6 +39,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     #endif
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let finish = finishBeforeQuit, finish.needed() else { return .terminateNow }
+        // A second quit while the first is still waiting leaves the first to answer.
+        guard !finishingBeforeQuit else { return .terminateCancel }
+        finishingBeforeQuit = true
+        Task { @MainActor in
+            await finish.run()
+            finishingBeforeQuit = false
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         onTerminate?()
@@ -72,6 +89,7 @@ struct CantisApp: App {
     @State private var soundTraining: SoundTrainingService
     private let soundLibrary: SoundLibraryStore
     @State private var recordings: RecordingLibraryViewModel
+    @State private var recordRoom: RecordRoomViewModel
     @State private var engine: NativeInferenceEngine
     @State private var intelligence = StudioIntelligence()
     @State private var storage: StorageCenter
@@ -97,8 +115,6 @@ struct CantisApp: App {
         let editor = MusicEditorViewModel(store: MixSessionStore(root: mixRoot))
         let player = PlayerViewModel()
         let sidebar = SidebarViewModel()
-        editor.willPlay = { [weak player] in player?.yieldPlayback() }
-        player.willPlay = { [weak editor] in editor?.yieldPlayback() }
         sidebar.hasLibraryActivity = { [weak player] in
             player?.hasActivePlayback == true || player?.exportingTrack != nil
         }
@@ -115,8 +131,27 @@ struct CantisApp: App {
             sounds = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.temporaryFolder("Sounds")) : SoundLibraryStore()
         }
         soundLibrary = sounds
-        _recordings = State(initialValue: RecordingLibraryViewModel(store: recordingsRoot
-            .map { RecordingLibraryStore(root: $0) } ?? RecordingLibraryStore()))
+        let recordingLibrary = RecordingLibraryViewModel(store: recordingsRoot
+            .map { RecordingLibraryStore(root: $0) } ?? RecordingLibraryStore())
+        _recordings = State(initialValue: recordingLibrary)
+        // Record keeps its own draft, so its brief never replaces Compose's.
+        let room = RecordRoomViewModel(recorder: ClipRecorder(limit: AppConstants.macRecordingLimit,
+                                                              minimum: AppConstants.recordingMinimum),
+                                       draft: GenerationViewModel(engine: engine), recordings: recordingLibrary)
+        // One thing plays at a time: Record, the library player or the mix.
+        room.willPlay = { [weak player, weak editor] in
+            player?.yieldPlayback()
+            editor?.yieldPlayback()
+        }
+        editor.willPlay = { [weak player, weak room] in
+            player?.yieldPlayback()
+            room?.audition.yieldPlayback()
+        }
+        player.willPlay = { [weak editor, weak room] in
+            editor?.yieldPlayback()
+            room?.audition.yieldPlayback()
+        }
+        _recordRoom = State(initialValue: room)
         // Storage reads and cleans only the folders this session's stores use.
         let locations = Self.usesTemporaryStorage
             ? Self.temporaryLocations(mixes: mixRoot, recordings: recordingsRoot, sounds: sounds.root)
@@ -129,7 +164,7 @@ struct CantisApp: App {
         _settingsViewModel = State(initialValue: settings)
         _generationViewModel = State(initialValue: draft)
         // Clean-up waits while a render or training writes files.
-        storageCenter.workInProgress = { engine.isGenerating || draft.state.isBusy || training.isBusy }
+        storageCenter.workInProgress = { engine.isGenerating || draft.state.isBusy || room.isBusy || training.isBusy }
 
         do {
             let container = try ModelContainer(
@@ -263,6 +298,7 @@ struct CantisApp: App {
                     .environment(generationViewModel)
                     .environment(historyViewModel)
                     .environment(recordings)
+                    .environment(recordRoom)
                     .environment(playerViewModel)
                     .environment(editor)
                     .environment(settingsViewModel)
@@ -279,10 +315,14 @@ struct CantisApp: App {
                     .modelContainer(modelContainer)
                     .onAppear {
                         storage.maintainAtLaunch()
+                        // A recording being made or kept is in Library before Cantis quits.
+                        appDelegate.finishBeforeQuit = (needed: { recordRoom.needsToFinishBeforeQuit },
+                                                        run: { await recordRoom.finishBeforeQuit() })
                         appDelegate.onTerminate = {
                             storage.cleanUpAtQuit()
                             soundTraining.cancel()
                             editor.stopPlayback()
+                            recordRoom.shutDown()
                             playerViewModel.playerService.shutdown()
                             engine.shutdown()
                             #if DEBUG

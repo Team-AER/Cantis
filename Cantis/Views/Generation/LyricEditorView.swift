@@ -54,6 +54,8 @@ struct LyricPenBar: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lyricClipTitle) private var clipTitle
+    @Environment(\.lyricClipAction) private var clipAction
 
     private var desk: LyricDesk { intelligence.lyricDesk }
     private var serving: Bool { desk.serves(draft) }
@@ -158,9 +160,9 @@ struct LyricPenBar: View {
                 .transition(.opacity)
                 if let clipSource {
                     Button {
-                        takeWords(from: clipSource)
+                        if let clipAction { clipAction() } else { takeWords(from: clipSource) }
                     } label: {
-                        Label("From the clip", systemImage: "waveform")
+                        Label(clipTitle, systemImage: "waveform")
                     }
                     .buttonStyle(LyricPenButtonStyle())
                     .disabled(waiting)
@@ -208,10 +210,18 @@ struct LyricPenBar: View {
 
     /// Fills the empty sheet with the clip's sung words as one undoable change.
     private func takeWords(from url: URL) {
-        let undoManager = undoManager
+        Self.takeWords(from: url, into: draft, listener: clip, undoManager: undoManager)
+    }
+
+    /// Fills `draft`'s empty sheet with the words sung in `url`, its reimagined clip, as one undoable change. Record's
+    /// Lyrics row offers the same as "From the recording", passing the library `recording` the words come from: its
+    /// clip is cut afresh for each take, so the draft is matched by recording rather than by file.
+    static func takeWords(from url: URL, into draft: GenerationViewModel, recording: UUID? = nil,
+                          listener clip: ClipLyricsListener, undoManager: UndoManager?) {
         clip.listen(to: url) { [draft] lyrics in
             // Only the draft that asked, still reimagining the same clip, with its sheet still empty.
-            guard draft.mode == .cover, draft.sourceAudioURL == url,
+            let same = recording.map { draft.sourceRecordingID == $0 } ?? (draft.sourceAudioURL == url)
+            guard draft.mode == .cover, same,
                   draft.lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             Self.setLyrics(lyrics, on: draft, undoManager: undoManager)
             AccessibilityNotification.Announcement("Lyrics taken from the clip.").post()
@@ -292,6 +302,13 @@ struct LyricPenBar: View {
             .foregroundStyle(.secondary)
             .accessibilityLabel("\(issue.title). \(issue.message) \(issue.recovery ?? "")")
     }
+}
+
+extension EnvironmentValues {
+    /// What the lyric pen calls the clip it can take sung words from.
+    @Entry var lyricClipTitle = "From the clip"
+    /// Takes the sung words in the page's own way, in place of the pen's: Record listens to the kept part only.
+    @Entry var lyricClipAction: (@MainActor () -> Void)? = nil
 }
 
 /// The lyric ink's nib, small, as the Write action's mark.

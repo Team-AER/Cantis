@@ -3,6 +3,7 @@ import Observation
 
 enum SidebarSection: String, CaseIterable, Identifiable {
     case generate
+    case record
     case history
     case soundLibrary
     case audioToAudio
@@ -10,10 +11,11 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The four toolbar destinations, in ⌘-number order.
-    static let destinations: [Self] = [.generate, .soundLibrary, .history, .musicEditor]
+    /// The toolbar destinations, in ⌘-number order.
+    static let destinations: [Self] = [.generate, .record, .soundLibrary, .history, .musicEditor]
 
-    var offersPlayer: Bool { self != .musicEditor }
+    /// Mix has its own transport, and Record plays its recording and take on the page.
+    var offersPlayer: Bool { self != .musicEditor && self != .record }
 
     /// Audio modes share the Compose page. `audioToAudio` stays as an internal
     /// alias so existing callers can keep naming the audio entry point.
@@ -23,6 +25,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .generate, .audioToAudio: "Compose"
+        case .record: "Record"
         case .history: "Library"
         case .soundLibrary: "Sounds"
         case .musicEditor: "Mix"
@@ -68,7 +71,7 @@ final class SidebarViewModel {
             return
         case .audioToAudio:
             if !usesAudio { draft.mode = .cover }
-        case .history, .soundLibrary, .musicEditor:
+        case .record, .history, .soundLibrary, .musicEditor:
             break
         }
         selectedSection = section

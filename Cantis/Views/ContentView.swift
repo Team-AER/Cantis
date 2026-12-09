@@ -16,6 +16,7 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openSettings) private var openSettings
     @Environment(RecordingLibraryViewModel.self) private var recordings
+    @Environment(RecordRoomViewModel.self) private var recordRoom
     @Environment(StudioIntelligence.self) private var intelligence
     @Environment(\.undoManager) private var undoManager
     /// The take an image of the musician's own is being chosen for, and the photo picked for it.
@@ -93,11 +94,17 @@ struct ContentView: View {
         }
         .onChange(of: settings.ditVariant) { _, _ in
             generationViewModel.applySamplingDefaults(from: settings)
+            recordRoom.draft.applySamplingDefaults(from: settings)
         }
-        // A cover for each new take is made alongside its render.
+        // A cover for each new take is made alongside its render, in Compose and in Record.
         .onChange(of: generationViewModel.state) { _, _ in
             intelligence.followRender(of: generationViewModel, settings: settings, in: modelContext)
         }
+        .onChange(of: recordRoom.draft.state) { _, _ in
+            intelligence.followRender(of: recordRoom.draft, settings: settings, in: modelContext)
+        }
+        // Record plays its take on its own page; Library lists it.
+        .onChange(of: recordRoom.draft.lastTrack?.id) { _, _ in historyViewModel.refresh(context: modelContext) }
         .task {
             // What Apple Intelligence can do here, checked again whenever the musician comes back to Cantis, as
             // after turning it on in System Settings.
@@ -160,7 +167,7 @@ struct ContentView: View {
         #if DEBUG
         .task {
             await DemoDriver.drive(draft: generationViewModel, sidebar: sidebarViewModel, history: historyViewModel,
-                                   recordings: recordings, editor: editor, settings: settings, intelligence: intelligence,
+                                   recordings: recordings, record: recordRoom, editor: editor, settings: settings, intelligence: intelligence,
                                    context: modelContext, openSettings: openSettings)
             if DemoDriver.opensWelcome { engine.isOnboarding = true }
             if let variant = DemoDriver.modelSheet { demoModelSheet = variant }
@@ -238,6 +245,13 @@ struct ContentView: View {
         }
         sidebarViewModel.selectedSection = .musicEditor
         editor.addAudio(url, name: track.title, offset: offset)
+    }
+
+    /// Opens Library's recordings with `id` chosen.
+    private func showRecordingInLibrary(_ id: UUID) {
+        historyViewModel.collection = .recordings
+        recordings.selectedID = id
+        sidebarViewModel.selectedSection = .history
     }
 
     private func resolvedPlayerWidth(totalWidth: CGFloat) -> CGFloat {
@@ -348,6 +362,9 @@ struct ContentView: View {
                             switch sidebarViewModel.selectedSection ?? .generate {
                             case .generate, .audioToAudio:
                                 GenerationView(action: StudioAction(draft: generationViewModel, engine: engine, settings: settings)) { showModelSetup = true }
+                            case .record:
+                                RecordRoomView(room: recordRoom, showSetup: { showModelSetup = true },
+                                               addToMix: { addToMix($0) }, showInLibrary: showRecordingInLibrary)
                             case .history:
                                 HistoryBrowserView()
                             case .musicEditor:

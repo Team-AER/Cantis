@@ -435,9 +435,9 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(draft.prompt, "A quiet waltz")
     }
 
-    func testToolbarOffersFourDestinationsWithOneNameEach() {
-        XCTAssertEqual(SidebarSection.destinations, [.generate, .soundLibrary, .history, .musicEditor])
-        XCTAssertEqual(SidebarSection.destinations.map(\.title), ["Compose", "Sounds", "Library", "Mix"])
+    func testToolbarOffersFiveDestinationsWithOneNameEach() {
+        XCTAssertEqual(SidebarSection.destinations, [.generate, .record, .soundLibrary, .history, .musicEditor])
+        XCTAssertEqual(SidebarSection.destinations.map(\.title), ["Compose", "Record", "Sounds", "Library", "Mix"])
         XCTAssertEqual(SidebarSection.audioToAudio.destination, .generate)
         XCTAssertEqual(SidebarSection.audioToAudio.title, "Compose")
     }

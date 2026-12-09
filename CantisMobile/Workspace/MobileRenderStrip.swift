@@ -122,6 +122,8 @@ struct MobileStatusPill<Content: View>: View {
 
 struct MobileRenderStrip: View {
     let activity: MobileRenderActivity
+    /// The page the render was started from, which the strip opens.
+    var page = "Compose"
     let open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -154,7 +156,7 @@ struct MobileRenderStrip: View {
             .buttonStyle(.plain)
             .accessibilityLabel(activity.title)
             .accessibilityValue(activity.percentage ?? "")
-            .accessibilityHint("Opens the current take in Compose.")
+            .accessibilityHint("Opens the current take in \(page).")
             .accessibilityIdentifier("active-render")
         }
     }
