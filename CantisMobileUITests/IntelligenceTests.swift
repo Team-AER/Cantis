@@ -15,6 +15,13 @@ final class IntelligenceTests: XCTestCase {
         app.launchArguments = ["--ui-demo-intelligence"]
         app.launch()
         openStyleAndLyrics(in: app)
+        // The brief persists between launches, and an instrumental brief rightly has no lyrics to write, so a
+        // starter applied by an earlier test (Piano Sonata is instrumental) is taken off first.
+        let instrumental = app.buttons["Remove instrumental"]
+        if instrumental.waitForExistence(timeout: 2) {
+            reveal(instrumental, in: app)
+            instrumental.tap()
+        }
         let field = app.textViews["compose-lyrics"].exists ? app.textViews["compose-lyrics"] : app.textFields["compose-lyrics"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         let before = field.value as? String ?? ""
