@@ -822,6 +822,10 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(CANTIS_MAIN_STACK_FLAGS)",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.aer.cantis;
 				PRODUCT_MODULE_NAME = CantisMobile;
 				PRODUCT_NAME = Cantis;
@@ -851,6 +855,10 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(CANTIS_MAIN_STACK_FLAGS)",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.aer.cantis;
 				PRODUCT_MODULE_NAME = CantisMobile;
 				PRODUCT_NAME = Cantis;

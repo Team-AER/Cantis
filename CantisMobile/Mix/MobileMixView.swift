@@ -67,6 +67,8 @@ struct MobileMixView: View {
     /// Where the hidden inspector waits: a short way below its place, or further if it was dragged away.
     @State private var panelExit = MobileMixMotion.panelTravel
 
+    // Each arrangement below is type-erased: their combined view type is deep enough that the runtime's
+    // demangler overflows the iPhone's 1 MB main-thread stack while instantiating it (see MobileComposeView).
     var body: some View {
         GeometryReader { bounds in
             let inline = widthClass == .regular && bounds.size.width >= 590 && !typeSize.isAccessibilitySize
@@ -88,12 +90,12 @@ struct MobileMixView: View {
                     // The desk and the inspector are one arrangement whose geometry is driven by state, so a
                     // tap on Done halfway through the panel's rise turns it around from where it is.
                     ZStack(alignment: .bottom) {
-                        compactDesk(focused: panelVisible, showHeader: !panelVisible || showFocusedHeader, gutter: gutter)
+                        AnyView(compactDesk(focused: panelVisible, showHeader: !panelVisible || showFocusedHeader, gutter: gutter))
                             .padding(.bottom, panelVisible && canUseShortPanel ? max(0, shortPanelHeight) : 0)
                             .opacity(panelVisible && panelFull ? 0 : 1)
                             .accessibilityHidden(panelVisible && panelFull)
                         if let selected {
-                            compactInspector(selected, full: panelFull, canExpand: canUseShortPanel)
+                            AnyView(compactInspector(selected, full: panelFull, canExpand: canUseShortPanel))
                                 .frame(height: panelFull ? bounds.size.height : max(0, shortPanelHeight))
                                 .offset(y: panelVisible ? panelDrag : (reduceMotion ? 0 : panelExit))
                                 .opacity(panelVisible ? 1 : 0)
@@ -104,14 +106,14 @@ struct MobileMixView: View {
                     }
                     .transition(.opacity)
                 } else if inline && hasTracks {
-                    regularDesk(width: max(0, bounds.size.width - 2 * gutter), minX: bounds.frame(in: .global).minX + gutter)
+                    AnyView(regularDesk(width: max(0, bounds.size.width - 2 * gutter), minX: bounds.frame(in: .global).minX + gutter))
                         .padding(.horizontal, gutter)
                         .padding(.top, 8)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .transition(.opacity)
                 } else {
                     ScrollView {
-                        emptyWorkspace(inline: inline)
+                        AnyView(emptyWorkspace(inline: inline))
                             .padding(.horizontal, gutter)
                             .padding(.top, 8)
                             .padding(.bottom, 28)
