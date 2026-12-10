@@ -22,7 +22,26 @@ final class MobileModelHandoff {
 
     init(documents: URL = .documentsDirectory) {
         self.documents = documents
+        #if DEBUG
+        showDemoStage()
+        #endif
     }
+
+    #if DEBUG
+    /// Debug only: `--ui-model-handoff <importing|installed|failed>` shows the banner in that state for UI tests and
+    /// screenshots. It never copies anything.
+    private func showDemoStage() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--ui-model-handoff"), arguments.indices.contains(index + 1) else { return }
+        pack = .sft
+        switch arguments[index + 1] {
+        case "importing": stage = .importing
+        case "installed": stage = .installed
+        case "failed": stage = .failed("A file changed on the way from your Mac (text_merges.txt). Share the model again.")
+        default: break
+        }
+    }
+    #endif
 
     nonisolated static func accepts(_ url: URL) -> Bool { MobileModelPackage.isPackage(url) }
 

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Hears a model package opened in Cantis and shows its import over every page, since one can arrive by AirDrop
-/// whichever page is open. Applied once, at the top of the window.
+/// Hears a model package opened in Cantis, whichever page is open, since one can arrive by AirDrop at any time.
+/// Applied once, at the top of the window. The workspace shows the import in its status slot above the tabs, where
+/// renders and playback already show, so the banner never covers a page while a model copies for minutes.
 struct MobileModelHandoffReceiver: ViewModifier {
     let handoff: MobileModelHandoff
     let installer: MobilePackInstaller
@@ -9,10 +10,10 @@ struct MobileModelHandoffReceiver: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(handoff)
             .onOpenURL { url in
                 if MobileModelHandoff.accepts(url) { handoff.receive(url, installer: installer, studio: studio) }
             }
-            .overlay(alignment: .top) { MobileModelHandoffBanner(handoff: handoff, installer: installer) }
     }
 }
 
@@ -22,7 +23,6 @@ struct MobileModelHandoffBanner: View {
     let handoff: MobileModelHandoff
     let installer: MobilePackInstaller
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         ZStack {
@@ -88,8 +88,6 @@ struct MobileModelHandoffBanner: View {
         .frame(maxWidth: 460)
         .background(.regularMaterial, in: .rect(cornerRadius: 22))
         .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(StudioPalette.rule).allowsHitTesting(false) }
-        .padding(.horizontal, sizeClass == .regular ? 24 : 12)
-        .padding(.top, 6)
         .accessibilityIdentifier("model-handoff")
     }
 

@@ -77,6 +77,8 @@ struct MobileWorkspace: View {
     let mix: MobileMixStudio
     let installer: MobilePackInstaller
     let record: MobileRecordRoom
+    /// A model shared from a Mac, while it imports and briefly after (see `MobileModelHandoffReceiver`).
+    @Environment(MobileModelHandoff.self) private var handoff: MobileModelHandoff?
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -644,7 +646,9 @@ struct MobileWorkspace: View {
     }
 
     @ViewBuilder private func status(for section: MobileSection) -> some View {
-        if showsRenderStrip(on: section), let activity {
+        if let handoff, handoff.stage != nil {
+            MobileModelHandoffBanner(handoff: handoff, installer: installer)
+        } else if showsRenderStrip(on: section), let activity {
             let page = renderPage
             MobileRenderStrip(activity: activity, page: page.rawValue) { selection = page }
         } else if section == .compose && (mix.busy || installer.isInstalling) {
@@ -698,6 +702,7 @@ struct MobileWorkspace: View {
 
     /// Which status a page shows, so a pill arriving or changing kind can rise into place.
     private func statusKind(for section: MobileSection) -> String {
+        if handoff?.stage != nil { return "handoff" }
         if showsRenderStrip(on: section), activity != nil { return "render" }
         if section == .compose && (mix.busy || installer.isInstalling) { return "busy" }
         if let id = studio.latestResultID, !(section == .compose && sleeveSession.pressing == id),
