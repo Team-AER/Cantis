@@ -49,10 +49,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         SoundSyncCheck.notePush()
         #endif
-        // CKSyncEngine follows its own pushes; fetching here also covers a launch the push woke. Fetch only: what
-        // this Mac has to send goes on CKSyncEngine's own schedule.
-        guard let soundSync else { return }
-        Task { _ = await soundSync.fetchForPush() }
+        // On the Mac `CKSyncEngine` doesn't sync by itself (see `CloudKitSoundTransport`), so this is what brings in
+        // another device's change. Fetch only: what this Mac has to send goes on the transport's scheduled send.
+        var target = soundSync
+        #if DEBUG
+        if target == nil { target = SoundSyncCheck.activeSync }
+        #endif
+        guard let target else { return }
+        Task { _ = await target.fetchForPush() }
     }
 
     #if DEBUG

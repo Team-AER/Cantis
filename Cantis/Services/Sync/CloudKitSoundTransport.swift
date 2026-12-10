@@ -5,8 +5,11 @@ import Synchronization
 
 /// Sound sync over CloudKit: the musician's private database, two custom zones and `CKSyncEngine`.
 ///
-/// `CKSyncEngine` keeps the pending changes, sends them when the network allows, fetches on push, retries transient
-/// errors and serializes its state, which the engine persists through `.state` events. Automatic and requested
+/// `CKSyncEngine` keeps the pending changes, retries transient errors and serializes its state, which the engine
+/// persists through `.state` events. On iPhone and iPad it also sends and fetches by itself. On the Mac it runs with
+/// automatic sync off: there an automatic engine's requested fetches returned nothing for minutes while another device's
+/// changes waited on the server, so the Mac fetches when asked (launch, coming forward, a push) and this transport sends
+/// queued changes itself, backing off while a send leaves changes behind. Automatic and requested
 /// fetches cover the library zone only: the files zone is read one record at a time by `download`, which is how a
 /// device knows a file without downloading it. Every field is stored encrypted; files are assets, which CloudKit
 /// encrypts too.
@@ -24,7 +27,20 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
     private struct State {
         var engine: CKSyncEngine?
         weak var delegate: (any SoundSyncTransportDelegate)?
+        /// The send this transport scheduled for queued changes, when the engine doesn't send by itself.
+        var scheduledSend: Task<Void, Never>?
+        /// Seconds to wait before the next scheduled send: short, longer each time a send leaves changes behind.
+        var sendDelay: Double = CloudKitSoundTransport.firstSendDelay
     }
+
+    /// Whether `CKSyncEngine` sends and fetches by itself on this platform.
+    #if os(macOS)
+    static let syncsAutomatically = false
+    #else
+    static let syncsAutomatically = true
+    #endif
+    static let firstSendDelay = 1.0
+    static let longestSendDelay = 300.0
 
     private let state = Mutex(State())
 
@@ -66,18 +82,20 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
         let serialization = saved.flatMap { try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: $0) }
         state.withLock { $0.delegate = delegate }
         var configuration = CKSyncEngine.Configuration(database: database, stateSerialization: serialization, delegate: self)
-        configuration.automaticallySync = true
+        configuration.automaticallySync = Self.syncsAutomatically
         let engine = CKSyncEngine(configuration)
         if serialization == nil {
             // Saving a zone that exists is harmless; a fresh state can't know whether it does.
             engine.state.add(pendingDatabaseChanges: SoundSyncZone.allCases.map { .saveZone(CKRecordZone(zoneID: Self.zoneID($0))) })
         }
-        state.withLock { $0.engine = engine }
+        state.withLock { $0.engine = engine; $0.sendDelay = Self.firstSendDelay }
     }
 
     func stop() async {
         let engine = state.withLock { current -> CKSyncEngine? in
             defer { current.engine = nil }
+            current.scheduledSend?.cancel()
+            current.scheduledSend = nil
             return current.engine
         }
         // Not awaited: the engine may be waiting on a delegate call that waits on the caller.
@@ -85,7 +103,32 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
     }
 
     func add(_ changes: [SoundSyncPendingChange]) async {
-        engine?.state.add(pendingRecordZoneChanges: changes.map(Self.pending))
+        guard let engine else { return }
+        engine.state.add(pendingRecordZoneChanges: changes.map(Self.pending))
+        if !Self.syncsAutomatically { scheduleSend(on: engine) }
+    }
+
+    /// Send queued changes soon, for an engine that doesn't send by itself. Changes queued meanwhile join the same send.
+    /// A send that leaves changes behind (offline, iCloud busy or full) doubles the wait, up to five minutes, so a
+    /// change that can't go yet is never retried in a tight loop; a send that clears the queue resets it.
+    private func scheduleSend(on engine: CKSyncEngine) {
+        state.withLock { current in
+            guard current.engine === engine, current.scheduledSend == nil else { return }
+            let delay = current.sendDelay
+            current.scheduledSend = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, !Task.isCancelled, self.isCurrent(engine) else { return }
+                do { try await engine.sendChanges() } catch { SoundSyncLog.error("Couldn’t send to iCloud: \(error.localizedDescription)") }
+                let left = !engine.state.pendingRecordZoneChanges.isEmpty
+                let again = self.state.withLock { current -> Bool in
+                    guard current.engine === engine else { return false }
+                    current.scheduledSend = nil
+                    current.sendDelay = left ? min(Self.longestSendDelay, current.sendDelay * 2) : Self.firstSendDelay
+                    return left
+                }
+                if again { self.scheduleSend(on: engine) }
+            }
+        }
     }
 
     func remove(_ changes: [SoundSyncPendingChange]) async {
@@ -190,6 +233,9 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
             @unknown default: break
             }
         case .fetchedDatabaseChanges(let changes):
+            #if DEBUG
+            Self.noteFetch("\(Date()) database changes: \(changes.modifications.count) zones changed \(changes.modifications.map(\.zoneID.zoneName)), \(changes.deletions.count) deleted")
+            #endif
             for deletion in changes.deletions {
                 guard let zone = SoundSyncZone(rawValue: deletion.zoneID.zoneName) else { continue }
                 let removal: SoundSyncZoneRemoval = deletion.reason == .encryptedDataReset ? .encryptedDataReset : .deleted

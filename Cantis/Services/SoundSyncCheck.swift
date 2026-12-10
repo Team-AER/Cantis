@@ -62,6 +62,8 @@ enum SoundSyncCheck {
     // MARK: - Pushes and registration (from the app delegate)
 
     private static var pushes: [Date] = []
+    /// The session's sync, for the app delegate's push handler: a check never opens the window that hands it over.
+    static var activeSync: SoundSync?
     private static var registration: String?
 
     static func notePush() {
@@ -183,6 +185,7 @@ enum SoundSyncCheck {
     static func run(engine: NativeInferenceEngine, training: SoundTrainingService, store: SoundLibraryStore,
                     settings: SettingsViewModel, sync: SoundSync) async {
         guard isEnabled else { return }
+        activeSync = sync
         let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Sync check")
         defer { ProcessInfo.processInfo.endActivity(awake) }
         do {

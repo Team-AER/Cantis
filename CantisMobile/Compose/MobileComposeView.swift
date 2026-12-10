@@ -329,7 +329,10 @@ struct MobileComposeView: View {
         let sideColumn = two && (listeningTake != nil || !studio.starterPresets.isEmpty)
         HStack(alignment: .top, spacing: Self.columnGap) {
             VStack(alignment: .leading, spacing: two ? 28 : (compact ? 22 : 26)) {
-                writingDesk
+                // The desk and the disclosures are type-erased: as one nested type the form is too deep for the
+                // runtime to describe on an iPhone's 1 MB main-thread stack, and the app crashed on launch. Each
+                // erased part keeps one concrete type, so identity and the transitions inside it are unaffected.
+                AnyView(writingDesk)
                 // The row of jackets under the desk is what a pill arriving below could cover at rest.
                 Group {
                     if two {
@@ -342,7 +345,7 @@ struct MobileComposeView: View {
                     shelfFrame = $0.height > 1 ? $0 : nil
                 }
                 .onDisappear { shelfFrame = nil }
-                disclosureControls.disabled(rendering)
+                AnyView(disclosureControls.disabled(rendering))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if sideColumn {
@@ -545,19 +548,10 @@ struct MobileComposeView: View {
         .disabled(rendering)
     }
 
-    /// The personal sound the take renders in, and the way to one when none is chosen.
-    @ViewBuilder private var soundSection: some View {
-        if let shelf, let sound = studio.sound {
-            MobileSoundInUse(shelf: shelf, sound: sound, issue: studio.soundIssue, profile: studio.profile,
-                             turboInstalled: studio.turboInstalled, installed: studio.isInstalled,
-                             choose: { pickingSound = true }, remove: { studio.useSound(nil) },
-                             setProfile: { studio.profile = $0 }, openModels: openModels)
-                .padding(.top, 6)
-                .transition(.opacity)
-        } else if let shelf, !shelf.usable.isEmpty {
-            MobileSoundOffer { pickingSound = true }
-                .transition(.opacity)
-        }
+    /// The personal sound the take renders in, and the way to one when none is chosen. A view of its own, so the
+    /// form's type stays shallow: the iPhone's main thread has too little stack for the runtime to describe a deeper one.
+    private var soundSection: MobileComposeSoundSection {
+        MobileComposeSoundSection(studio: studio, shelf: shelf, choose: { pickingSound = true }, openModels: openModels)
     }
 
     private var modePicker: some View {
@@ -1505,5 +1499,27 @@ private struct InlineActionTracker: ViewModifier {
                                   topInset: inset, owner: owner)
             } action: { frame = $0 }
             .onDisappear { if frame?.owner == owner { frame = nil } }
+    }
+}
+
+/// Compose's "In your sound" row, or the offer of a sound when the musician has one to use.
+struct MobileComposeSoundSection: View {
+    @Bindable var studio: MobileStudio
+    let shelf: MobileSoundShelf?
+    let choose: () -> Void
+    let openModels: () -> Void
+
+    var body: some View {
+        if let shelf, let sound = studio.sound {
+            MobileSoundInUse(shelf: shelf, sound: sound, issue: studio.soundIssue, profile: studio.profile,
+                             turboInstalled: studio.turboInstalled, installed: studio.isInstalled,
+                             choose: choose, remove: { studio.useSound(nil) },
+                             setProfile: { studio.profile = $0 }, openModels: openModels)
+                .padding(.top, 6)
+                .transition(.opacity)
+        } else if let shelf, !shelf.usable.isEmpty {
+            MobileSoundOffer(choose: choose)
+                .transition(.opacity)
+        }
     }
 }

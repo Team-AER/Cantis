@@ -103,7 +103,7 @@ Personal sounds on any model: the tiny adapted decoder from [`tools/coreai/dit`]
 
 Every result is a `RENDER CHECK SYNC` line marked `ok`, `FAIL` or `note`, and the last line is `SYNC CHECK PASSED` or `SYNC CHECK FAILED: …`; the exit code is 0 or 1. Each wait gives up after `--ui-sync-check-timeout` seconds (default 300) and prints the sync status, every item state, the engine's counters and the last raw CloudKit error. Debug builds also log each raw CloudKit error (domain, code, description) where the transport maps it, in the `Sync` log category.
 
-**One Mac is one CloudKit device.** CloudKit doesn't deliver a change back to the device that made it, so on a single Mac an incremental fetch in home A never returns what home B sent, and no push arrives. `make`, `receive`, `delete` and `survey` work as written, because a home's first fetch starts from scratch. For `confirm` and `gone`, copy the home (`cp -c -R`) and remove `transportState` from the copy's `RenderCheck/SyncCheck/Sync/ledger.json`: its next fetch starts from scratch and returns the other home's edits and recent deletes. `watch` needs a second device. The run prints every fetch (`fetch log:` lines) so an empty fetch is visible.
+Two homes on one Mac see each other's changes through ordinary incremental fetches, so every role works on one Mac. A push, though, isn't delivered to the device that made the change, so `watch` needs the change to come from another device (an iPhone or iPad running a development build on the same account). The run prints every fetch (`fetch log:` lines, including the database-level changes CloudKit reported), so an empty fetch is visible.
 
 ## Settings and User Defaults
 
