@@ -13,6 +13,7 @@ struct MobileComposeView: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.mobileFoldLine) private var foldLine
     /// Library's take player, provided by the workspace.
@@ -110,6 +111,8 @@ struct MobileComposeView: View {
     }
     private var isPresenting: Bool { showingPresets || namingPreset || choosingAudio || pickingRecording || pickingSound }
     private static let columnGap: CGFloat = 30
+    /// How far the dock's backdrop fades up the page above it, as far as the top edge fades below its bar.
+    private static let dockFade: CGFloat = 14
 
     private func usesColumns(_ size: CGSize) -> Bool {
         !compact && size.width >= 686 && !typeSize.isAccessibilitySize
@@ -238,7 +241,9 @@ struct MobileComposeView: View {
         .navigationTitle("Compose")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+        // A bar, so what scrolls under the dock softens away, as under the status pills.
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .safeAreaBar(edge: .bottom, alignment: .trailing, spacing: 0) {
             VStack(alignment: .trailing, spacing: 6) {
                 if editing != nil {
                     Button("Done") { editing = nil }
@@ -254,6 +259,23 @@ struct MobileComposeView: View {
             }
             // The dock rises into place like the status pills, and keeps the page's content 12 pt clear of it.
             .padding(.top, showsDock ? 12 : 0)
+            // Content resting just above the dock fades into the page instead of showing its edge there: the Model
+            // picker, a capsule with a cobalt half, otherwise reads as a second dock behind the first. The same
+            // backdrop and short fade as the page's top edge; Reduce Transparency keeps a hard edge.
+            .background {
+                StudioPalette.backdrop
+                    .overlay(alignment: .top) {
+                        if !reduceTransparency {
+                            LinearGradient(colors: [StudioPalette.backdrop.opacity(0), StudioPalette.backdrop],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: Self.dockFade)
+                                .offset(y: -Self.dockFade)
+                        }
+                    }
+                    .opacity(showsDock ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .animation(MobileStatusPillMotion.animation(reduceMotion: reduceMotion), value: showsDock)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomControlsHeight = $0 }
         }
