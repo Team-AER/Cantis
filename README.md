@@ -4,11 +4,17 @@
 
 # Cantis
 
-**An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags, and reference audio into music using ACE-Step v1.5. Apple Core AI renders tracks on macOS 27 or later. MLX trains personal sounds locally on the built-in Turbo model.
+**An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags, and reference audio into music using ACE-Step v1.5. Apple Core AI renders tracks on macOS 27 or later. MLX tunes personal sounds locally on the Mac for any of the three built-in models.
 
 Cantis for iPhone and iPad brings Compose, Library and the multitrack Mix editor to iOS and iPadOS 27. The mobile SFT pack renders 15- and 30-second takes with all 60 steps, mapped GPU weights and a timing and memory report saved with each take in Files. Open the **Cantis Mobile** scheme in Xcode. [Mobile guide](docs/USER_GUIDE.md#iphone-and-ipad) · [Model setup](tools/coreai/README.md#iphone-and-ipad) · [Product requirements](docs/MOBILE_PRD.md) · [Storyboard](docs/MOBILE_STORYBOARD.md)
 
 [Product overview](https://aer.app/cantis/) · [Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) · [User guide](docs/USER_GUIDE.md) · [Development](docs/DEVELOPMENT.md) · [Issues](https://github.com/Team-AER/Cantis/issues)
+
+<p align="center">
+  <img src="docs/marketing/sounds-iphone.jpg" width="880" alt="Cantis on iPhone: a sound arriving from the Mac, Compose rendering in that sound, the sound's versions for each model, and the Record room using the sound" />
+</p>
+
+**New in 1.2: your sounds on every device.** Tune a sound from your own recordings on the Mac, turn on iCloud in Sounds, and it arrives on your iPhone and iPad, where Compose and Record render in it. Sync uses only your private iCloud and is off until you turn it on. [Watch the demo](docs/marketing/cantis-sounds-demo.mp4) · [Marketing kit](docs/marketing/README.md)
 
 Model weights download from Hugging Face during setup or when you add models. Each built-in model's Core AI pack downloads with it, so Cantis can render prompts, lyrics and audio on your Mac. See the [privacy policy](PRIVACY.md) for network and local-data details.
 
@@ -20,7 +26,7 @@ Model weights download from Hugging Face during setup or when you add models. Ea
 - **Mix:** layer generated tracks and imported recordings on a timeline. Trim, cut, split channels, separate sounds, and mix with live volume, pan, mute, and solo. Export a stereo mix or time-aligned tracks.
 - **Listen and inspect:** playback, waveform visualization, and a live FFT spectrum analyzer.
 - **Library:** search your takes, favorite them, and reuse saved presets and a tag library.
-- **Sounds:** train a personal sound from your own recordings and compare it with the original model.
+- **Sounds:** tune a personal sound from your own recordings for Fast, Detailed or Exploratory, compare a version with its model, and render in it from Compose and Record. With iCloud on, sounds sync to your other Macs, iPhones and iPads.
 - **Export audio:** WAV, AAC, and ALAC (`.m4a` for the latter two). MP3 and FLAC are excluded from the supported-format picker.
 - **Manage models:** in-app downloads for Turbo, SFT, and Base; compatible custom Hugging Face model repositories; low-memory settings and a built-in log viewer.
 

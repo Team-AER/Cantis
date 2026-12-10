@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-10
+
+### Added
+
+- **Sounds on every device.** Personal sounds (recordings and tuned versions) sync through the musician's private iCloud with `CKSyncEngine`, off by default and chosen per device. Macs download everything; iPhone and iPad download each sound's active versions and the rest on request.
+- **Tune any model.** A sound can be tuned for Fast, Detailed or Exploratory; each version belongs to one model, and each model has an active version. Renders use the version that fits the chosen model and say so in place when a sound isn't tuned for it.
+- **Sounds on iPhone and iPad.** A Sounds tab, plus "In your sound" in Compose and Record, rendering through the same decoders as the Mac.
+- Debug-only sync check (`--ui-sync-check`) that proves sync end to end against real iCloud.
+
+### Fixed
+
+- Cantis crashed at launch on iPhone: Compose's view type was too deep for the main thread's stack.
+- The Mac missed other devices' changes while `CKSyncEngine` synced automatically; the Mac now drives the engine.
+- The Library's SwiftData store failed to load once the app had the iCloud entitlement.
+- A newly tuned version's file now carries its name, so every device holds the same bytes.
+
+
 ### Changed — Architecture rewrite
 
 - **Native Swift inference engine.** Replaced the prior Python HTTP server with a single-process, fully native Swift port of ACE-Step v1.5 running on [mlx-swift](https://github.com/ml-explore/mlx-swift). No Python, no subprocess, no IPC at runtime.
