@@ -36,39 +36,8 @@ enum MobileSetupFacts {
 
 extension MobilePack {
     var plainName: String { (self == .sft ? DiTVariant.sft : .turbo).modelName }
-}
-
-/// One numbered step of the setup card. VoiceOver reads the number, title and detail together.
-struct MobileSetupStep: View {
-    let number: Int
-    let total: Int
-    let title: String
-    let detail: String
-
-    @ScaledMetric(relativeTo: .headline) private var badge = 28.0
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            ZStack {
-                Circle().strokeBorder(StudioPalette.ink, lineWidth: 1.2)
-                Text(number, format: .number).font(.subheadline.weight(.semibold).monospacedDigit())
-            }
-            .foregroundStyle(.white)
-            .frame(width: badge, height: badge)
-            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(number) of \(total). \(title)")
-        .accessibilityValue(detail)
-    }
+    /// "Detailed" or "Fast", for buttons that already say what they do.
+    var shortName: String { (self == .sft ? DiTVariant.sft : .turbo).plainName }
 }
 
 /// A studio panel: the same surface and hairline used by the setup card, add-on and file checks.
@@ -118,5 +87,92 @@ struct MobileSetupWithoutModel: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The second way to install a model: a folder prepared on a Mac with `prepare_mobile_model.py`, copied in through
+/// Files or Finder, or chosen here and copied by `MobilePackInstaller`. Shows the import's progress in place.
+struct MobileModelImportOption: View {
+    let pack: MobilePack
+    let installer: MobilePackInstaller
+    /// The add-on offers the import as a quiet line under its download.
+    var compact = false
+    var disabled = false
+    let choose: () -> Void
+
+    private var guidance: String {
+        let place = MobileSetupFacts.filesLocation.map { "Files › \($0)" } ?? "Cantis’s Documents folder"
+        return "Copy the \(pack.rawValue) folder made with the Cantis model tools into \(place) and tap Check installed files, or choose it here. Importing keeps the original."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+            if !compact {
+                Text("Or import a folder prepared on a Mac")
+                    .font(.subheadline.weight(.semibold))
+                Text(guidance)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Link(destination: MobileSetupFacts.preparationGuide) {
+                    Label("How to prepare the folder", systemImage: "arrow.up.right.square")
+                        .font(.footnote.weight(.medium))
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(StudioPalette.ink)
+                .accessibilityHint("Opens the model preparation guide on GitHub")
+            }
+            if installer.pack == pack, let progress = installer.phase {
+                MobileModelImportProgress(progress: progress, cancel: installer.cancel)
+            } else {
+                importButton
+            }
+            if installer.pack == pack, !installer.isInstalling, let message = installer.message {
+                Label(message, systemImage: installer.outcome == .failed ? "exclamationmark.circle" : "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(installer.outcome == .failed ? StudioPalette.pink : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var importButton: some View {
+        let button = Button(action: choose) {
+            Label(compact ? "Import a folder instead" : "Import a folder", systemImage: "folder")
+        }
+        .accessibilityHint("Choose the \(pack.rawValue) folder in Files. Cantis copies it and checks it.")
+        .accessibilityIdentifier("models-import-\(pack.rawValue)")
+        .disabled(disabled)
+        if compact {
+            button
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(StudioPalette.ink)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+        } else {
+            button.buttonStyle(MobileStudioButtonStyle(.secondary))
+        }
+    }
+}
+
+/// A folder import copying and checking, with Cancel.
+private struct MobileModelImportProgress: View {
+    let progress: String
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+            Text(progress)
+                .font(.subheadline)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Cancel", action: cancel).buttonStyle(MobileStudioButtonStyle(.secondary))
+        }
+        .padding(12)
+        .background(.white.opacity(0.05), in: .rect(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
     }
 }

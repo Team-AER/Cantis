@@ -42,7 +42,7 @@ These settle most arguments. In priority order:
 | **Library** | Search, favorite, play, reuse a brief, and export as WAV, AAC or ALAC. |
 | **Mix** | Arrange takes and recordings on a timeline: trim, split, gain, pan, mute and solo, stem separation, Mix Check and tempo alignment. Generate a new lane or add an instrument (Exploratory model). Export a stereo mix or aligned tracks. |
 | **Sounds** | Train a personal sound (a LoRA) from your own recordings with MLX on the Mac and tune it for Fast, Detailed or Exploratory: each run presses a version for one model, and each model has an active version. Compare a version with its model at the same seed. Compose and Record use the version that fits the chosen model and say so in place when the sound isn't tuned for it. With iCloud sync on (one switch on the Sounds page), sounds reach the musician's other devices: Macs download everything, iPhone and iPad download each sound's active versions and fetch the rest on request. |
-| **Models** | Fast, Detailed and Exploratory download from Hugging Face with their Core AI packs. Compatible custom repositories can be added. |
+| **Models** | Fast, Detailed and Exploratory download from Hugging Face with their Core AI packs. Compatible custom repositories can be added. iPhone and iPad download Detailed, and Fast as an optional add-on, in the mobile layout, or import a folder prepared on a Mac. |
 | **First run** | A piano tour that works before any model is installed. Editing and playback never wait for a download. |
 
 ## Models

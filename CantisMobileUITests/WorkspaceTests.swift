@@ -11,9 +11,12 @@ final class WorkspaceTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
         navigate("Models", in: app)
-        let importSFT = app.buttons["models-import-SFT"]
-        XCTAssertTrue(importSFT.exists || app.staticTexts["Installed"].exists)
-        if importSFT.exists { XCTAssertEqual(importSFT.label, "Add the Detailed model") }
+        let downloadSFT = app.buttons["models-download-SFT"]
+        XCTAssertTrue(downloadSFT.exists || app.staticTexts["Installed"].exists)
+        if downloadSFT.exists {
+            XCTAssertEqual(downloadSFT.label, "Download the Detailed model")
+            XCTAssertTrue(app.buttons["models-import-SFT"].exists, "Importing a prepared folder stays available")
+        }
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "memory limit")).firstMatch.exists)
         let check = app.buttons["Check installed files"]
         reveal(check, in: app)
@@ -27,6 +30,57 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Recordings"].waitForExistence(timeout: 5))
         navigate("Mix", in: app)
         XCTAssertTrue(app.buttons["Mix options"].waitForExistence(timeout: 5))
+    }
+
+    /// The setup card offers the download in one tap, and the download's progress, phase and Cancel take the
+    /// button's place inline. The download's state is staged with `--ui-model-download`; nothing is fetched.
+    func testModelDownloadShowsInlineOnTheSetupCard() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-model-download", "downloading"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
+        navigate("Models", in: app)
+        try skipIfDetailedIsInstalled(app)
+        XCTAssertTrue(app.descendants(matching: .any)["models-setup-card"].firstMatch.waitForExistence(timeout: 5))
+        let progress = app.descendants(matching: .any)["models-download-progress-SFT"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Downloading"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " of ")).firstMatch.exists,
+                      "Progress is shown in bytes")
+        XCTAssertFalse(app.buttons["models-import-SFT"].isEnabled, "A folder import waits for the download")
+        let cancel = app.buttons["models-download-cancel"]
+        reveal(cancel, in: app)
+        cancel.tap()
+        let download = app.buttons["models-download-SFT"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5), "Cancel returns to the download button")
+        XCTAssertEqual(download.label, "Download the Detailed model")
+        XCTAssertTrue(download.isEnabled)
+        XCTAssertTrue(app.buttons["models-import-SFT"].isEnabled)
+    }
+
+    func testAStoppedModelDownloadSaysWhyAndOffersResume() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-model-download", "stopped"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
+        navigate("Models", in: app)
+        try skipIfDetailedIsInstalled(app)
+        XCTAssertTrue(app.staticTexts["Download stopped"].waitForExistence(timeout: 5))
+        let message = app.descendants(matching: .any)["models-download-message"].firstMatch
+        XCTAssertTrue(message.exists)
+        XCTAssertTrue(message.label.contains("Resume"), "The message says what to do")
+        let resume = app.buttons["models-download-resume"]
+        reveal(resume, in: app)
+        resume.tap()
+        XCTAssertTrue(app.staticTexts["Downloading"].waitForExistence(timeout: 5))
+    }
+
+    /// With Detailed installed, Models shows its ready card instead of the setup card.
+    private func skipIfDetailedIsInstalled(_ app: XCUIApplication) throws {
+        let setup = app.descendants(matching: .any)["models-setup-card"].firstMatch
+        if !setup.waitForExistence(timeout: 3), app.staticTexts["Installed"].exists {
+            throw XCTSkip("The Detailed model is installed on this device, so there is no setup card to check.")
+        }
     }
 
     func testComposeKeyboardLeavesTheBriefAndDismissButtonReachable() {

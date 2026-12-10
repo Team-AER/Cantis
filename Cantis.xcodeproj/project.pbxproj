@@ -71,6 +71,7 @@
 		3C89F91395503D276347687A /* AudioExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB81CF4E863A286FF8D01543 /* AudioExportService.swift */; };
 		0B7E78505470EEB366365286 /* PianoSonata.m4a in Resources */ = {isa = PBXBuildFile; fileRef = DEE8A5E09BC754A793D416A7 /* PianoSonata.m4a */; };
 		48B47BFB1D306837ACE2A3EC /* starter_presets.json in Resources */ = {isa = PBXBuildFile; fileRef = 283CE246458F26C689819904 /* starter_presets.json */; };
+		D0C0A1000000000000000002 /* CoreAIPacks.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C0A1000000000000000001 /* CoreAIPacks.json */; };
 		CFC84AD4E9C695269D4F4900 /* MusicStemSeparator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77A5F39F0ADE805DD517374 /* MusicStemSeparator.swift */; };
 		99262716893079B68676AFD4 /* SpectralStemFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A574283B51D1DCDC34AD081 /* SpectralStemFilter.swift */; };
 		7547EED9E1676EDFB410BA89 /* StemPCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F70B1F095B71C7E73787F7 /* StemPCM.swift */; };
@@ -174,6 +175,7 @@
 		EB81CF4E863A286FF8D01543 /* AudioExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/AudioExportService.swift"; sourceTree = SOURCE_ROOT; };
 		DEE8A5E09BC754A793D416A7 /* PianoSonata.m4a */ = {isa = PBXFileReference; lastKnownFileType = audio.m4a; path = "Cantis/Resources/PianoSonata.m4a"; sourceTree = SOURCE_ROOT; };
 		283CE246458F26C689819904 /* starter_presets.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Cantis/Resources/Presets/starter_presets.json"; sourceTree = SOURCE_ROOT; };
+		D0C0A1000000000000000001 /* CoreAIPacks.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Cantis/Resources/CoreAIPacks.json"; sourceTree = SOURCE_ROOT; };
 		F72B88B229BA0B64F78FFF1E = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CantisMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D77A5F39F0ADE805DD517374 /* MusicStemSeparator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Separation/MusicStemSeparator.swift"; sourceTree = SOURCE_ROOT; };
 		7A574283B51D1DCDC34AD081 /* SpectralStemFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Editor/Separation/SpectralStemFilter.swift"; sourceTree = SOURCE_ROOT; };
@@ -369,6 +371,7 @@
 				EB81CF4E863A286FF8D01543 /* AudioExportService.swift */,
 				DEE8A5E09BC754A793D416A7 /* PianoSonata.m4a */,
 				283CE246458F26C689819904 /* starter_presets.json */,
+				D0C0A1000000000000000001 /* CoreAIPacks.json */,
 				D77A5F39F0ADE805DD517374 /* MusicStemSeparator.swift */,
 				7A574283B51D1DCDC34AD081 /* SpectralStemFilter.swift */,
 				C7F70B1F095B71C7E73787F7 /* StemPCM.swift */,
@@ -493,6 +496,7 @@
 			files = (
 				0B7E78505470EEB366365286 /* PianoSonata.m4a in Resources */,
 				48B47BFB1D306837ACE2A3EC /* starter_presets.json in Resources */,
+				D0C0A1000000000000000002 /* CoreAIPacks.json in Resources */,
 				9B7F7E9F5FAAB20DF9AAA852 /* Decoders in Resources */,
 				3181816AB5D6D7EC23B02BD8 /* Assets.xcassets in Resources */,
 				A1C0FF1C0000000000000002 /* AppIcon.icon in Resources */,

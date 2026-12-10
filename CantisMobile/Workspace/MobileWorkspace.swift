@@ -247,6 +247,9 @@ struct MobileWorkspace: View {
         }
         .environment(sleeveSession)
         .modifier(MobileSoundsFollow(shelf: shelf, studio: studio, record: record))
+        // A model download from an earlier launch picks up where it is; a finished one makes the model ready.
+        .task { await MobileModelDownloads.shared.reconnect() }
+        .onChange(of: MobileModelDownloads.shared.installs) { studio.refreshModel() }
         // A new take's cover waits for Compose's pressing to come to rest, so it develops there first.
         .onChange(of: sleeveSession.pressing, initial: true) { _, id in intelligence?.pressingOnScreen = id }
         #if DEBUG

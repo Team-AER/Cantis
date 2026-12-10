@@ -20,7 +20,9 @@ struct MobileStorageLocations: StorageInventory {
                                recordings: URL.applicationSupportDirectory.appending(path: "Library/Recordings", directoryHint: .isDirectory),
                                mixes: FileUtilities.appSupportDirectory.appending(path: "Mixes", directoryHint: .isDirectory),
                                sounds: FileUtilities.appSupportDirectory.appending(path: "Sounds", directoryHint: .isDirectory),
-                               models: MobilePack.allCases.map { URL.documentsDirectory.appending(path: $0.rawValue, directoryHint: .isDirectory) },
+                               // Unfinished model downloads count with the models they become.
+                               models: MobilePack.allCases.map { URL.documentsDirectory.appending(path: $0.rawValue, directoryHint: .isDirectory) }
+                                   + [MobileModelDownloads.standardRoot],
                                caches: URL.cachesDirectory,
                                temporary: URL.temporaryDirectory)
     }

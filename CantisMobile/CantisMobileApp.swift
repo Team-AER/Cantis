@@ -140,6 +140,10 @@ struct CantisMobileApp: App {
                 .onChange(of: studio.history.map(\.coverFileName)) { player.refreshNowPlaying() }
         }
         .commands { MobileWorkspaceCommands() }
+        // Model downloads run in a background URLSession. The system wakes Cantis to hand over finished files.
+        .backgroundTask(.urlSession(MobileModelDownloads.sessionIdentifier)) {
+            await MobileModelDownloads.shared.handleBackgroundEvents()
+        }
     }
 
     private static var demoSounds: Bool {

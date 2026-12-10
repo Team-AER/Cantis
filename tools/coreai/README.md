@@ -92,7 +92,9 @@ The component tests compare actual Swift Core AI outputs against independent num
 
 Open Cantis.xcodeproj, select the **Cantis Mobile** scheme and run on an iPhone or iPad with OS 27 or later. The scheme uses Release for on-device measurements. The simulator supports composing drafts, playback, library management and audio editing. Use physical hardware for inference.
 
-Prepare the external model folder using the original 2B SFT weights and their matching exported Core AI pack. The output uses approximately 9.5 GB. It includes the tokenizer, silence latent, weights and three weight-bearing programs. The two fixed denoiser programs ship with the app.
+The app downloads the model itself: **Download Detailed** in **Models** fetches the same files `prepare_mobile_model.py` assembles, straight from Hugging Face at the commits pinned in `Cantis/Resources/CoreAIPacks.json`. Detailed takes the conditioner, text encoder and audio codec stages from the SFT repo's `coreai/` pack plus its DiT weights and silence latent, and the text and codec weights and tokenizer from the Turbo repo, as on the Mac. The Fast add-on takes the Turbo pack's conditioner stage, DiT weights and silence latent. Every pack file is checked against its catalog SHA-256, every weight file against its stage manifest's `weightsSHA256`, and the rest by size, in a staging folder; the folder moves into Documents only once all of it passes. The download runs in a background `URLSession`, so it survives backgrounding, interruptions and relaunches. Publishing a new pack with `publish_packs.py` updates what the app downloads.
+
+To install without the in-app download, for example on a device without a connection, prepare the external model folder on a Mac using the original 2B SFT weights and their matching exported Core AI pack. The output uses approximately 9.5 GB. It includes the tokenizer, silence latent, weights and three weight-bearing programs. The two fixed denoiser programs ship with the app.
 
     python3 tools/coreai/prepare_mobile_model.py --weights "/path/to/SFT weights" --pack "/path/to/SFT Core AI" --output "/path/to/SFT"
 
@@ -104,7 +106,7 @@ The optional Turbo add-on uses approximately 6.4 GB and shares the installed SFT
 
     python3 tools/coreai/prepare_mobile_model.py --turbo --weights "/path/to/Turbo weights" --pack "/path/to/Turbo Core AI" --output "/path/to/Turbo"
 
-In **Models**, choose **Import SFT folder…**, or use **Check installed files** after copying a folder in Finder. Import verifies staged programs and weights before activating the pack. In **Compose**, enter a brief, choose a clip length, and tap **Generate music**. The optional model and denoiser choices are under **Advanced**. Leave Cantis in the foreground. Open a take in **Library** for playback, audio export and its JSON measurements. The app stores them in Renders inside its Files folder. An interrupted run retains its last recorded stage.
+In **Models**, tap **Download Detailed**, or choose **Import a folder**, or use **Check installed files** after copying a folder in Finder. Both the download and the import verify staged programs and weights before activating the pack. In **Compose**, enter a brief, choose a clip length, and tap **Generate music**. The optional model and denoiser choices are under **Advanced**. Leave Cantis in the foreground. Open a take in **Library** for playback, audio export and its JSON measurements. The app stores them in Renders inside its Files folder. An interrupted run retains its last recorded stage.
 
 | Render profile | Sampling steps | Guidance |
 | --- | ---: | --- |
