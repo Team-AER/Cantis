@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/AppIconSource.png" width="112" alt="Cantis app icon: a blue record sleeve with a cream sound wave, and a black record with a pink label sliding out of it, on a paper background" />
+  <img src="docs/AppIconSource.png" width="112" alt="Cantis app icon: a black record with a pink sound-wave label, centred on a cobalt square" />
 </p>
 
 # Cantis

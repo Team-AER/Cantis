@@ -93,6 +93,7 @@ Personal sounds on any model: the tiny adapted decoder from [`tools/coreai/dit`]
 | Role | Home | What it proves |
 | --- | --- | --- |
 | `make` | A (fresh) | Entitlement and account; a "Sync check …" sound from three synthetic recordings, tuned on Fast (`--ui-sound-check-steps`, default 6) and rendered (15 s, fixed seed); sync on; everything in iCloud; upload time and bytes. Writes `made.json` and `made.wav`. |
+| `make-plain` | A (fresh) | A sound from three synthetic recordings and no version (name with `--ui-sync-check-name`), so it needs no model; sync on; everything in iCloud. Writes `made.json` with only the sound's id and name, enough for `watch`, `rename`, `delete` and `gone` (and for a rename made on an iPhone while `watch` runs). |
 | `receive` | B (fresh) | The sound arrives; with `--ui-sync-check-policy everything` every file downloads, with `active` (iPhone and iPad) only the active version, then one recording on request with its progress callbacks. Files match the maker's SHA-256 and size; the version validates for Fast; the render matches the maker's within 1e-4; the arrival is announced once. Renames the sound and edits a caption, and writes `received.json`. |
 | `confirm` | A | After a relaunch, the rename and caption arrive, no file is uploaded or downloaded again. Writes `confirmed.json`. |
 | `watch` | B | With `--ui-sync-check-expect-name <text>`, waits for that name without refreshing after the first sync and reports whether a push brought it and how long it took. A missing push is a `note`. |

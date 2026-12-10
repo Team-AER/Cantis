@@ -12,8 +12,9 @@ import Synchronization
 ///
 /// The session uses the real `SoundSync` with `CloudKitSoundTransport` (the entitlement check included) over a
 /// sound library and sync folder that stay put between launches of one home (`<home>/RenderCheck/SyncCheck`).
-/// Roles: `make`, `receive`, `confirm`, `watch`, `rename`, `delete`, `gone` and `survey` (docs/DEVELOPMENT.md has the
-/// order). Every result is a `RENDER CHECK SYNC` line with `ok`, `FAIL` or `note`; the last line is
+/// Roles: `make`, `make-plain`, `receive`, `confirm`, `watch`, `rename`, `delete`, `gone` and `survey`
+/// (docs/DEVELOPMENT.md has the order). `make-plain` makes a sound with recordings and no version, so it needs no model:
+/// enough for `watch`, `rename`, `delete` and `gone`, which only follow the sound. Every result is a `RENDER CHECK SYNC` line with `ok`, `FAIL` or `note`; the last line is
 /// `SYNC CHECK PASSED` or `SYNC CHECK FAILED: …`, and the app exits 0 or 1. Every wait gives up after
 /// `--ui-sync-check-timeout` seconds (default 300) and then prints the sync status, every item state, the engine's
 /// counters and the last raw CloudKit error.
@@ -23,7 +24,7 @@ import Synchronization
 /// `--ui-sync-check-purge` for `survey`, and SoundCheck's `--ui-sound-check-steps` / `--ui-sound-check-seconds`.
 @MainActor
 enum SoundSyncCheck {
-    enum Role: String, CaseIterable { case make, receive, confirm, watch, rename, delete, gone, survey }
+    enum Role: String, CaseIterable { case make, makePlain = "make-plain", receive, confirm, watch, rename, delete, gone, survey }
 
     nonisolated static var isEnabled: Bool {
         RenderCheck.isEnabled && ProcessInfo.processInfo.arguments.contains("--ui-sync-check")
@@ -128,6 +129,12 @@ enum SoundSyncCheck {
         }
     }
 
+    /// The part of `made.json` that `watch`, `rename`, `delete` and `gone` need, written alone by `make-plain`.
+    struct MadeSound: Codable {
+        var soundID: UUID
+        var soundName: String
+    }
+
     struct Made: Codable {
         var soundID: UUID
         var soundName: String
@@ -198,6 +205,7 @@ enum SoundSyncCheck {
             await reportAvailability(sync)
             switch role {
             case .make: try await make(engine: engine, training: training, store: store, settings: settings, sync: sync)
+            case .makePlain: try await makePlain(store: store, sync: sync)
             case .receive: try await receive(engine: engine, store: store, settings: settings, sync: sync)
             case .confirm: try await confirm(store: store, sync: sync)
             case .watch: try await watch(store: store, sync: sync)
@@ -571,11 +579,34 @@ enum SoundSyncCheck {
                             downloadsThisLaunch: diagnostics.downloadsCompleted), "confirmed.json")
     }
 
+    // MARK: - make-plain
+
+    private static func makePlain(store: SoundLibraryStore, sync: SoundSync) async throws {
+        try begin(sync)
+        let name = value(after: "--ui-sync-check-name") ?? "Sync check plain"
+        let work = try TemporaryWork.folder("sync-check")
+        let clips = try [220.0, 110.0, 440.0].enumerated().map { index, root in
+            try SoundCheck.writeRecording(to: work.appending(path: "recording-\(index + 1).wav"), root: root, seed: index)
+        }
+        var sound = try await store.create(name: name)
+        let issues = try await store.addClips(clips, to: sound.id)
+        expect(issues.isEmpty, "three recordings added to “\(sound.name)” \(issues)")
+        sound = try await store.project(sound.id)
+        sync.setEnabled(true)
+        let id = sound.id
+        let items = sound.clips.map(\.id)
+        try await wait("the sound and its \(items.count) recordings in iCloud", sync: sync) {
+            sync.sounds[id]?.inCloud == true && items.allSatisfy { sync.items[$0] == .inCloudAndHere }
+        }
+        try await waitUntilSent("every change sent", sync: sync)
+        try write(MadeSound(soundID: id, soundName: sound.name), "made.json")
+    }
+
     // MARK: - watch
 
     private static func watch(store: SoundLibraryStore, sync: SoundSync) async throws {
         guard let expected = value(after: "--ui-sync-check-expect-name") else { throw CheckError("--ui-sync-check-expect-name <text> is required") }
-        let made = try read(Made.self, "made.json")
+        let made = try read(MadeSound.self, "made.json")
         let id = made.soundID
         try begin(sync)
         if !sync.isEnabled { sync.setEnabled(true) }
@@ -608,7 +639,7 @@ enum SoundSyncCheck {
 
     private static func rename(store: SoundLibraryStore, sync: SoundSync) async throws {
         guard let name = value(after: "--ui-sync-check-name") else { throw CheckError("--ui-sync-check-name <text> is required") }
-        let made = try read(Made.self, "made.json")
+        let made = try read(MadeSound.self, "made.json")
         try begin(sync)
         if !sync.isEnabled { sync.setEnabled(true) }
         try await firstSync(sync)
@@ -617,7 +648,7 @@ enum SoundSyncCheck {
     }
 
     private static func delete(store: SoundLibraryStore, sync: SoundSync) async throws {
-        let made = try read(Made.self, "made.json")
+        let made = try read(MadeSound.self, "made.json")
         let id = made.soundID
         try begin(sync)
         if !sync.isEnabled { sync.setEnabled(true) }
@@ -636,7 +667,7 @@ enum SoundSyncCheck {
     }
 
     private static func gone(store: SoundLibraryStore, sync: SoundSync) async throws {
-        let made = try read(Made.self, "made.json")
+        let made = try read(MadeSound.self, "made.json")
         let id = made.soundID
         let others = try await store.list().projects.filter { $0.id != id }
         func signature(_ project: SoundProject) -> String {
