@@ -56,6 +56,20 @@
             <key>UTTypeConformsTo</key>
             <array><string>public.data</string></array>
         </dict>
+        <!-- A Detailed or Fast model prepared for iPhone and iPad: a package, so AirDrop and Files move it whole -->
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>app.aer.cantis.mobile-model</string>
+            <key>UTTypeDescription</key>
+            <string>Cantis model</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>com.apple.package</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array><string>cantismodel</string></array>
+            </dict>
+        </dict>
     </array>
 
     <!-- Versioning -->

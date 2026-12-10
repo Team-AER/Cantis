@@ -660,7 +660,12 @@ final class NativeInferenceEngine {
     }
 
     func hasCoreAIPack(for variant: DiTVariant) -> Bool {
-        MusicRenderer.packageRoot(for: mlxModelDirectory(for: variant), variant: variant, builtin: true, support: supportDirectory) != nil
+        coreAIPackRoot(for: variant) != nil
+    }
+
+    /// The folder holding a built-in model's Core AI pack: installed, in the model folder or bundled with the app.
+    func coreAIPackRoot(for variant: DiTVariant) -> URL? {
+        MusicRenderer.packageRoot(for: mlxModelDirectory(for: variant), variant: variant, builtin: true, support: supportDirectory)
     }
 
     func hasCoreAIPack(for custom: CustomModel) -> Bool {
