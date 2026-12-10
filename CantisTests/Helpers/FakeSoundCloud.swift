@@ -264,6 +264,8 @@ actor FakeSoundTransport: SoundSyncTransport {
     var interruptNextDownload: Double?
     /// Apply the next batch on the server but lose the reply, as a dropped connection would.
     var loseNextReply = false
+    /// Fetch nothing, as `CKSyncEngine` does when no push said the zone changed. Catch-up reads still see everything.
+    var missesUnpushedChanges = false
     /// Deliver a fetch in events of at most this many changes, each followed by a state update.
     var fetchChunkSize = Int.max
     /// Run after the first chunk of the next fetch is delivered (and its state saved), before the rest.
@@ -285,6 +287,7 @@ actor FakeSoundTransport: SoundSyncTransport {
     }
 
     func setOnline(_ value: Bool) { online = value }
+    func setMissesUnpushedChanges(_ value: Bool) { missesUnpushedChanges = value }
     func interruptDownload(at fraction: Double) { interruptNextDownload = fraction }
     func loseReply() { loseNextReply = true }
     func setFetchChunkSize(_ size: Int) { fetchChunkSize = size }
@@ -428,6 +431,10 @@ actor FakeSoundTransport: SoundSyncTransport {
             guard started else { return }
         }
         await delegate.handle(.activity(.willFetch))
+        if missesUnpushedChanges {
+            await delegate.handle(.activity(.didFetch))
+            return
+        }
         let feed = await cloud.changes(since: token, for: device)
         // Once a fetch is in flight its events keep coming, even if the engine stops the transport meanwhile.
         var remaining = feed.changes[...]
@@ -450,6 +457,16 @@ actor FakeSoundTransport: SoundSyncTransport {
         stateChanged = true
         await delegate.handle(.activity(.didFetch))
         await emitState()
+    }
+
+    func libraryChanges(since token: Data?) async throws -> SoundSyncLibraryChanges? {
+        guard online else { throw SoundSyncFailure.network }
+        let since = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) }
+        let feed = await cloud.changes(since: since ?? 0, for: device)
+        // Like CloudKit, a read without a token lists what is there and no deletions.
+        return SoundSyncLibraryChanges(modified: feed.changes.compactMap(\.record),
+                                       deleted: since == nil ? [] : feed.changes.compactMap(\.deleted),
+                                       token: Data(String(feed.token).utf8))
     }
 
     func records(for ids: [SoundSyncRecordID]) async throws -> [SoundSyncRecord] {

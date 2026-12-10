@@ -410,6 +410,9 @@ actor MobileDemoSoundCloud: SoundSyncTransport {
         await emitState()
     }
 
+    /// Every change already arrives through `fetchChanges`.
+    func libraryChanges(since token: Data?) async throws -> SoundSyncLibraryChanges? { nil }
+
     func records(for ids: [SoundSyncRecordID]) async throws -> [SoundSyncRecord] {
         ids.compactMap { stored[$0.name].map(present) }
     }

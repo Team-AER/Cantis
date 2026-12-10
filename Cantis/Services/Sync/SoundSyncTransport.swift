@@ -18,6 +18,10 @@ protocol SoundSyncTransport: AnyObject, Sendable {
     func sendChanges() async throws
     /// Fetch changes to the library zone now. The files zone is never fetched as a zone.
     func fetchChanges() async throws
+    /// The library zone's changes since `token` (an earlier result's), read from the server directly. Nil when the
+    /// zone isn't there yet. `CKSyncEngine` asks the server what changed only after a push or on the system's own
+    /// schedule, so without this, what other devices did while the app was closed or sync was off could stay unseen.
+    func libraryChanges(since token: Data?) async throws -> SoundSyncLibraryChanges?
     /// Fetch records of the library zone by ID, for a sound this device lost track of. Missing records are left out.
     func records(for ids: [SoundSyncRecordID]) async throws -> [SoundSyncRecord]
     /// Fetch one file record with its asset, copied into `folder` before the fetch completes (CloudKit may purge its
@@ -44,6 +48,13 @@ enum SoundSyncPendingChange: Hashable, Sendable, Codable {
     }
 
     var isDelete: Bool { if case .delete = self { true } else { false } }
+}
+
+/// What changed in the library zone since a token. Without a token, every record and no deletions.
+struct SoundSyncLibraryChanges: Sendable {
+    var modified: [SoundSyncRecord]
+    var deleted: [SoundSyncRecordID]
+    var token: Data?
 }
 
 struct SoundSyncBatch: Sendable {

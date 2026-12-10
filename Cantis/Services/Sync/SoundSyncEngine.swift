@@ -152,7 +152,10 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
             await serial { $0.fetching = true }
             do { try await transport.fetchChanges() } catch { await serial { $0.note(error) } }
             await serial { $0.fetching = false }
-            if round == 0 { await recover(using: transport) }
+            if round == 0 {
+                await catchUp(using: transport)
+                await recover(using: transport)
+            }
             await serial { $0.sending = true }
             do { try await transport.sendChanges() } catch { await serial { $0.note(error) } }
             await serial { $0.sending = false }
@@ -1324,6 +1327,27 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
             }
         }
         ledgerChanged = true
+    }
+
+    /// Read what changed in the library zone since the last catch-up and apply it like a fetch. Records this device
+    /// already has are skipped by their change tag, so a change the engine also delivers later applies once.
+    private func catchUp(using transport: any SoundSyncTransport) async {
+        let token = await serial { $0.ledger.catchUpToken }
+        do {
+            guard let changes = try await transport.libraryChanges(since: token) else { return }
+            await serial { engine in
+                guard engine.connected else { return }
+                if !changes.modified.isEmpty || !changes.deleted.isEmpty {
+                    await engine.apply(modified: changes.modified, deleted: changes.deleted)
+                    await engine.retryDeferred(for: nil)
+                    engine.scheduleDownloads()
+                }
+                engine.ledger.catchUpToken = changes.token
+                engine.ledgerChanged = true
+            }
+        } catch {
+            await serial { $0.note(error) }
+        }
     }
 
     /// Fetch the records of sounds this device lost track of: a folder that went without a delete in Cantis, or a

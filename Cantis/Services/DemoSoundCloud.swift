@@ -293,6 +293,9 @@ actor DemoSoundTransport: SoundSyncTransport {
         await emitState()
     }
 
+    /// Every change already arrives through `fetchChanges`.
+    func libraryChanges(since token: Data?) async throws -> SoundSyncLibraryChanges? { nil }
+
     func records(for ids: [SoundSyncRecordID]) async throws -> [SoundSyncRecord] {
         var found: [SoundSyncRecord] = []
         for id in ids { if let record = await cloud.record(id) { found.append(record) } }

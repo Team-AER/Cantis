@@ -150,6 +150,34 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
         catch { throw Self.failure(error) }
     }
 
+    func libraryChanges(since token: Data?) async throws -> SoundSyncLibraryChanges? {
+        var since = token.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: $0) }
+        var modified: [SoundSyncRecord] = []
+        var deleted: [SoundSyncRecordID] = []
+        do {
+            while true {
+                let page = try await database.recordZoneChanges(inZoneWith: Self.zoneID(.library), since: since)
+                for result in page.modificationResultsByID.values {
+                    if case .success(let modification) = result, let record = Self.record(from: modification.record) {
+                        modified.append(record)
+                    }
+                }
+                deleted += page.deletions.compactMap { SoundSyncRecordID(name: $0.recordID.recordName) }
+                since = page.changeToken
+                if !page.moreComing { break }
+            }
+        } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
+            // The engine hears of a removed zone through its own events.
+            return nil
+        } catch let error as CKError where error.code == .changeTokenExpired && token != nil {
+            return try await libraryChanges(since: nil)
+        } catch {
+            throw Self.failure(error)
+        }
+        let data = since.flatMap { try? NSKeyedArchiver.archivedData(withRootObject: $0, requiringSecureCoding: true) }
+        return SoundSyncLibraryChanges(modified: modified, deleted: deleted, token: data)
+    }
+
     func records(for ids: [SoundSyncRecordID]) async throws -> [SoundSyncRecord] {
         guard !ids.isEmpty else { return [] }
         do {

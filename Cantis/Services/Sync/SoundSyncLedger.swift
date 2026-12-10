@@ -55,6 +55,8 @@ struct SoundSyncLedger: Codable, Sendable {
     /// Sounds the musician let sync again after another device had deleted them, and when: sent as `recreatedAt`.
     var recreated: [UUID: Date] = [:]
     var lastSync: Date?
+    /// Where the last catch-up read of the library zone ended (an archived `CKServerChangeToken`).
+    var catchUpToken: Data?
     var hold: Hold?
 
     struct Tombstone: Codable, Sendable, Equatable {
@@ -75,6 +77,7 @@ struct SoundSyncLedger: Codable, Sendable {
     /// Forget everything about the server, keeping nothing that ties this device to an account's records.
     mutating func resetServerKnowledge() {
         transportState = nil
+        catchUpToken = nil
         records = [:]
         tombstones = [:]
         deferred = [:]

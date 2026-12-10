@@ -48,9 +48,11 @@ final class SyncTestDevice: @unchecked Sendable {
     }
 
     /// Quit and launch again: a new engine and connection, reading the same ledger and library.
-    func relaunch(enabled: Bool = true) async {
+    /// With `missesUnpushedChanges`, the new connection's own fetches see nothing, as on iPhone and iPad until a push.
+    func relaunch(enabled: Bool = true, missesUnpushedChanges: Bool = false) async {
         await engine.shutdown()
         transport = FakeSoundTransport(cloud: cloud, device: name)
+        await transport.setMissesUnpushedChanges(missesUnpushedChanges)
         engine = Self.makeEngine(store: store, folder: root.appendingPathComponent("Sync"), policy: policy,
                                  clock: clock, transport: transport, configure: configure)
         await engine.activate(enabled: enabled)
@@ -513,6 +515,33 @@ final class SoundSyncTests: XCTestCase {
         XCTAssertEqual(onA.clips.first?.caption, "Edited on B")
         XCTAssertEqual(onB.name, "Renamed while off")
         XCTAssertEqual(onB.versions.map(\.id), [made.version.id], "A delete made while off reaches the other devices.")
+    }
+
+    /// `CKSyncEngine` asks the server what changed only after a push or on the system's schedule, which on iPhone and
+    /// iPad can come long after launch. A catch-up read at each sync brings what happened meanwhile.
+    func testChangesMadeWhileClosedOrOffArriveWithoutAPush() async throws {
+        let a = await device("macA")
+        let b = await device("iPad", policy: .activeVersions)
+        let made = try await makeSound(on: a)
+        await a.sync()
+        await b.sync()
+
+        // The iPad closed: the Mac renames a sound and makes another.
+        try await a.store.rename(made.sound.id, to: "Renamed while closed")
+        let second = try await makeSound(on: a, name: "Second")
+        await a.sync()
+        await b.relaunch(missesUnpushedChanges: true)
+        try await assertEqual(try await b.sound(made.sound.id).name, "Renamed while closed")
+        let arrived = await b.has(second.sound.id)
+        XCTAssertTrue(arrived)
+
+        // Sync off on the iPad: the Mac deletes the first sound.
+        await b.disable()
+        try await a.store.delete(made.sound.id)
+        await a.sync()
+        await b.enable()
+        let stillThere = await b.has(made.sound.id)
+        XCTAssertFalse(stillThere, "A delete made while sync was off here arrives when it's on again.")
     }
 
     // MARK: Offline, relaunch, lost replies
