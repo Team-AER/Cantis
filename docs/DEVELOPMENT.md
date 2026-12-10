@@ -86,6 +86,25 @@ The generation check needs the matching pack and macOS 27+. It verifies 48 kHz s
 
 Personal sounds on any model: the tiny adapted decoder from [`tools/coreai/dit`](../tools/coreai/dit/README.md) drives `CoreAIDecoderAdapterTests` (resident and mapped blocks, guidance, model checks) through `CANTIS_TEST_TINY_DECODER_PACKAGE` and `CANTIS_TEST_TINY_DECODER_FIXTURE`. `MobileDecoderVersionTests` compares the iPhone and iPad decoder graph with the Mac's on real weights and a real version (`CANTIS_TEST_MODEL_DIRECTORY`, `CANTIS_TEST_MODEL`, `CANTIS_TEST_VERSION`). For the whole path in the app, a Debug build run as a render check with `--ui-sound-check turbo|sft|base` tunes a sound on synthetic recordings through `SoundTrainingService`, pauses and resumes once, renders with and without the version (also with "Use less memory") through `NativeInferenceEngine`, runs the listening comparison and checks the not-tuned state, then quits; see `Cantis/Services/SoundCheck.swift`.
 
+### Sounds sync against real iCloud
+
+`--ui-render-check --ui-sync-check <role> --ui-sync-check-exchange <folder>` (Debug only, `Cantis/Services/SoundSyncCheck.swift`) proves Sounds sync end to end on the iCloud account the build is signed for, in its development environment. It needs an Xcode Debug build of the `Cantis` target signed with the iCloud and Push Notifications capabilities, run unsandboxed (the render check refuses a sandboxed launch), with `CFFIXED_USER_HOME` set to an isolated home that has the Fast model installed as the sound check expects. Two homes on one Mac act as two devices; the exchange folder carries `made.json`, `received.json`, `confirmed.json` and the maker's render between launches. Each home keeps its library and sync state in `<home>/RenderCheck/SyncCheck`, so a role can rely on what an earlier launch of that home did.
+
+| Role | Home | What it proves |
+| --- | --- | --- |
+| `make` | A (fresh) | Entitlement and account; a "Sync check …" sound from three synthetic recordings, tuned on Fast (`--ui-sound-check-steps`, default 6) and rendered (15 s, fixed seed); sync on; everything in iCloud; upload time and bytes. Writes `made.json` and `made.wav`. |
+| `receive` | B (fresh) | The sound arrives; with `--ui-sync-check-policy everything` every file downloads, with `active` (iPhone and iPad) only the active version, then one recording on request with its progress callbacks. Files match the maker's SHA-256 and size; the version validates for Fast; the render matches the maker's within 1e-4; the arrival is announced once. Renames the sound and edits a caption, and writes `received.json`. |
+| `confirm` | A | After a relaunch, the rename and caption arrive, no file is uploaded or downloaded again. Writes `confirmed.json`. |
+| `watch` | B | With `--ui-sync-check-expect-name <text>`, waits for that name without refreshing after the first sync and reports whether a push brought it and how long it took. A missing push is a `note`. |
+| `rename` | A | With `--ui-sync-check-name <text>`, renames the sound and waits until it is sent. Run it while `watch` runs. |
+| `delete` | A | Deletes the sound and waits until iCloud confirms the deletes. |
+| `gone` | B | Waits until the sound and its files are gone, and checks no other sound changed. |
+| `survey` | C (fresh) | Lists every record in the two zones, from scratch. With `--ui-sync-check-purge`, deletes every record of a sound named "Sync check …" and nothing else. |
+
+Every result is a `RENDER CHECK SYNC` line marked `ok`, `FAIL` or `note`, and the last line is `SYNC CHECK PASSED` or `SYNC CHECK FAILED: …`; the exit code is 0 or 1. Each wait gives up after `--ui-sync-check-timeout` seconds (default 300) and prints the sync status, every item state, the engine's counters and the last raw CloudKit error. Debug builds also log each raw CloudKit error (domain, code, description) where the transport maps it, in the `Sync` log category.
+
+**One Mac is one CloudKit device.** CloudKit doesn't deliver a change back to the device that made it, so on a single Mac an incremental fetch in home A never returns what home B sent, and no push arrives. `make`, `receive`, `delete` and `survey` work as written, because a home's first fetch starts from scratch. For `confirm` and `gone`, copy the home (`cp -c -R`) and remove `transportState` from the copy's `RenderCheck/SyncCheck/Sync/ledger.json`: its next fetch starts from scratch and returns the other home's edits and recent deletes. `watch` needs a second device. The run prints every fetch (`fetch log:` lines) so an empty fetch is visible.
+
 ## Settings and User Defaults
 
 Most knobs surface via `SettingsViewModel` and persist in `UserDefaults` under `SettingsViewModel.Keys.*`:

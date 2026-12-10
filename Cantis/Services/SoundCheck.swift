@@ -197,7 +197,7 @@ enum SoundCheck {
     }
 
     /// A few seconds of a plucked chord with a little noise, different for each seed: material to tune on.
-    private static func writeRecording(to url: URL, root: Double, seed: Int) throws -> URL {
+    static func writeRecording(to url: URL, root: Double, seed: Int) throws -> URL {
         let rate = 48_000.0, seconds = 8.0
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * seconds)) else {
@@ -224,7 +224,7 @@ enum SoundCheck {
     }
 
     /// Interleaved stereo samples of a take.
-    private static func samples(_ url: URL) throws -> [Float] {
+    static func samples(_ url: URL) throws -> [Float] {
         let file = try AVAudioFile(forReading: url)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
             throw CheckError("couldn’t read \(url.lastPathComponent)")
@@ -239,15 +239,15 @@ enum SoundCheck {
         return values
     }
 
-    private static func rms(_ values: [Float]) -> Float {
+    static func rms(_ values: [Float]) -> Float {
         sqrt(values.reduce(0) { $0 + $1 * $1 } / Float(max(1, values.count)))
     }
 
-    private static func rmsDifference(_ a: [Float], _ b: [Float]) -> Float {
+    static func rmsDifference(_ a: [Float], _ b: [Float]) -> Float {
         rms(zip(a, b).map { $0 - $1 })
     }
 
-    private static func maxDifference(_ a: [Float], _ b: [Float]) -> Float {
+    static func maxDifference(_ a: [Float], _ b: [Float]) -> Float {
         guard a.count == b.count else { return .infinity }
         return zip(a, b).map { abs($0 - $1) }.max() ?? 0
     }

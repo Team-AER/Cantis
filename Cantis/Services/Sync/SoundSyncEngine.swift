@@ -75,6 +75,7 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
     private var sendFailures: [UUID: SoundSyncItemFailure] = [:]
 
     private var arrivals: [SoundSyncArrival] = []
+    private var counters = SoundSyncDiagnostics()
     private var revision = 0
     private var lastPublished: SoundSyncSnapshot?
     private var lastProgressPublish = Date.distantPast
@@ -271,6 +272,24 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
 
     func snapshot() async -> SoundSyncSnapshot { await serial { $0.makeSnapshot() } }
 
+    /// What this launch has done and what the ledger knows, for diagnosing sync (the Debug sync check prints it).
+    func diagnostics() async -> SoundSyncDiagnostics {
+        await serial { engine in
+            var value = engine.counters
+            await engine.refreshPendingCount()
+            value.pendingChanges = engine.pendingCount
+            value.connected = engine.connected
+            value.unavailable = engine.unavailable
+            value.dirtyRecords = engine.ledger.records.values.filter(\.isDirty).count
+            value.parked = engine.ledger.parked.count
+            value.refused = engine.ledger.refused.count
+            value.unconfirmed = engine.ledger.unconfirmed.count
+            value.awaitingDelete = engine.ledger.tombstones.keys.filter { engine.ledger.records[$0] != nil }.count
+            for entry in engine.ledger.records.values where entry.isOnServer { value.onServer[entry.sound, default: 0] += 1 }
+            return value
+        }
+    }
+
     /// Wait until local changes, queued work and downloads have finished. For tests and the quit path.
     func settle() async {
         for _ in 0..<500 {
@@ -418,6 +437,7 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
     }
 
     private func note(_ error: Error) {
+        counters.lastError = String(describing: error)
         switch error as? SoundSyncFailure {
         case .network: unavailable = .network
         case .notSignedIn: unavailable = .notSignedIn
@@ -875,6 +895,11 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
             let name = record.id.name
             let flight = inflight.removeValue(forKey: name)
             unstage(record.id)
+            counters.recordsSaved += 1
+            if record.id.kind.isFile {
+                counters.filesUploaded += 1
+                counters.bytesUploaded += flight?.bytes ?? 0
+            }
             guard var entry = ledger.records[name] else {
                 // Deleted here while it was on its way up: take it down again.
                 if let tombstone = ledger.tombstones[name] {
@@ -904,6 +929,10 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
         for id in deleted {
             inflight[id.name] = nil
             ledger.records[id.name] = nil
+            counters.recordsDeleted += 1
+        }
+        for failure in failedSaves + failedDeletes {
+            counters.lastError = "\(failure.recordID.name): \(failure.failure)"
         }
         if !saved.isEmpty, ledger.parked.isEmpty, unavailable == .storageFull { unavailable = nil }
         ledgerChanged = true
@@ -1413,6 +1442,7 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
 
     private func noteProgress(_ item: UUID, fraction: Double) {
         guard let current = downloadProgress[item] else { return }
+        counters.progressReports[item, default: 0] += 1
         let received = Int64(Double(current.total) * min(1, max(0, fraction)))
         downloadProgress[item] = (received, current.total)
         let now = Date()
@@ -1429,6 +1459,8 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
                 ? try await store.installVersionFile(file, version: item, in: sound)
                 : try await store.installClipFile(file, clip: item, in: sound)
             guard installed else { return }
+            counters.downloadsCompleted += 1
+            counters.bytesDownloaded += SoundSyncPayload.fileSize(of: record) ?? 0
             var entry = ledger.records[record.id.name] ?? SoundSyncLedger.Entry(sound: sound)
             entry.systemFields = record.systemFields ?? Data()
             entry.serverTag = record.changeTag
@@ -1451,6 +1483,7 @@ actor SoundSyncEngine: SoundSyncTransportDelegate {
 
     private func downloadFailed(_ item: UUID, error: Error) async {
         let sound = downloads[item]?.sound
+        counters.lastError = "download \(item): \(error)"
         downloadEnded(item)
         switch error {
         case let failure as SoundSyncFailure:

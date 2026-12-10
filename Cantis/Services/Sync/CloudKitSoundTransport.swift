@@ -198,6 +198,10 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
         case .fetchedRecordZoneChanges(let changes):
             let modified = changes.modifications.compactMap { Self.record(from: $0.record) }
             let deleted = changes.deletions.compactMap { SoundSyncRecordID(name: $0.recordID.recordName) }
+            #if DEBUG
+            Self.noteFetch("\(Date()) fetched \(changes.modifications.count) changed, \(changes.deletions.count) deleted: "
+                + changes.modifications.map { "\($0.record.recordType) \($0.record.recordID.recordName.prefix(48))" }.joined(separator: ", "))
+            #endif
             if !modified.isEmpty || !deleted.isEmpty { await delegate.handle(.fetched(modified: modified, deleted: deleted)) }
         case .sentDatabaseChanges(let changes):
             for failure in changes.failedZoneSaves {
@@ -220,8 +224,16 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
             await delegate.handle(.sent(saved: changes.savedRecords.compactMap(Self.record(from:)),
                                         deleted: changes.deletedRecordIDs.compactMap { SoundSyncRecordID(name: $0.recordName) },
                                         failedSaves: failedSaves, failedDeletes: failedDeletes))
-        case .willFetchChanges: await delegate.handle(.activity(.willFetch))
-        case .didFetchChanges: await delegate.handle(.activity(.didFetch))
+        case .willFetchChanges:
+            #if DEBUG
+            Self.noteFetch("\(Date()) will fetch")
+            #endif
+            await delegate.handle(.activity(.willFetch))
+        case .didFetchChanges:
+            #if DEBUG
+            Self.noteFetch("\(Date()) did fetch")
+            #endif
+            await delegate.handle(.activity(.didFetch))
         case .willSendChanges: await delegate.handle(.activity(.willSend))
         case .didSendChanges: await delegate.handle(.activity(.didSend))
         default: break
@@ -325,6 +337,9 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
 
     static func failure(_ error: Error) -> SoundSyncFailure {
         if let failure = error as? SoundSyncFailure { return failure }
+        #if DEBUG
+        noteRaw(error)
+        #endif
         guard let error = error as? CKError else { return .permanent(error.localizedDescription) }
         switch error.code {
         case .serverRecordChanged: return .conflict
@@ -343,3 +358,80 @@ final class CloudKitSoundTransport: SoundSyncTransport, CKSyncEngineDelegate {
         }
     }
 }
+
+#if DEBUG
+extension CloudKitSoundTransport {
+    /// The last error CloudKit returned, as it came: domain, code and description. Debug only, for the sync check.
+    static let lastRawError = Mutex<String?>(nil)
+    /// Debug only: one line per fetch event this launch, for the real-iCloud sync check.
+    static let fetchLog = Mutex<[String]>([])
+    static func noteFetch(_ line: String) { fetchLog.withLock { $0.append(line) } }
+
+    fileprivate static func noteRaw(_ error: Error) {
+        let nsError = error as NSError
+        var text = "\(nsError.domain) \(nsError.code)"
+        if let ck = error as? CKError { text += " (\(ck.code))" }
+        text += ": \(nsError.localizedDescription)"
+        if let partial = (error as? CKError)?.partialErrorsByItemID, !partial.isEmpty {
+            let items = partial.prefix(5).map { key, value in "\(key): \((value as NSError).code) \(value.localizedDescription)" }
+            text += " [partial: " + items.joined(separator: "; ") + "]"
+        }
+        if let retry = (error as? CKError)?.retryAfterSeconds { text += " (retry after \(retry) s)" }
+        lastRawError.withLock { $0 = text }
+        SoundSyncLog.error("CloudKit error " + text)
+    }
+
+    struct SurveyRecord: Sendable {
+        var zone: String
+        var name: String
+        var type: String
+        var sound: UUID?
+        var soundName: String?
+        var size: Int64?
+    }
+
+    /// Every record in the two zones, fetched from scratch (no change token, no assets). Debug only.
+    func survey() async throws -> (zones: [String], records: [SurveyRecord]) {
+        let zones = try await database.allRecordZones().map(\.zoneID.zoneName)
+        var records: [SurveyRecord] = []
+        for zone in SoundSyncZone.allCases where zones.contains(zone.rawValue) {
+            var token: CKServerChangeToken?
+            while true {
+                let page = try await database.recordZoneChanges(inZoneWith: Self.zoneID(zone), since: token,
+                                                                desiredKeys: SoundSyncField.allCases.map(\.rawValue))
+                for (id, result) in page.modificationResultsByID {
+                    guard case .success(let modification) = result else { continue }
+                    let ck = modification.record
+                    let value = Self.record(from: ck)
+                    var soundName: String?
+                    var sound = value.flatMap(SoundSyncPayload.soundID)
+                    if let value, value.id.kind == .sound, let header = try? SoundSyncPayload.sound(from: value) {
+                        soundName = header.name
+                        sound = header.id
+                    }
+                    records.append(SurveyRecord(zone: zone.rawValue, name: id.recordName, type: ck.recordType, sound: sound,
+                                                soundName: soundName, size: value.flatMap(SoundSyncPayload.fileSize)))
+                }
+                token = page.changeToken
+                if !page.moreComing { break }
+            }
+        }
+        return (zones, records.sorted { ($0.zone, $0.name) < ($1.zone, $1.name) })
+    }
+
+    /// Delete these records from the private database directly, outside `CKSyncEngine`. Debug only.
+    func deleteDirectly(_ records: [SurveyRecord]) async throws -> Int {
+        var deleted = 0
+        let ids = records.compactMap { record -> CKRecord.ID? in
+            guard let zone = SoundSyncZone(rawValue: record.zone) else { return nil }
+            return CKRecord.ID(recordName: record.name, zoneID: Self.zoneID(zone))
+        }
+        for start in stride(from: 0, to: ids.count, by: 200) {
+            let chunk = Array(ids[start..<min(ids.count, start + 200)])
+            let result = try await database.modifyRecords(saving: [], deleting: chunk, savePolicy: .ifServerRecordUnchanged, atomically: false)
+            deleted += result.deleteResults.values.filter { if case .success = $0 { true } else { false } }.count
+        }
+        return deleted
+    }
+}
+#endif

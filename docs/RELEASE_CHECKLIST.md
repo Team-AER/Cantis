@@ -48,7 +48,9 @@ Do these once per developer team before the first signed build with sound sync, 
 
 ### First run on real devices
 
-None of the following has been exercised against real iCloud yet: the tests use an in-memory server. Check each with two Macs and an iPhone or iPad on one test Apple Account, using a development build, before the first release with sync, and again after any change to `CloudKitSoundTransport`.
+The unit tests use an in-memory server. Check each with two Macs and an iPhone or iPad on one test Apple Account, using a development build, before the first release with sync, and again after any change to `CloudKitSoundTransport`.
+
+**Verified on 2026-12-10 with the sync check on one Mac** (development environment, `docs/DEVELOPMENT.md` ▸ Sounds sync against real iCloud): the signed, unsandboxed Debug build reaches CloudKit; the first sync creates the `Sounds` and `SoundFiles` zones; a sound with three recordings and a Fast version uploads (9 records, 31 MB); a fresh home receives it, downloads every file (Mac) or only the active version and one recording on request with progress (iPhone policy), every file matches the maker's SHA-256, and a render with the downloaded version is identical to the maker's; edits merge back without re-uploading or re-downloading; a delete removes all 9 records and another home removes the sound and its files. Still to check on two real devices: push delivery, an incremental fetch of another device's edit, account changes, quota and removal, and the sandboxed app launched from Finder.
 
 - [ ] **Sandbox.** The sandboxed, signed app reaches CloudKit when launched from Finder, not only from Xcode (macOS reports describe the sandbox refusing `com.apple.cloudd` outside Xcode).
 - [ ] **Zones.** The first sync creates the `Sounds` and `SoundFiles` zones in the private database (CloudKit Console ▸ the container ▸ Private Database ▸ Zones) and a second device finds them.

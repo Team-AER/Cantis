@@ -28,10 +28,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        #if DEBUG
+        // The sync check's watch role measures what arrives by itself.
+        if SoundSyncCheck.suppressesRefresh { return }
+        #endif
         soundSync?.refreshIfStale()
     }
 
+    #if DEBUG
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        SoundSyncCheck.noteRegistration(.success(deviceToken))
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        SoundSyncCheck.noteRegistration(.failure(error))
+    }
+    #endif
+
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        #if DEBUG
+        SoundSyncCheck.notePush()
+        #endif
         // CKSyncEngine follows its own pushes; fetching here also covers a launch the push woke. Fetch only: what
         // this Mac has to send goes on CKSyncEngine's own schedule.
         guard let soundSync else { return }
@@ -142,7 +159,7 @@ struct CantisApp: App {
             sounds = SoundLibraryStore(root: demo)
             sidebar.selectedSection = .soundLibrary
         } else {
-            sounds = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.temporaryFolder("Sounds")) : SoundLibraryStore()
+            sounds = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.syncCheckSounds ?? Self.temporaryFolder("Sounds")) : SoundLibraryStore()
         }
         soundLibrary = sounds
         // Sounds sync through the musician's private iCloud when they turn it on. Debug sessions with temporary
@@ -153,6 +170,8 @@ struct CantisApp: App {
         #if DEBUG
         // `--ui-demo-sync`: the sound demo syncs with an in-memory stand-in for iCloud. See `DemoSync`.
         if let demo = DemoSync.makeSync(store: sounds, folder: Self.temporaryFolder("Sync"), defaults: Self.demoDefaults) { sync = demo }
+        // `--ui-render-check --ui-sync-check`: the real iCloud sync over the isolated home's lasting library.
+        if let check = SoundSyncCheck.makeSync(store: sounds) { sync = check }
         #endif
         _soundSync = State(initialValue: sync)
         let recordingLibrary = RecordingLibraryViewModel(store: recordingsRoot
@@ -195,7 +214,9 @@ struct CantisApp: App {
                 for: GeneratedTrack.self,
                 Preset.self,
                 Tag.self,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.usesTemporaryStorage)
+                // The Library stays on this Mac. Without `.none`, SwiftData mirrors to the first CloudKit container in the
+                // entitlements (the one sound sync uses), and the store fails to load because its models aren't CloudKit-shaped.
+                configurations: ModelConfiguration(isStoredInMemoryOnly: Self.usesTemporaryStorage, cloudKitDatabase: .none)
             )
             editor.trackTitle = { HistoryService(context: container.mainContext).track(forAudioAt: $0)?.title }
             let generated = locations.generated
@@ -215,6 +236,11 @@ struct CantisApp: App {
         // `--ui-sound-check` tunes and renders with the session's own services, whether or not a window is on screen.
         if SoundCheck.model != nil {
             Task { await SoundCheck.run(engine: engine, training: training, store: sounds, settings: settings) }
+        }
+        // `--ui-sync-check <role>` proves Sounds sync against real iCloud, one role per launch. See `SoundSyncCheck`.
+        if SoundSyncCheck.isEnabled {
+            let check = sync
+            Task { await SoundSyncCheck.run(engine: engine, training: training, store: sounds, settings: settings, sync: check) }
         }
         #endif
     }
@@ -240,6 +266,15 @@ struct CantisApp: App {
         RenderCheck.isEnabled
         #else
         false
+        #endif
+    }
+
+    /// The sync check's sound library, which lasts between launches of its isolated home; nil otherwise.
+    private static var syncCheckSounds: URL? {
+        #if DEBUG
+        SoundSyncCheck.isEnabled ? SoundSyncCheck.soundsRoot : nil
+        #else
+        nil
         #endif
     }
 

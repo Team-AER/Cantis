@@ -200,6 +200,9 @@ actor SoundLibraryStore {
         value.versions.append(record)
         value.versions.sort { $0.number > $1.number }
         if activate || value.version(value.activeVersionID) == nil { value.activeVersionID = record.id }
+        // Label the file before the manifest names it, so sync never sends an unnamed copy and every device
+        // holds the same bytes.
+        relabel(record, in: id)
         try commit(value)
         return record
     }
@@ -320,6 +323,7 @@ actor SoundLibraryStore {
         Self.press(&version, in: &value)
         value.versions.insert(version, at: 0)
         if value.version(value.activeVersionID) == nil { value.activeVersionID = version.id }
+        relabel(version, in: id)
         do { try commit(value) }
         catch { try? files.removeItem(at: destination); throw error }
         return version

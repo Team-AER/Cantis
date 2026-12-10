@@ -337,6 +337,10 @@ final class SoundVersionStoreTests: XCTestCase {
         let three = try await store.commitVersion(pressedVersion(in: store, project: sound.id), to: sound.id)
         XCTAssertEqual([one.name, two.name, three.name], ["Version 1", "Warm room", "Version 3"])
         XCTAssertEqual([one.number, two.number, three.number], [1, 2, 3])
+        // The file carries the pressed name from the start, so the copy sync sends matches this device's byte for byte.
+        let label = try SafetensorsReader(url: store.versionURL(one.id, in: sound.id)).metadata
+        XCTAssertEqual(label[SoundVersionArchive.Key.name], "Version 1")
+        XCTAssertEqual(label[SoundVersionArchive.Key.note], "")
         var project = try await store.project(sound.id)
         XCTAssertEqual(project.versions.map(\.id), [three.id, two.id, one.id])
         XCTAssertEqual(project.activeVersionID, three.id)

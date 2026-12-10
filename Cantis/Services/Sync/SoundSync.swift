@@ -73,11 +73,12 @@ final class SoundSync {
     /// The app's sync: CloudKit when this build is entitled to it, otherwise a sync that reports
     /// "not available in this build". Macs download everything; iPhone and iPad download on demand.
     static func standard(store: SoundLibraryStore, defaults: UserDefaults = .standard,
-                         folder: URL = FileUtilities.appSupportDirectory.appendingPathComponent("Sync/Sounds", isDirectory: true)) -> SoundSync {
+                         folder: URL = FileUtilities.appSupportDirectory.appendingPathComponent("Sync/Sounds", isDirectory: true),
+                         policy chosen: SoundSyncEngine.DownloadPolicy? = nil) -> SoundSync {
         #if os(macOS)
-        let policy = SoundSyncEngine.DownloadPolicy.everything
+        let policy = chosen ?? .everything
         #else
-        let policy = SoundSyncEngine.DownloadPolicy.activeVersions
+        let policy = chosen ?? .activeVersions
         #endif
         let entitled = !FileUtilities.isRunningTests && CloudEntitlement.hasCloudKit(container: CloudKitSoundTransport.containerIdentifier)
         var makeTransport: (@Sendable () -> any SoundSyncTransport)?
@@ -192,6 +193,8 @@ final class SoundSync {
     }
 
     func itemState(_ id: UUID) -> SoundSyncItemState? { items[id] }
+
+    func diagnostics() async -> SoundSyncDiagnostics { await engine.diagnostics() }
     func soundState(_ id: UUID) -> SoundSyncSoundState { sounds[id] ?? SoundSyncSoundState() }
 
     func consumeArrival(_ id: UUID) {

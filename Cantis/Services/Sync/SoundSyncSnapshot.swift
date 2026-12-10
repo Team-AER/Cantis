@@ -93,6 +93,31 @@ struct SoundSyncSnapshot: Sendable, Equatable {
     var revision = 0
 }
 
+/// Counters and ledger facts for diagnosing sync: what this launch sent and received, and what is still waiting.
+struct SoundSyncDiagnostics: Sendable {
+    /// Records iCloud accepted from this device this launch, and how many of them were files, with their bytes.
+    var recordsSaved = 0
+    var filesUploaded = 0
+    var bytesUploaded: Int64 = 0
+    var recordsDeleted = 0
+    var downloadsCompleted = 0
+    var bytesDownloaded: Int64 = 0
+    /// Progress callbacks seen for each download.
+    var progressReports: [UUID: Int] = [:]
+    var lastError: String?
+    var pendingChanges = 0
+    var connected = false
+    var unavailable: SoundSyncUnavailable?
+    var dirtyRecords = 0
+    var parked = 0
+    var refused = 0
+    var unconfirmed = 0
+    /// Deletes made here that iCloud hasn't confirmed yet.
+    var awaitingDelete = 0
+    /// Records the ledger knows are in iCloud, by sound.
+    var onServer: [UUID: Int] = [:]
+}
+
 /// Sync's log lines. Never the names of sounds, only IDs and outcomes.
 enum SoundSyncLog {
     private static let logger = Logger(subsystem: "app.aer.cantis", category: "Sync")
