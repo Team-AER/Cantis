@@ -27,6 +27,8 @@ struct CantisMobileApp: App {
     @State private var mix: MobileMixStudio
     @State private var record: MobileRecordRoom
     @State private var installer = MobilePackInstaller()
+    /// A Detailed or Fast model shared from a Mac, opened in Cantis through AirDrop, Files or the share sheet.
+    @State private var handoff = MobileModelHandoff()
     @State private var storage = StorageCenter(locations: MobileStorageLocations.standard, defaults: .standard)
     /// Personal sounds, synced through the musician's private iCloud when they turn it on. The library itself is
     /// `soundSync.store`.
@@ -69,6 +71,7 @@ struct CantisMobileApp: App {
                 .environment(storage)
                 .environment(soundSync)
                 .environment(soundShelf)
+                .modifier(MobileModelHandoffReceiver(handoff: handoff, installer: installer, studio: studio))
                 .preferredColorScheme(.dark)
                 .task { await intelligence.prepare() }
                 .onAppear {

@@ -278,7 +278,8 @@ struct MobileWorkspace: View {
             }
         }
         .onOpenURL { url in
-            if url.isFileURL { openInMix(url) }
+            // A model shared from a Mac is the app's to import (`MobileModelHandoffReceiver`), not audio for Mix.
+            if url.isFileURL && !MobileModelHandoff.accepts(url) { openInMix(url) }
         }
         .alert("Cantis", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) { notice = nil }

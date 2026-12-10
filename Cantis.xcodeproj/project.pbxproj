@@ -31,6 +31,7 @@
 		F05CE29D403818431154F8C0 /* BPETokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2580F71B2926A5D51A5AE90E /* BPETokenizer.swift */; };
 		63CD08669DBB709C98F2A9E1 /* GenerationMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 717C8585C087E1C41961C387 /* GenerationMode.swift */; };
 		7A72B8917E34B73283CF5DCC /* DiTVariant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B03B6D63243E7FA3C821AB6 /* DiTVariant.swift */; };
+		D5CB0000000000000000C001 /* MobileModelPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000C001 /* MobileModelPackage.swift */; };
 		20A30C6F3236D19F45779EA2 /* GenerationParameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92831F34F0183FE786A2DDD /* GenerationParameters.swift */; };
 		78D4BBB51A687952C7D06355 /* SafetensorsReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8E095C7303CB22CA0B0190E /* SafetensorsReader.swift */; };
 		5DDCAB8F133F8CB28DA81FD7 /* CoreAITextEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2159B10238E5AC63013A9A9E /* CoreAITextEncoder.swift */; };
@@ -133,6 +134,7 @@
 		2580F71B2926A5D51A5AE90E /* BPETokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/LM/BPETokenizer.swift"; sourceTree = SOURCE_ROOT; };
 		717C8585C087E1C41961C387 /* GenerationMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Models/GenerationMode.swift"; sourceTree = SOURCE_ROOT; };
 		0B03B6D63243E7FA3C821AB6 /* DiTVariant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Models/DiTVariant.swift"; sourceTree = SOURCE_ROOT; };
+		D5CA0000000000000000C001 /* MobileModelPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/MobileModelPackage.swift"; sourceTree = SOURCE_ROOT; };
 		A92831F34F0183FE786A2DDD /* GenerationParameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Models/GenerationParameters.swift"; sourceTree = SOURCE_ROOT; };
 		E8E095C7303CB22CA0B0190E /* SafetensorsReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/CoreAI/SafetensorsReader.swift"; sourceTree = SOURCE_ROOT; };
 		2159B10238E5AC63013A9A9E /* CoreAITextEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/CoreAI/CoreAITextEncoder.swift"; sourceTree = SOURCE_ROOT; };
@@ -294,6 +296,7 @@
 				2580F71B2926A5D51A5AE90E /* BPETokenizer.swift */,
 				717C8585C087E1C41961C387 /* GenerationMode.swift */,
 				0B03B6D63243E7FA3C821AB6 /* DiTVariant.swift */,
+				D5CA0000000000000000C001 /* MobileModelPackage.swift */,
 				A92831F34F0183FE786A2DDD /* GenerationParameters.swift */,
 				E8E095C7303CB22CA0B0190E /* SafetensorsReader.swift */,
 				2159B10238E5AC63013A9A9E /* CoreAITextEncoder.swift */,
@@ -528,6 +531,7 @@
 				F05CE29D403818431154F8C0 /* BPETokenizer.swift in Sources */,
 				63CD08669DBB709C98F2A9E1 /* GenerationMode.swift in Sources */,
 				7A72B8917E34B73283CF5DCC /* DiTVariant.swift in Sources */,
+				D5CB0000000000000000C001 /* MobileModelPackage.swift in Sources */,
 				20A30C6F3236D19F45779EA2 /* GenerationParameters.swift in Sources */,
 				78D4BBB51A687952C7D06355 /* SafetensorsReader.swift in Sources */,
 				5DDCAB8F133F8CB28DA81FD7 /* CoreAITextEncoder.swift in Sources */,

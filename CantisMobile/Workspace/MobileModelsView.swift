@@ -67,6 +67,8 @@ struct MobileModelsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("models-workspace")
         .onAppear { refresh() }
+        // A model shared from a Mac can finish installing while this page is open.
+        .onChange(of: installer.outcome) { refresh() }
         .onChange(of: phase) { _, next in if next == .active { refresh() } }
         .onChange(of: downloads.installs) { refresh() }
         .sensoryFeedback(.success, trigger: downloads.installs)

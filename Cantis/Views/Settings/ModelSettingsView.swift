@@ -12,6 +12,7 @@ struct ModelSettingsView: View {
     @State private var customDownloadModel: CustomModel?
     @State private var pendingCustomDelete: CustomModel? = nil
     @State private var pendingCustomRedownload: CustomModel? = nil
+    @State private var sharing = MobileModelSharing()
 
     var body: some View {
         contentWithSheets
@@ -146,6 +147,12 @@ struct ModelSettingsView: View {
             let subject = engine.packStage == nil ? "Downloading" : engine.packStage == .checking ? "Checking the Core AI pack" : "Downloading the Core AI pack"
             return subject + " \(Int(engine.downloadProgress * 100))%…"
         }
+        if let preparing = sharing.preparing, preparing.variant == variant {
+            return "Preparing for iPhone or iPad \(Int(preparing.fraction * 100))%…"
+        }
+        if downloaded, let failure = sharing.failures[variant] {
+            return "Couldn’t share it to iPhone or iPad. " + failure
+        }
         if downloaded {
             switch engine.packOffer(for: variant) {
             case .download: return "Downloaded. Core AI pack not downloaded yet."
@@ -182,6 +189,13 @@ struct ModelSettingsView: View {
                         Label(title, systemImage: "arrow.down.circle")
                     }
                     .disabled(!engine.canBeginModelOperation)
+                }
+                if let item = sharing.item(for: variant, engine: engine) {
+                    // AirDrop, Messages and the other share destinations; the iPhone or iPad opens it in Cantis.
+                    ShareLink(item: item, preview: SharePreview(variant.modelName, image: Image(systemName: "iphone"))) {
+                        Label("Share to iPhone or iPad", systemImage: "iphone.and.arrow.forward")
+                    }
+                    .disabled(sharing.preparing != nil)
                 }
                 Button {
                     pendingRedownload = variant

@@ -21,6 +21,26 @@
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>LSItemContentTypes</key><array><string>public.audio</string></array>
         </dict>
+        <!-- A model shared from Cantis on a Mac. Opening one imports it. -->
+        <dict>
+            <key>CFBundleTypeName</key><string>Cantis model</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSTypeIsPackage</key><true/>
+            <key>LSItemContentTypes</key><array><string>app.aer.cantis.mobile-model</string></array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>app.aer.cantis.mobile-model</string>
+            <key>UTTypeDescription</key><string>Cantis model</string>
+            <key>UTTypeConformsTo</key><array><string>com.apple.package</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key><array><string>cantismodel</string></array>
+            </dict>
+        </dict>
     </array>
 </dict>
 </plist>

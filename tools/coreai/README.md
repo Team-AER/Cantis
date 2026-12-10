@@ -106,6 +106,8 @@ The optional Turbo add-on uses approximately 6.4 GB and shares the installed SFT
 
     python3 tools/coreai/prepare_mobile_model.py --turbo --weights "/path/to/Turbo weights" --pack "/path/to/Turbo Core AI" --output "/path/to/Turbo"
 
+Cantis on a Mac can make the same folders itself: with the Detailed or Fast model and its Core AI pack installed, **Settings → Models → Share to iPhone or iPad** sends a `.cantismodel` package through the share menu, usually AirDrop. It holds exactly the layout above plus `Info.json`, which lists each file's size and SHA-256 (format version 1, `pack` is `sft` or `turbo`). Opening it on the device imports it through the same installer as a folder, which also checks the staged files against `Info.json` before activating them. The Mac checks each stage against its checkpoint first, as this script does.
+
 In **Models**, tap **Download Detailed**, or choose **Import a folder**, or use **Check installed files** after copying a folder in Finder. Both the download and the import verify staged programs and weights before activating the pack. In **Compose**, enter a brief, choose a clip length, and tap **Generate music**. The optional model and denoiser choices are under **Advanced**. Leave Cantis in the foreground. Open a take in **Library** for playback, audio export and its JSON measurements. The app stores them in Renders inside its Files folder. An interrupted run retains its last recorded stage.
 
 | Render profile | Sampling steps | Guidance |

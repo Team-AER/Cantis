@@ -61,7 +61,10 @@ final class MobilePackInstaller {
     var isInstalling: Bool { task != nil }
     private var task: Task<Void, Never>?
 
-    func install(_ pack: MobilePack, from source: URL, finished: @escaping @MainActor () -> Void) {
+    /// `verify` checks the staged copy before it is published, after the installer's own checks: a model shared from a
+    /// Mac checks it against the package's `Info.json`.
+    func install(_ pack: MobilePack, from source: URL, verify: (@Sendable (URL) async throws -> Void)? = nil,
+                 finished: @escaping @MainActor () -> Void) {
         guard task == nil else { return }
         self.pack = pack
         phase = "Reading folder"
@@ -74,7 +77,7 @@ final class MobilePackInstaller {
                 finished()
             }
             do {
-                try await Self.copy(pack, from: source, documents: .documentsDirectory) { text in
+                try await Self.copy(pack, from: source, documents: .documentsDirectory, verify: verify) { text in
                     await MainActor.run { self.phase = text }
                 }
                 message = "\(pack.rawValue) is installed."
@@ -97,6 +100,7 @@ final class MobilePackInstaller {
     }
 
     @concurrent static func copy(_ pack: MobilePack, from source: URL, documents: URL,
+                                 verify: (@Sendable (URL) async throws -> Void)? = nil,
                                  progress: @Sendable (String) async -> Void) async throws {
         let files = FileManager.default
         let destination = documents.appending(path: pack.rawValue, directoryHint: .isDirectory)
@@ -106,7 +110,9 @@ final class MobilePackInstaller {
         }
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-        guard source.lastPathComponent.caseInsensitiveCompare(pack.rawValue) == .orderedSame else {
+        // A `.cantismodel` package from a Mac holds the same layout as the prepared folder.
+        guard source.lastPathComponent.caseInsensitiveCompare(pack.rawValue) == .orderedSame
+                || MobileModelPackage.isPackage(source) else {
             throw InstallError(reason: "Choose the prepared folder named \(pack.rawValue).")
         }
 
@@ -159,6 +165,7 @@ final class MobilePackInstaller {
                   try digest(staged.appending(path: stage.weights)).map({ String(format: "%02x", $0) }).joined() == manifest.weightsSHA256
             else { throw InstallError(reason: "The compiled program or weights for \(stage.directory) failed verification.") }
         }
+        if let verify { try await verify(staged) }
         try Task.checkCancellation()
         try files.moveItem(at: staged, to: destination)
     }
