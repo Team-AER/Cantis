@@ -91,6 +91,11 @@ final class MobileRecordRoom {
     /// Something the room couldn't do, in words.
     var message: String?
     var side: Side = .take
+    /// The personal sound a take from here renders in, chosen with Use in Record. Each take uses its version for the
+    /// studio's model.
+    var sound: SoundSelection?
+    /// Why the room's sound can't render on the studio's model, or nil.
+    var soundIssue: SoundAdapterError? { MobileStudio.soundIssue(sound, profile: studio.profile) }
 
     /// The cut part the last take followed, while its file lasts.
     @ObservationIgnored private var clip: (url: URL, range: ClosedRange<TimeInterval>, recording: UUID)?
@@ -177,7 +182,7 @@ final class MobileRecordRoom {
         guard recording != nil, !keeping, !preparing, studio.active == nil, !studio.importingAudio,
               !lyricsListener.isWorking else { return false }
         if needsSetup { return true }
-        return MobileStudio.supportsInference && validationIssue == nil
+        return MobileStudio.supportsInference && validationIssue == nil && soundIssue == nil
     }
 
     /// The composition a take renders: the room's brief, cover mode, the clip as its source, and the studio's model.
@@ -575,7 +580,7 @@ final class MobileRecordRoom {
         let source = MobileAudioInput(recording: recording, url: part.url,
                                       duration: part.range.upperBound - part.range.lowerBound)
         let number = (takeCounts[recording.id] ?? 0) + 1
-        guard let id = studio.start(composition(source: source), from: .record) else {
+        guard let id = studio.start(composition(source: source), from: .record, sound: sound) else {
             message = studio.recordMessage
             return
         }

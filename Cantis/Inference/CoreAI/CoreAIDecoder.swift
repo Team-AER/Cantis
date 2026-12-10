@@ -54,13 +54,17 @@ actor CoreAIDecoder {
         let shape: [Int]
     }
     private let mappedWeights: [[MappedWeight]]
+    /// With mapped blocks, every block's FP32 adapter factors in one resident buffer, bound by range like the weights.
+    private let adapterFactors: Data
+    private let adapterBindings: [[MappedWeight]]
     private let mappedBase: SafetensorsReader?
     private let layers: [Tensors]
     private let gain: NDArray
     nonisolated let usesPairedGuidance: Bool
 
-    /// baseIdentity is the caller-verified digest of weightsURL.
-    init(packageURL: URL, weightsURL: URL, adapterURL: URL? = nil, baseIdentity: String,
+    /// baseIdentity is the caller-verified digest of weightsURL. `adapterModel` is the model weightsURL belongs to: an
+    /// adapter must have been made for it.
+    init(packageURL: URL, weightsURL: URL, adapterURL: URL? = nil, adapterModel: DiTVariant = .turbo, baseIdentity: String,
          blockExecution: BlockExecution = .resident, pairedGuidance: Bool = false,
          onSpecialization: (@Sendable (DecoderSpecialization) async -> Void)? = nil) async throws {
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: packageURL.appending(path: "manifest.json")))
@@ -73,22 +77,28 @@ actor CoreAIDecoder {
             throw SafetensorsReader.InvalidTensor("Invalid Core AI decoder architecture.")
         }
         let base = try SafetensorsReader(url: weightsURL)
-        let adapter = try adapterURL.map { try SafetensorsReader(url: $0) }
+        // Every problem with the version file is a `SoundAdapterTensorError`, so callers can tell a damaged sound from
+        // a damaged model pack.
+        let adapter = try adapterURL.map { url in
+            do { return try SafetensorsReader(url: url) }
+            catch { throw SoundAdapterTensorError(reason: "The version file can’t be read: \(error)") }
+        }
         var scale: Float = 0
         if let adapter {
-            guard adapter.metadata["format"] == "cantis-turbo-lora-v1", !baseIdentity.isEmpty,
+            guard SoundAdapter.model(in: adapter.metadata) == adapterModel, !baseIdentity.isEmpty,
                   adapter.metadata["baseIdentity"] == baseIdentity,
                   adapter.metadata["rank"].flatMap(Int.init) == d.rank,
-                  let alpha = adapter.metadata["alpha"].flatMap(Float.init), alpha.isFinite, alpha > 0,
+                  let alpha = adapter.metadata["alpha"].flatMap(Float.init), SoundAdapter.isValidAlpha(alpha),
                   adapter.keys.count == d.layers * manifest.adapter.count else {
-                throw SafetensorsReader.InvalidTensor("The trained sound does not match this decoder.")
+                throw SoundAdapterTensorError(reason: "The trained sound does not match this decoder.")
             }
             scale = alpha / Float(d.rank)
         }
 
         let mapped = blockExecution != .resident
-        guard !mapped || adapter == nil else { throw SafetensorsReader.InvalidTensor("Mapped decoder blocks require the original checkpoint.") }
         guard !pairedGuidance || mapped else { throw SafetensorsReader.InvalidTensor("Paired guidance requires mapped weights.") }
+        // The paired guidance block has no adapter inputs. With an adapter, guidance takes a second unpaired pass.
+        guard !pairedGuidance || adapter == nil else { throw SafetensorsReader.InvalidTensor("Paired guidance can’t apply a personal sound.") }
         usesPairedGuidance = pairedGuidance
         let asset = packageURL.appending(path: "Decoder.aimodel")
         let model = try await Self.load(asset, options: .default, placement: "default", report: onSpecialization)
@@ -112,9 +122,12 @@ actor CoreAIDecoder {
         endWeights = try Self.read(manifest.end, from: base, prefix: "decoder.")
         self.mappedBase = mapped ? base : nil
         var bindings: [[MappedWeight]] = []
+        var factorBindings: [[MappedWeight]] = []
+        var factorBytes = Data()
         var layers: [Tensors] = []
         for index in 0..<d.layers {
             try Task.checkCancellation()
+            let prefix = "decoder.layers.\(index)."
             if mapped {
                 bindings.append(try manifest.block.map { key, shape in
                     let name = "decoder.layers.\(index).\(key)"
@@ -124,9 +137,18 @@ actor CoreAIDecoder {
                     return MappedWeight(name: key.replacingOccurrences(of: ".", with: "_"),
                                         range: try base.byteRange(of: name, elementSize: 2), shape: shape)
                 })
+                // The `adapted` block binds the mapped base weights and these small resident factors.
+                if let adapter {
+                    factorBindings.append(try manifest.adapter.map { key, shape in
+                        let scalars = try Self.factors(prefix + key, shape: shape, from: adapter)
+                        let start = factorBytes.count
+                        scalars.withUnsafeBytes { factorBytes.append(contentsOf: $0) }
+                        return MappedWeight(name: key.replacingOccurrences(of: ".", with: "_"),
+                                            range: start..<factorBytes.count, shape: shape)
+                    })
+                }
                 continue
             }
-            let prefix = "decoder.layers.\(index)."
             var layer = try Self.read(manifest.block, from: base, prefix: prefix)
             if let adapter {
                 layer.merge(try Self.read(manifest.adapter, from: adapter, prefix: prefix, factors: true)) { _, new in new }
@@ -134,6 +156,8 @@ actor CoreAIDecoder {
             layers.append(layer)
         }
         self.mappedWeights = bindings
+        self.adapterFactors = factorBytes
+        self.adapterBindings = factorBindings
         self.layers = layers
         gain = NDArray(scalars: [scale], shape: [1])
     }
@@ -154,33 +178,46 @@ actor CoreAIDecoder {
         var values: Tensors = [:]
         for (key, shape) in shapes {
             let filename = prefix + key
+            let arg = key.replacingOccurrences(of: ".", with: "_")
+            if factors {
+                // Checked in full by `factors`, so a bad factor reads as a damaged version.
+                values[arg] = NDArray(scalars: try Self.factors(filename, shape: shape, from: file), shape: shape)
+                continue
+            }
             guard try file.shape(of: filename) == shape else {
                 throw SafetensorsReader.InvalidTensor("Unexpected decoder tensor shape for \(filename).")
             }
-            let arg = key.replacingOccurrences(of: ".", with: "_")
-            if factors {
-                guard try file.dtype(of: filename) == "F32" else { throw SafetensorsReader.InvalidTensor("Expected FP32 adapter.") }
-                let scalars = try file.floats(filename)
-                guard scalars.allSatisfy(\.isFinite) else { throw SafetensorsReader.InvalidTensor("Nonfinite adapter weights.") }
-                values[arg] = NDArray(scalars: scalars, shape: shape)
-            } else {
-                guard try file.dtype(of: filename) == "F16" else { throw SafetensorsReader.InvalidTensor("Expected FP16 decoder weights.") }
-                values[arg] = try file.withTensorBytes(filename, elementSize: 2) { source in
-                    // Validate the on-disk extent before asking Core AI to allocate the declared shape.
-                    var tensor = NDArray(shape: shape, scalarType: .float16)
-                    try tensor.mutableRawView().withUnsafeMutableBytes { destination, _, strides in
-                        var stride = 1
-                        for index in shape.indices.reversed() {
-                            guard strides[index] == stride else { throw SafetensorsReader.InvalidTensor("Unexpected decoder weight strides.") }
-                            stride *= shape[index]
-                        }
-                        if let start = source.baseAddress { destination.copyMemory(from: start, byteCount: source.count) }
+            guard try file.dtype(of: filename) == "F16" else { throw SafetensorsReader.InvalidTensor("Expected FP16 decoder weights.") }
+            values[arg] = try file.withTensorBytes(filename, elementSize: 2) { source in
+                // Validate the on-disk extent before asking Core AI to allocate the declared shape.
+                var tensor = NDArray(shape: shape, scalarType: .float16)
+                try tensor.mutableRawView().withUnsafeMutableBytes { destination, _, strides in
+                    var stride = 1
+                    for index in shape.indices.reversed() {
+                        guard strides[index] == stride else { throw SafetensorsReader.InvalidTensor("Unexpected decoder weight strides.") }
+                        stride *= shape[index]
                     }
-                    return tensor
+                    if let start = source.baseAddress { destination.copyMemory(from: start, byteCount: source.count) }
                 }
+                return tensor
             }
         }
         return values
+    }
+
+    /// One adapter factor, checked. Every failure, including a missing tensor, is a `SoundAdapterTensorError`.
+    private static func factors(_ name: String, shape: [Int], from file: SafetensorsReader) throws -> [Float] {
+        do {
+            guard try file.shape(of: name) == shape else { throw SoundAdapterTensorError(reason: "Unexpected shape for \(name).") }
+            guard try file.dtype(of: name) == "F32" else { throw SoundAdapterTensorError(reason: "Expected FP32 factor \(name).") }
+            let scalars = try file.floats(name)
+            guard scalars.allSatisfy(\.isFinite) else { throw SoundAdapterTensorError(reason: "Nonfinite factor \(name).") }
+            return scalars
+        } catch let error as SoundAdapterTensorError {
+            throw error
+        } catch {
+            throw SoundAdapterTensorError(reason: "Unreadable factor \(name): \(error)")
+        }
     }
 
     // The mapped checkpoint outlives its read-only views.
@@ -206,6 +243,14 @@ actor CoreAIDecoder {
         inputs.insert(sine.rawView(), for: "sine")
         inputs.insert(mask.rawView(), for: "selfMask")
         inputs.insert(gain.rawView(), for: "gain")
+        let factors = adapterFactors
+        if !adapterBindings.isEmpty {
+            let bytes = factors.bytes
+            for weight in adapterBindings[index] {
+                inputs.insert(NDArray.RawView(bytes: bytes.extracting(weight.range), scalarType: .float32, shape: weight.shape),
+                              for: weight.name)
+            }
+        }
         let data = reader.mappedData
         let bytes = data.bytes
         for weight in mappedWeights[index] {

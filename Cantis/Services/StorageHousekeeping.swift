@@ -16,7 +16,7 @@ enum StorageKind: String, CaseIterable, Identifiable, Sendable {
         case .stems: "Stems"
         case .recordings: "Recordings"
         case .soundVersions: "Sound versions"
-        case .soundTraining: "Sound training clips"
+        case .soundTraining: "Sound recordings"
         case .caches: "Caches and logs"
         case .models: "Models"
         }

@@ -37,7 +37,7 @@ struct SoundVersionEditSheet: View {
                 SoundVersionSleeve(soundName: soundName, number: version.number).frame(height: 54)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(version.name).font(.title2).lineLimit(2)
-                    Text("\(soundName) · pressed \(version.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    Text("\(soundName) · \(version.knownModel.map { "tuned for \($0.plainName)" } ?? "for a model this version of Cantis doesn’t know") · pressed \(version.createdAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -81,6 +81,7 @@ struct SoundVersionEditSheet: View {
     @ViewBuilder private var details: some View {
         Divider()
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+            row("Model", version.knownModel?.plainName ?? "Unknown to this version of Cantis (\(version.modelName))")
             row("Updates", version.steps > 0 ? version.steps.formatted() : "Not recorded")
             row("Learning rate", "\(SoundTrainingRecipe.rateName(version.learningRate)) · \(SoundTrainingRecipe.rateText(version.learningRate))")
             row("Adapter", "Rank \(version.rank) · alpha \(version.alpha.formatted())")

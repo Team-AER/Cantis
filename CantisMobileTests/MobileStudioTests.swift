@@ -187,4 +187,42 @@ final class MobileStudioTests: XCTestCase {
         for i in 0..<Int(buffer.frameLength) { channel[i] = 0.2 * sin(Float(i) * 0.03) }
         try file.write(from: buffer)
     }
+
+    /// A sound made on the Mac renders on the model it was tuned for, and says plainly when it isn't tuned for the
+    /// draft's model instead of rendering without it.
+    func testSoundIsUsedOnlyForTheModelItWasTunedFor() throws {
+        let suite = "MobileSoundTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let studio = MobileStudio(defaults: defaults)
+        let url = URL.temporaryDirectory.appending(path: "missing-\(UUID().uuidString).safetensors")
+        let fast = SoundSelection.Version(id: UUID(), name: "Version 1", model: .turbo, url: url)
+        let sound = SoundSelection(id: UUID(), name: "Tape keys", versions: [fast])
+        studio.useSound(sound)
+        studio.profile = .sft
+        XCTAssertEqual(studio.soundIssue, .notTuned(sound: "Tape keys", model: .sft))
+        XCTAssertEqual(studio.soundIssue?.localizedDescription, "Tape keys isn’t tuned for Detailed yet.")
+        var draft = studio.draft
+        draft.prompt = "Soft keys"
+        XCTAssertNil(studio.start(draft, from: .compose, sound: sound), "Nothing renders without the sound.")
+        XCTAssertEqual(studio.message, "Tape keys isn’t tuned for Detailed yet.")
+        XCTAssertNil(studio.active)
+        studio.profile = .turbo
+        // Tuned for Fast, but the version made on the Mac hasn't reached this device yet.
+        XCTAssertEqual(studio.soundIssue, .unavailable(sound: "Tape keys", version: "Version 1"))
+        draft.profile = .turbo
+        XCTAssertNil(studio.start(draft, from: .compose, sound: sound), "Nothing renders without the version's file.")
+        XCTAssertEqual(studio.message, "Version 1 of Tape keys isn’t on this device yet.")
+        XCTAssertFalse(studio.canGenerate)
+        try Data("placeholder".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertNil(studio.soundIssue)
+        XCTAssertEqual(try sound.adapter(for: studio.profile.variant).url, url)
+        #if canImport(CoreAI)
+        XCTAssertFalse(MobileSFTRenderer.usesPairedGuidance(profile: .sft, adapter: try sound.adapter(for: .turbo)))
+        XCTAssertTrue(MobileSFTRenderer.usesPairedGuidance(profile: .sft, adapter: nil))
+        XCTAssertFalse(MobileSFTRenderer.usesPairedGuidance(profile: .turbo, adapter: nil))
+        #endif
+    }
+
 }

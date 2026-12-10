@@ -39,10 +39,33 @@ final class TrainingLoRALinear: Linear {
     }
 }
 
+/// How a training update picks its timestep and conditioning, following upstream ACE-Step v1.5 for each model.
+enum SoundTrainingObjective: Sendable, Equatable {
+    /// Fast: one of the eight timesteps of the shifted (shift 3) Turbo inference schedule, chosen uniformly, with the
+    /// caption always present. Upstream `acestep/training/trainer.py` (`sample_discrete_timestep`), the trainer for
+    /// the CFG-distilled Turbo model.
+    case turboSchedule
+    /// Detailed and Exploratory: the models' own pre-training objective. `t = sigmoid(N(0, 1) * sigma + mu)` with the
+    /// config's `timestep_mu` -0.4 and `timestep_sigma` 1.0, `r = t` (`use_meanflow=False`), and classifier-free
+    /// guidance dropout that swaps the whole conditioning for the learned null embedding with probability 0.15.
+    /// Upstream `sample_t_r` and `AceStepConditionGenerationModel.forward` in `acestep/models/{sft,base}/
+    /// modeling_acestep_v15_base.py`, reimplemented for adapters in `acestep/training_v2/timestep_sampling.py`
+    /// and `fixed_lora_module.py`.
+    case flowMatching
+
+    static let timestepMu: Float = -0.4
+    static let timestepSigma: Float = 1.0
+    static let conditionDropout: Float = 0.15
+
+    static func `for`(_ model: DiTVariant) -> Self { model == .turbo ? .turboSchedule : .flowMatching }
+}
+
 /// Own a dedicated loaded decoder on one training executor. Inputs are single
 /// unpadded examples from the training preprocessing pipeline.
-final class TurboLoRATrainer {
+final class SoundLoRATrainer {
     let decoder: AceStepDiTModel
+    let model: DiTVariant
+    let objective: SoundTrainingObjective
     let baseIdentity: String
     let rank: Int
     let alpha: Float
@@ -50,21 +73,35 @@ final class TurboLoRATrainer {
     let learningRate: Float
     private var seed: UInt64
     private let schedule: [Float]
+    /// The learned unconditional embedding, `[1, 1, encoderHiddenSize]`. Only the flow-matching objective uses it.
+    private let nullCondition: MLXArray?
     private var moments: [String: (first: MLXArray, second: MLXArray)] = [:]
     private(set) var completedSteps = 0
 
-    init(decoder: AceStepDiTModel, baseIdentity: String, rank: Int = 8, alpha: Float = 16,
-         dropout: Float = 0.1, learningRate: Float = 1e-4, seed: UInt64 = .random(in: .min ... .max)) throws {
-        guard decoder.config.usesCFGDistillation, !baseIdentity.isEmpty,
-              rank > 0, rank <= decoder.config.hiddenSize, alpha.isFinite, alpha > 0,
+    /// `model` is the built-in model whose decoder this is. Detailed and Exploratory need the checkpoint's
+    /// `null_condition_emb` for guidance dropout.
+    init(decoder: AceStepDiTModel, model: DiTVariant = .turbo, nullCondition: MLXArray? = nil, baseIdentity: String,
+         rank: Int = 8, alpha: Float = 16, dropout: Float = 0.1, learningRate: Float = 1e-4,
+         seed: UInt64 = .random(in: .min ... .max)) throws {
+        let objective = SoundTrainingObjective.for(model)
+        guard SoundAdapter.canTune(model), decoder.config.usesCFGDistillation == (model == .turbo), !baseIdentity.isEmpty,
+              rank > 0, rank <= decoder.config.hiddenSize, SoundAdapter.isValidAlpha(alpha),
               dropout.isFinite, (0..<1).contains(dropout),
               learningRate.isFinite, (0...1).contains(learningRate), learningRate > 0 else {
-            throw AdapterTrainingError.invalid("Invalid Turbo LoRA settings or base identity.")
+            throw AdapterTrainingError.invalid("Invalid sound training settings, model or base identity.")
+        }
+        if objective == .flowMatching {
+            guard let nullCondition, nullCondition.shape == [1, 1, decoder.config.encoderHiddenSize] else {
+                throw AdapterTrainingError.invalid("This model’s unconditional embedding is missing.")
+            }
         }
         if decoder.layers.contains(where: { $0.selfAttn.qProj is TrainingLoRALinear }) {
             throw AdapterTrainingError.invalid("The training decoder already contains an adapter.")
         }
         self.decoder = decoder
+        self.model = model
+        self.objective = objective
+        self.nullCondition = objective == .flowMatching ? nullCondition : nil
         self.baseIdentity = baseIdentity
         self.rank = rank
         self.alpha = alpha
@@ -104,12 +141,12 @@ final class TurboLoRATrainer {
 
     /// Load an inference adapter into a fresh decoder after checking the entire
     /// archive. Load the original decoder again to remove or replace the adapter.
-    static func applyAdapter(from url: URL, baseIdentity: String, to decoder: AceStepDiTModel) throws {
+    static func applyAdapter(from url: URL, model: DiTVariant = .turbo, baseIdentity: String, to decoder: AceStepDiTModel) throws {
         let (tensors, metadata) = try MLX.loadArraysAndMetadata(url: url)
-        guard decoder.config.usesCFGDistillation, !baseIdentity.isEmpty,
-              metadata["format"] == "cantis-turbo-lora-v1", metadata["baseIdentity"] == baseIdentity,
+        guard decoder.config.usesCFGDistillation == (model == .turbo), !baseIdentity.isEmpty,
+              SoundAdapter.model(in: metadata) == model, metadata["baseIdentity"] == baseIdentity,
               let rank = metadata["rank"].flatMap(Int.init), (1...decoder.config.hiddenSize).contains(rank),
-              let alpha = metadata["alpha"].flatMap(Float.init), alpha > 0, alpha.isFinite else {
+              let alpha = metadata["alpha"].flatMap(Float.init), SoundAdapter.isValidAlpha(alpha) else {
             throw AdapterTrainingError.invalid("The adapter is incompatible with this decoder.")
         }
         var updates: [String: MLXArray] = [:]
@@ -154,16 +191,43 @@ final class TurboLoRATrainer {
         return [(prediction.asType(.float32) - arrays[4]).square().mean()]
     }
 
-    /// Supplied noise and timestep support deterministic comparison with an independent forward.
+    /// Supplied noise, timestep and guidance dropout support deterministic comparison with an independent forward.
+    /// `dropsCondition` applies to the flow-matching objective only.
     func step(target: MLXArray, context: MLXArray, conditioning: MLXArray,
-              noise: MLXArray? = nil, timestep: Float? = nil) throws -> Float {
+              noise: MLXArray? = nil, timestep: Float? = nil, dropsCondition: Bool? = nil) throws -> Float {
         try withRandomState(.init(seed: seed &+ UInt64(completedSteps) &+ 1)) {
-            try runStep(target: target, context: context, conditioning: conditioning, noise: noise, timestep: timestep)
+            try runStep(target: target, context: context, conditioning: conditioning, noise: noise, timestep: timestep,
+                        dropsCondition: dropsCondition)
+        }
+    }
+
+    /// The timestep, the conditioning and the noise for one update, drawn in this order from the update's random state.
+    func sample(clean: MLXArray, conditioning: MLXArray, noise: MLXArray?, timestep: Float?,
+                        dropsCondition: Bool?) throws -> (time: Float, conditioning: MLXArray, epsilon: MLXArray) {
+        switch objective {
+        case .turboSchedule:
+            let time = timestep ?? schedule[MLXRandom.randInt(Int32(0)..<Int32(schedule.count)).item(Int.self)]
+            guard time.isFinite, schedule.contains(where: { abs($0 - time) < 1e-6 }) else {
+                throw AdapterTrainingError.invalid("Timestep is outside the eight-step Turbo training schedule.")
+            }
+            return (time, conditioning, noise?.asType(.float32) ?? MLXRandom.normal(clean.shape))
+        case .flowMatching:
+            guard let nullCondition else { throw AdapterTrainingError.invalid("This model’s unconditional embedding is missing.") }
+            // Upstream draws the guidance dropout first, then the noise, then the timestep.
+            let drop = dropsCondition ?? (MLXRandom.uniform(low: 0, high: 1, [1]).item(Float.self) < SoundTrainingObjective.conditionDropout)
+            let epsilon = noise?.asType(.float32) ?? MLXRandom.normal(clean.shape)
+            let time = timestep ?? sigmoid(MLXRandom.normal([1]) * SoundTrainingObjective.timestepSigma
+                                           + SoundTrainingObjective.timestepMu).item(Float.self)
+            guard time.isFinite, time > 0, time < 1 else {
+                throw AdapterTrainingError.invalid("Timestep is outside the flow-matching training range.")
+            }
+            let condition = drop ? broadcast(nullCondition.asType(conditioning.dtype), to: conditioning.shape) : conditioning
+            return (time, condition, epsilon)
         }
     }
 
     private func runStep(target: MLXArray, context: MLXArray, conditioning: MLXArray,
-                         noise: MLXArray?, timestep: Float?) throws -> Float {
+                         noise: MLXArray?, timestep: Float?, dropsCondition: Bool?) throws -> Float {
         let config = decoder.config
         guard target.dtype.isFloatingPoint, context.dtype.isFloatingPoint, conditioning.dtype.isFloatingPoint,
               target.ndim == 3, target.shape[0] == 1, target.shape[1] > 0,
@@ -174,17 +238,14 @@ final class TurboLoRATrainer {
               noise == nil || noise?.shape == target.shape else {
             throw AdapterTrainingError.invalid("Training requires one unpadded clip and matching conditioning tensors.")
         }
-        let time = timestep ?? schedule[MLXRandom.randInt(Int32(0)..<Int32(schedule.count)).item(Int.self)]
-        guard time.isFinite, schedule.contains(where: { abs($0 - time) < 1e-6 }) else {
-            throw AdapterTrainingError.invalid("Timestep is outside the eight-step Turbo training schedule.")
-        }
+        let clean = target.asType(.float32)
+        let (time, condition, epsilon) = try sample(clean: clean, conditioning: conditioning, noise: noise, timestep: timestep,
+                                                    dropsCondition: dropsCondition)
         try Task.checkCancellation()
         let dtype = decoder.projIn.weight.dtype
-        let clean = target.asType(.float32)
-        let epsilon = noise?.asType(.float32) ?? MLXRandom.normal(clean.shape)
         let noisy = (time * epsilon + (1 - time) * clean).asType(dtype)
         let (loss, rawGradients) = lossAndGradient(decoder, [
-            noisy, context.asType(dtype), conditioning.asType(dtype), MLXArray([time]), epsilon - clean,
+            noisy, context.asType(dtype), condition.asType(dtype), MLXArray([time]), epsilon - clean,
         ])
         let (gradients, norm) = clipGradNorm(gradients: rawGradients, maxNorm: 1)
         let lossValue = loss[0].item(Float.self)
@@ -234,11 +295,10 @@ final class TurboLoRATrainer {
                 tensors["adam.second." + key] = state.second
             }
         }
-        var metadata = [
-            "format": checkpoint ? "cantis-turbo-checkpoint-v1" : "cantis-turbo-lora-v1",
+        var metadata = SoundAdapter.header(for: model, checkpoint: checkpoint).merging([
             "baseIdentity": baseIdentity, "rank": String(rank), "alpha": String(alpha),
             "dropout": String(dropout), "learningRate": String(learningRate), "steps": String(completedSteps), "seed": String(seed),
-        ]
+        ]) { own, _ in own }
         if let trainingJobID { metadata["trainingJobID"] = trainingJobID.uuidString }
         metadata.merge(annotations) { own, _ in own }
         try MLX.saveToData(arrays: tensors, metadata: metadata).write(to: url, options: .atomic)
@@ -246,8 +306,9 @@ final class TurboLoRATrainer {
 
     private func restore(from url: URL, checkpoint: Bool) throws {
         let (tensors, meta) = try MLX.loadArraysAndMetadata(url: url)
-        guard meta["format"] == (checkpoint ? "cantis-turbo-checkpoint-v1" : "cantis-turbo-lora-v1"),
-              meta["baseIdentity"] == baseIdentity, meta["rank"].flatMap(Int.init) == rank,
+        // Fast checkpoints and versions written before other models could be tuned keep resuming and continuing.
+        let fileModel = checkpoint ? SoundAdapter.checkpointModel(in: meta) : SoundAdapter.model(in: meta)
+        guard fileModel == model, meta["baseIdentity"] == baseIdentity, meta["rank"].flatMap(Int.init) == rank,
               meta["alpha"].flatMap(Float.init) == alpha, let steps = meta["steps"].flatMap(Int.init),
               (0..<Int.max).contains(steps),
               !checkpoint || (meta["dropout"].flatMap(Float.init) == dropout

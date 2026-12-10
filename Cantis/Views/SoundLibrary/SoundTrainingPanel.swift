@@ -7,14 +7,34 @@ final class SoundTrainingPlan {
     var learningRate = SoundTrainingRecipe.defaultLearningRate
     var versionName = ""
     var startingFromID: UUID?
+    /// The model the musician chose to tune. Nil tunes the studio's current model.
+    var model: DiTVariant?
 
     var hasValidSteps: Bool { SoundTrainingRecipe.stepRange.contains(steps) }
 
-    func reset() {
+    /// The version the next run continues from. Only Advanced continues a version: Easy always starts fresh, so a
+    /// choice made in Advanced waits there and changes nothing in Easy.
+    func continuing(in project: SoundProject, advanced: Bool) -> SoundVersion? {
+        guard advanced, let version = project.version(startingFromID), version.knownModel != nil else { return nil }
+        return version
+    }
+
+    /// The model the next run tunes: the version it continues from decides, then the musician's choice, then the
+    /// model of the sound's paused run, then the studio's current model when a sound can tune it, else Fast.
+    func model(for project: SoundProject, studio: DiTVariant, advanced: Bool, paused: DiTVariant? = nil) -> DiTVariant {
+        if let start = continuing(in: project, advanced: advanced), let model = start.knownModel { return model }
+        if let model, SoundAdapter.canTune(model) { return model }
+        if let paused { return paused }
+        return SoundAdapter.canTune(studio) ? studio : .turbo
+    }
+
+    /// Back to the defaults, tuning `model` if one is given (as when Compose asks for a sound to be tuned).
+    func reset(model: DiTVariant? = nil) {
         steps = SoundTrainingRecipe.defaultSteps
         learningRate = SoundTrainingRecipe.defaultLearningRate
         versionName = ""
         startingFromID = nil
+        self.model = model
     }
 }
 
@@ -31,7 +51,8 @@ struct SoundTrainingPanel: View {
     let editable: Bool
     let train: (_ resume: Bool) -> Void
     let confirmFreshStart: () -> Void
-    let setUpTurbo: () -> Void
+    /// Offers a model's existing set-up, for a model that isn't installed.
+    let setUp: (DiTVariant) -> Void
 
     @Environment(SoundTrainingService.self) private var training
     @Environment(NativeInferenceEngine.self) private var engine
@@ -88,7 +109,8 @@ struct SoundTrainingPanel: View {
     private func pressNumber(running: Bool, pressed: SoundVersion?) -> Int {
         if running { return project.nextVersionNumber }
         if let pressed { return pressed.number }
-        return project.activeVersion?.number ?? 0
+        // The press shows the active version of the model being tuned, or the plain print before its first.
+        return project.activeVersion(for: model)?.number ?? 0
     }
 
     /// Where the press rests its jacket.
@@ -97,14 +119,26 @@ struct SoundTrainingPanel: View {
         return CGRect(x: frame.midX - side * 0.24 - side / 2, y: frame.midY - side / 2, width: side, height: side)
     }
 
-    private var usesTurbo: Bool { settings.ditVariant == .turbo && settings.activeCustomModelID == nil }
-    private var hasTurbo: Bool { engine.isDownloaded(.turbo) || training.simulatesTraining }
+    /// The model the next run tunes.
+    private var model: DiTVariant {
+        plan.model(for: project, studio: engine.currentVariant, advanced: settings.advancedStudio,
+                   paused: SoundTrainingRun.resumeInfo(in: store.adapterDirectory(project.id))?.model)
+    }
+    private var continuing: SoundVersion? { plan.continuing(in: project, advanced: settings.advancedStudio) }
+    private func isInstalled(_ model: DiTVariant) -> Bool {
+        #if DEBUG
+        // `--ui-demo-missing-model`: the demo shows that model's set-up state.
+        if DemoDriver.missingModel == model { return false }
+        #endif
+        return engine.isDownloaded(model) || training.simulatesTraining
+    }
     private var blocked: Bool { !editable || !engine.canBeginModelOperation || project.trainingClips.isEmpty }
 
     // MARK: - Phases
 
     @ViewBuilder private var runningStatus: some View {
-        Text("Pressing \(training.pressingName ?? project.nextVersionName)").font(.headline)
+        let name = training.pressingName ?? project.nextVersionName
+        Text(training.trainingModel.map { "Pressing \(name) for \($0.plainName)" } ?? "Pressing \(name)").font(.headline)
         Text(training.message)
             .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             .contentTransition(reduceMotion ? .identity : .numericText())
@@ -127,7 +161,7 @@ struct SoundTrainingPanel: View {
     @ViewBuilder private func pressedStatus(_ version: SoundVersion) -> some View {
         let landed = arrival.stage == .landed
         Label("\(version.name) pressed", systemImage: "checkmark.circle").font(.headline)
-        Text(landed ? "It’s now the active version. Drafts keep the version they use."
+        Text(landed ? "It’s now the active version for \(version.knownModel?.plainName ?? "its model"). Drafts keep the version they use."
                     : "Saving the new version…")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
@@ -135,24 +169,32 @@ struct SoundTrainingPanel: View {
     }
 
     @ViewBuilder private func pausedStatus(_ checkpoint: SoundTrainingRun.ResumeInfo) -> some View {
-        Label("Training paused", systemImage: "pause.circle").font(.headline)
+        Label("Tuning for \(checkpoint.model.plainName) paused", systemImage: "pause.circle").font(.headline)
         if training.activeProjectID == project.id && !training.message.isEmpty {
             Text(training.message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 .accessibilityIdentifier("sound-training-status")
         } else {
-            Text("Saved after \(checkpoint.completedSteps) of \(checkpoint.totalSteps) updates. Resume to press the version from here.")
+            Text("Saved after \(checkpoint.completedSteps) of \(checkpoint.totalSteps) updates. Resume to press the version for \(checkpoint.model.plainName) from here.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         PressingGroove(fraction: Double(checkpoint.completedSteps) / Double(max(1, checkpoint.totalSteps)))
-        if hasTurbo {
-            HStack {
+        modelChooser
+        HStack {
+            if isInstalled(checkpoint.model) {
                 Button("Resume training", systemImage: "play.fill") { train(true) }
                     .buttonStyle(.studioPrimary).disabled(blocked)
-                Button("Start fresh…") { confirmFreshStart() }
+                    .help("Carry on tuning for \(checkpoint.model.plainName)")
+            } else {
+                setUpButton(checkpoint.model)
+            }
+            if isInstalled(model) {
+                Button(model == checkpoint.model ? "Start fresh…" : "Tune for \(model.plainName) instead…") { confirmFreshStart() }
                     .buttonStyle(.studioSecondary)
                     .disabled(blocked || (settings.advancedStudio && !plan.hasValidSteps))
+            } else if model != checkpoint.model {
+                setUpButton(model)
             }
-        } else { turboSetup }
+        }
     }
 
     @ViewBuilder private var idleStatus: some View {
@@ -160,24 +202,84 @@ struct SoundTrainingPanel: View {
             Text(training.message).font(.callout).textSelection(.enabled).accessibilityIdentifier("sound-training-status")
         }
         Text(project.versions.isEmpty ? "Press your first version" : "Press a new version").font(.headline)
-        let count = project.trainingClips.count
-        if count > 0 {
-            Text(project.versions.isEmpty
-                 ? "Cantis will learn from ^[\(count) recording](inflect: true), using up to 12 seconds from each."
-                 : "Cantis will learn from ^[\(count) recording](inflect: true) again. Your versions stay on the shelf.")
+        if !project.trainingClips.isEmpty {
+            Text(planSummary)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+                .animation(reduceMotion ? nil : StudioMotion.quick, value: model)
         }
         if settings.advancedStudio {
-            SoundTrainingKnobs(project: project, plan: plan)
+            // Advanced lines the model up with the rest of the recipe.
+            SoundTrainingKnobs(project: project, plan: plan, model: model, modelNote: modelNote, locked: training.isBusy)
                 .transition(.opacity)
+        } else {
+            modelChooser
         }
-        if hasTurbo {
-            Button(project.versions.isEmpty ? "Train sound" : "Train \(versionTitle)", systemImage: "waveform.badge.plus") { train(false) }
+        if isInstalled(model) {
+            Button("Tune for \(model.plainName)", systemImage: "waveform.badge.plus") { train(false) }
                 .buttonStyle(.studioPrimary)
                 .disabled(blocked || (settings.advancedStudio && !plan.hasValidSteps))
                 .keyboardShortcut(.return, modifiers: .command)
-                .help("Train a new version (⌘↩)")
-        } else { turboSetup }
+                .help("Press \(versionTitle) tuned for \(model.plainName) (⌘↩)")
+                .accessibilityIdentifier("sound-tune-button")
+        } else {
+            setUpButton(model)
+        }
+    }
+
+    /// What the next run does, in a sentence.
+    private var planSummary: String {
+        let count = project.trainingClips.count
+        let recordings = count == 1 ? "1 recording" : "\(count) recordings"
+        if let start = continuing {
+            return "Cantis will carry on from \(start.name) on \(model.plainName), learning from \(recordings). Your versions stay on the shelf."
+        }
+        if project.versions.isEmpty {
+            return "Cantis will learn from \(recordings), using up to 12 seconds from each, and press \(versionTitle) for \(model.plainName)."
+        }
+        if project.versions(for: model).isEmpty {
+            return "\(versionTitle) will be its first version for \(model.plainName), learned from \(recordings). Your other versions stay on the shelf."
+        }
+        return "Cantis will learn from \(recordings) again and press \(versionTitle) for \(model.plainName). Your versions stay on the shelf."
+    }
+
+    /// Fast, Detailed or Exploratory. Continuing a version keeps that version's model.
+    @ViewBuilder private var modelChooser: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("Tune for").font(.callout).foregroundStyle(.secondary)
+            StudioChips(label: "Model to tune", options: DiTVariant.studioChoices,
+                        selection: Binding(get: { model }, set: { plan.model = $0 }), title: \.plainName)
+                .disabled(continuing != nil || training.isBusy)
+                .help(continuing.map { "Continuing \($0.name) keeps it on \($0.knownModel?.plainName ?? "its model")" } ?? "The model this version is tuned for")
+        }
+        if let modelNote {
+            Text(modelNote).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Why the model choice is fixed, or what it needs.
+    private var modelNote: String? {
+        if let continuing {
+            return "Continuing \(continuing.name) keeps it on \(model.plainName)."
+        }
+        if !isInstalled(model) {
+            let resuming = SoundTrainingRun.resumeInfo(in: store.adapterDirectory(project.id))?.model == model
+            return "The \(model.modelName) isn’t on this Mac yet. Set it up to \(resuming ? "resume" : "tune for it")."
+        }
+        return nil
+    }
+
+    @ViewBuilder private func setUpButton(_ model: DiTVariant) -> some View {
+        if engine.activeDownloadVariant == model {
+            VStack(alignment: .leading, spacing: 6) {
+                PressingGroove(fraction: engine.downloadProgress)
+                Text("Downloading the \(model.modelName)…").font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            Button("Set up the \(model.modelName)…", systemImage: "arrow.down.circle") { setUp(model) }
+                .buttonStyle(.studioSecondary)
+                .disabled(engine.activeDownloadVariant != nil)
+        }
     }
 
     private var versionTitle: String {
@@ -203,15 +305,6 @@ struct SoundTrainingPanel: View {
         }
     }
 
-    @ViewBuilder private var turboSetup: some View {
-        if engine.activeDownloadVariant == .turbo {
-            PressingGroove(fraction: engine.downloadProgress)
-            Text("Downloading the Fast model…").font(.caption).foregroundStyle(.secondary)
-        } else {
-            Button("Set up the Fast model…", systemImage: "arrow.down.circle") { setUpTurbo() }
-                .buttonStyle(.studioSecondary)
-        }
-    }
 }
 
 /// The Advanced recipe: a name for the version, how long to train, how fast to learn and where to
@@ -219,12 +312,25 @@ struct SoundTrainingPanel: View {
 private struct SoundTrainingKnobs: View {
     let project: SoundProject
     @Bindable var plan: SoundTrainingPlan
+    /// The model the run tunes, and why it can't change or what it needs.
+    let model: DiTVariant
+    let modelNote: String?
+    let locked: Bool
 
     /// Every control in the right-hand column shares this width, so the form reads as one column.
     private static let controlWidth: CGFloat = 190
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow(alignment: .center) {
+                label("Tune for")
+                VStack(alignment: .leading, spacing: 4) {
+                    StudioChips(label: "Model to tune", options: DiTVariant.studioChoices,
+                                selection: Binding(get: { model }, set: { plan.model = $0 }), title: \.plainName)
+                        .disabled(plan.startingFromID != nil || locked)
+                    if let modelNote { Text(modelNote).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
             GridRow(alignment: .firstTextBaseline) {
                 label("Name")
                 TextField("Version name", text: $plan.versionName)
@@ -255,10 +361,13 @@ private struct SoundTrainingKnobs: View {
                 GridRow(alignment: .firstTextBaseline) {
                     label("Start from")
                     Picker("Start from", selection: $plan.startingFromID) {
-                        Text("A fresh adapter").tag(UUID?.none)
-                        Divider()
-                        ForEach(project.versions) { version in
-                            Text("Continue \(version.name)").tag(UUID?.some(version.id))
+                        Text("Nothing, start fresh").tag(UUID?.none)
+                        ForEach(project.tunedModelsInOrder, id: \.self) { model in
+                            Section(model.plainName) {
+                                ForEach(project.versions(for: model)) { version in
+                                    Text("Continue \(version.name)").tag(UUID?.some(version.id))
+                                }
+                            }
                         }
                     }
                     .labelsHidden().pickerStyle(.menu).frame(width: Self.controlWidth, alignment: .leading)

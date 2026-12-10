@@ -22,6 +22,8 @@ struct SoundComparisonSheet: View {
     @State private var seedText = "42"
     @State private var first: ComparisonChoice
     @State private var second: ComparisonChoice
+    /// The model both takes render on. Each side is the model on its own or one of the versions tuned for it.
+    @State private var model: DiTVariant
     /// The pair that was rendered, which the musician may have changed since.
     @State private var rendered: (first: ComparisonChoice, second: ComparisonChoice)?
     @State private var rendering: Task<Void, Never>?
@@ -41,7 +43,11 @@ struct SoundComparisonSheet: View {
         self.onUse = onUse
         _caption = State(initialValue: Self.suggestedPrompt(for: project, draft: draftPrompt))
         _first = State(initialValue: .original)
-        _second = State(initialValue: (version ?? project.activeVersion).map { .version($0.id) } ?? .original)
+        // Only versions for a model this build knows can be compared.
+        let chosen = [version, project.activeVersion].compactMap(\.self).first { $0.knownModel != nil }
+            ?? project.versions.first { $0.knownModel != nil }
+        _second = State(initialValue: chosen.map { .version($0.id) } ?? .original)
+        _model = State(initialValue: chosen?.knownModel ?? project.tunedModelsInOrder.first ?? .turbo)
     }
 
     static func suggestedPrompt(for project: SoundProject, draft: String) -> String {
@@ -53,8 +59,6 @@ struct SoundComparisonSheet: View {
             ?? "An instrumental groove with a clear melody and a steady pulse."
     }
 
-    private var usesTurbo: Bool { settings.ditVariant == .turbo && settings.activeCustomModelID == nil }
-
     private var seed: Int? {
         if !settings.advancedStudio { return 42 }
         guard let value = UInt32(seedText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
@@ -63,7 +67,7 @@ struct SoundComparisonSheet: View {
 
     private func title(_ choice: ComparisonChoice) -> String {
         switch choice {
-        case .original: settings.advancedStudio ? "Turbo" : "Original"
+        case .original: settings.advancedStudio ? "\(model.plainName) on its own" : "Original"
         case .version(let id): project.version(id)?.name ?? "Missing version"
         }
     }
@@ -74,9 +78,9 @@ struct SoundComparisonSheet: View {
     }
 
     private func take(_ choice: ComparisonChoice) -> SoundTrainingService.ListeningTake {
-        guard let version = version(choice) else { return .original }
+        guard let version = version(choice), let made = version.knownModel else { return .original }
         return .init(title: version.name, sound: .init(id: project.id, name: project.name, url: versionURL(version.id),
-                                                       versionID: version.id, versionName: version.name))
+                                                       versionID: version.id, versionName: version.name, model: made))
     }
 
     var body: some View {
@@ -115,15 +119,24 @@ struct SoundComparisonSheet: View {
                     Button(settings.advancedStudio ? "Change takes, prompt or seed" : "Change takes or description") { clearOutputs() }.buttonStyle(.link)
                     Spacer()
                     if let chosen = version(transport.tuned ? rendered.second : rendered.first) ?? version(rendered.second) ?? version(rendered.first) {
-                        Button(usesTurbo ? "Use \(chosen.name) in draft" : "Use the Fast model with \(chosen.name)", systemImage: "waveform") {
+                        Button("Use \(chosen.name) in draft", systemImage: "waveform") {
                             if !onUse(chosen, caption) { error = "The music model is busy. Try again when it finishes." }
                         }
                         .buttonStyle(.studioPrimary).disabled(!engine.canBeginModelOperation)
                     }
                 }
             } else {
-                Text("Hear one 10-second idea twice with the same seed, once with each take.")
+                Text("Hear one 10-second idea twice on the \(model.modelName) with the same seed, once with each take.")
                     .font(.callout).foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                if project.tunedModels.count > 1 {
+                    HStack(spacing: 10) {
+                        Text("Model").font(.callout).foregroundStyle(.secondary)
+                        StudioChips(label: "Model to compare on", options: project.tunedModelsInOrder,
+                                    selection: Binding(get: { model }, set: { choose($0) }), title: \.plainName)
+                    }
+                    .disabled(rendering != nil)
+                }
                 HStack(alignment: .center, spacing: 14) {
                     takeChooser("A", selection: $first)
                     Text("and").font(.callout).foregroundStyle(.secondary)
@@ -133,6 +146,10 @@ struct SoundComparisonSheet: View {
                 .disabled(rendering != nil)
                 if first == second {
                     Text("Choose two different takes.").font(.caption).foregroundStyle(.secondary)
+                }
+                if !engine.canRenderSound(on: model) {
+                    Text("Set up the \(model.modelName) and its Core AI pack to compare its versions.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     Text("Describe the preview").font(.subheadline.weight(.medium))
@@ -164,7 +181,7 @@ struct SoundComparisonSheet: View {
                     Button("Render both takes", systemImage: "waveform") { render() }
                         .buttonStyle(.studioPrimary)
                         .disabled(seed == nil || first == second || caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || !engine.canBeginModelOperation)
+                                  || !engine.canBeginModelOperation || !engine.canRenderSound(on: model))
                 }
             }
             if let error { Text(error).font(.callout).foregroundStyle(StudioPalette.pink).textSelection(.enabled) }
@@ -191,8 +208,9 @@ struct SoundComparisonSheet: View {
             .frame(width: 34 * SoundVersionSleeve.aspect, height: 34, alignment: .leading)
             Picker("Take \(letter)", selection: selection) {
                 Text(title(.original)).tag(ComparisonChoice.original)
-                if !project.versions.isEmpty { Divider() }
-                ForEach(project.versions) { version in
+                let versions = project.versions(for: model)
+                if !versions.isEmpty { Divider() }
+                ForEach(versions) { version in
                     Text(version.name).tag(ComparisonChoice.version(version.id))
                 }
             }
@@ -201,8 +219,17 @@ struct SoundComparisonSheet: View {
         }
     }
 
+    /// Switch both takes to another model: its own sound against its active version.
+    private func choose(_ next: DiTVariant) {
+        guard next != model else { return }
+        model = next
+        first = .original
+        second = project.activeVersion(for: next).map { .version($0.id) } ?? .original
+    }
+
     private func render() {
         guard let seed, rendering == nil, first != second else { return }
+        let model = model
         error = nil
         cancelling = false
         renderingIndex = 0
@@ -211,7 +238,7 @@ struct SoundComparisonSheet: View {
         rendering = Task {
             defer { rendering = nil }
             do {
-                let files = try await trainer.compare(take(pair.first), take(pair.second), caption: caption, seed: seed) { index, stage in
+                let files = try await trainer.compare(take(pair.first), take(pair.second), model: model, caption: caption, seed: seed) { index, stage in
                     renderingIndex = index
                     switch stage {
                     case .preparing: stageDescription = "Preparing the preview…"

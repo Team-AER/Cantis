@@ -17,8 +17,13 @@ struct SoundRecordingsList: View {
     let listen: (SoundSourceClip) -> Void
     let edit: (SoundSourceClip) -> Void
     let remove: (SoundSourceClip) -> Void
+    /// Fetch a recording that's in iCloud and not on this Mac, or try a failed transfer again.
+    var download: (SoundSourceClip) -> Void = { _ in }
 
+    @Environment(SoundSync.self) private var sync: SoundSync?
     @State private var dropTargeted = false
+
+    private var syncing: Bool { sync?.isEnabled == true && sync?.soundState(project.id).keepOnThisDevice == false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -59,9 +64,13 @@ struct SoundRecordingsList: View {
                 .buttonStyle(.plain).disabled(locked)
                 .background(StudioPalette.panel, in: .rect(cornerRadius: 9))
                 .accessibilityLabel("Add clips…")
-                Text("Cantis keeps a private copy on this Mac.").font(.caption).foregroundStyle(.secondary)
+                Text(syncing ? "Cantis keeps a private copy on this Mac and in your iCloud, so any Mac can tune the sound further."
+                             : "Cantis keeps a private copy on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Select a recording to describe its sound, choose a passage, or set it aside for comparison.")
+                Text(syncing
+                     ? "Select a recording to describe its sound, choose a passage, or set it aside for comparison. Recordings travel with the sound, so any Mac can tune it further."
+                     : "Select a recording to describe its sound, choose a passage, or set it aside for comparison.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(project.clips) { clip in
                     HStack(spacing: 10) {
@@ -73,7 +82,16 @@ struct SoundRecordingsList: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(clip.originalName).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                                     Text(clip.caption.isEmpty ? "Add a description…" : clip.caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                    Text(clip.usageSummary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                    HStack(spacing: 6) {
+                                        Text(clip.usageSummary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                        if sync?.badge(for: clip.id) == .inCloud {
+                                            Image(systemName: "icloud").font(.caption2).foregroundStyle(.tertiary)
+                                                .help("In iCloud").accessibilityLabel("In iCloud")
+                                        }
+                                    }
+                                    if let badge = sync?.badge(for: clip.id), badge != .inCloud, badge != .onlyHere {
+                                        SoundCloudLabel(badge: badge, download: badge.canDownload ? { download(clip) } : nil)
+                                    }
                                 }
                                 Spacer(minLength: 0)
                                 Image(systemName: "pencil").foregroundStyle(.secondary)

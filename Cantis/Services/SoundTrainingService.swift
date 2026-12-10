@@ -10,6 +10,8 @@ final class SoundTrainingService {
     private(set) var fraction: Double?
     /// The name the running job's version will be pressed under.
     private(set) var pressingName: String?
+    /// The model the running job tunes.
+    private(set) var trainingModel: DiTVariant?
     /// The newest version a run pressed. The sound page greets it as it arrives on the shelf.
     private(set) var lastPressing: Pressing?
     var isBusy: Bool { task != nil }
@@ -20,13 +22,16 @@ final class SoundTrainingService {
     }
 
     /// Everything a run needs. `versionName` may be empty, in which case the library names the version.
+    /// `model` is the built-in model to tune: Fast, Detailed or Exploratory.
     struct Request: Sendable {
         let projectID: UUID
         let soundName: String
         let clips: [SoundTrainingClip]
         let clipRecords: [SoundVersion.TrainingClip]
         let outputDirectory: URL
-        let baseDirectory: URL
+        /// The tuned model's weights. Nil uses the installed copy of `model`.
+        var baseDirectory: URL? = nil
+        var model: DiTVariant = .turbo
         var steps = SoundTrainingRecipe.defaultSteps
         var learningRate = SoundTrainingRecipe.defaultLearningRate
         var versionName = ""
@@ -49,13 +54,17 @@ final class SoundTrainingService {
         launch(request, store: store, resume: false)
     }
 
-    /// Resume with the paused job's own recipe: its updates, learning rate and starting version.
+    /// Resume with the paused job's own recipe: its model, updates, learning rate and starting version.
     func resume(_ request: Request, store: SoundLibraryStore) {
         guard let info = SoundTrainingRun.resumeInfo(in: request.outputDirectory) else {
             message = "This sound has no paused training run."
             return
         }
         var paused = request
+        if paused.model != info.model {
+            paused.model = info.model
+            paused.baseDirectory = nil
+        }
         paused.steps = info.totalSteps
         paused.learningRate = info.learningRate
         paused.startingFrom = info.startingVersionID.map {
@@ -69,16 +78,36 @@ final class SoundTrainingService {
         launch(paused, store: store, resume: true)
     }
 
+    /// The weights folder a request tunes.
+    func baseDirectory(for request: Request) -> URL {
+        request.baseDirectory ?? engine.mlxModelDirectory(for: request.model)
+    }
+
     private func launch(_ request: Request, store: SoundLibraryStore, resume: Bool) {
         guard !isBusy else { return }
         activeProjectID = request.projectID
         lastPressing = nil
         fraction = nil
+        guard SoundAdapter.canTune(request.model) else {
+            message = "Personal sounds tune the Fast, Detailed and Exploratory models."
+            return
+        }
+        let base = baseDirectory(for: request)
+        #if DEBUG
+        let needsWeights = !simulatesTraining
+        #else
+        let needsWeights = true
+        #endif
+        if needsWeights, !SoundTrainingRun.weightsPresent(in: base) {
+            message = "Download the \(request.model.modelName) to tune \(request.soundName) for it."
+            return
+        }
         guard engine.beginTraining() else {
             message = "Finish the current model operation before training."
             return
         }
         pressingName = request.displayName.isEmpty ? nil : request.displayName
+        trainingModel = request.model
         message = "Preparing \(request.soundName)…"
         let annotations = SoundVersionArchive.annotations(name: request.versionName, parentID: request.startingFrom?.id,
                                                           clips: request.clipRecords)
@@ -95,8 +124,8 @@ final class SoundTrainingService {
                 }
                 #endif
                 return try await SoundTrainingRun.run(
-                    clips: request.clips, base: request.baseDirectory, output: request.outputDirectory, steps: request.steps,
-                    resume: resume, learningRate: request.learningRate, startingFrom: request.startingFrom,
+                    clips: request.clips, base: base, output: request.outputDirectory, steps: request.steps,
+                    model: request.model, resume: resume, learningRate: request.learningRate, startingFrom: request.startingFrom,
                     annotations: annotations
                 ) { text, value in
                     await self.report(text, value)
@@ -106,6 +135,7 @@ final class SoundTrainingService {
                 engine.endTraining()
                 fraction = nil
                 pressingName = nil
+                trainingModel = nil
                 task = nil
             }
             do {
@@ -119,7 +149,7 @@ final class SoundTrainingService {
                     id: outcome.jobID, name: request.versionName, createdAt: .now, steps: outcome.steps,
                     learningRate: outcome.learningRate, rank: SoundTrainingRecipe.rank, alpha: Double(SoundTrainingRecipe.alpha),
                     clips: request.clipRecords, finalLoss: summary.final, lossCurve: summary.curve,
-                    parentID: outcome.startingVersionID, origin: .trained
+                    parentID: outcome.startingVersionID, origin: .trained, model: outcome.model
                 )
                 do {
                     let saved = try await store.commitVersion(version, to: request.projectID)
@@ -163,17 +193,33 @@ final class SoundTrainingService {
         static let original = ListeningTake(title: "Original", sound: nil)
     }
 
-    /// Render the same 10-second idea twice with one seed. Progress reports which take (0 or 1) is rendering.
-    func compare(_ first: ListeningTake, _ second: ListeningTake, caption: String, seed: Int,
+    /// The model a comparison of these takes renders on: the model of the first version either take picked.
+    static func comparisonModel(_ first: ListeningTake, _ second: ListeningTake) -> DiTVariant {
+        first.sound?.chosenVersion?.model ?? second.sound?.chosenVersion?.model
+            ?? first.sound?.versions.first?.model ?? second.sound?.versions.first?.model ?? .turbo
+    }
+
+    /// Render the same 10-second idea twice with one seed on `model` (by default, the model of the versions being
+    /// compared), with that model's own steps and guidance. A take whose sound isn't tuned for `model` throws
+    /// `SoundAdapterError.notTuned`. Progress reports which take (0 or 1) is rendering.
+    func compare(_ first: ListeningTake, _ second: ListeningTake, model: DiTVariant? = nil, caption: String, seed: Int,
                  onProgress: @MainActor (Int, GenerationProgress) -> Void = { _, _ in }) async throws -> (first: URL, second: URL) {
+        let model = model ?? Self.comparisonModel(first, second)
+        for take in [first, second] {
+            if let sound = take.sound, sound.version(for: model) == nil {
+                throw SoundAdapterError.notTuned(sound: sound.name, model: model)
+            }
+        }
+        guard SoundAdapter.canTune(model) else { throw NativeEngineError.generationFailed("Choose Fast, Detailed or Exploratory to compare.") }
         guard !isBusy, engine.beginTraining(.comparison) else {
             throw NativeEngineError.generationFailed("Finish the current model operation before comparing.")
         }
         defer { engine.endTraining() }
         let directory = try TemporaryWork.folder("comparison")
-        let preview = NativeInferenceEngine(settings: engine.settings, turboPreviewDirectory: engine.mlxModelDirectory(for: .turbo))
+        let preview = NativeInferenceEngine(settings: engine.settings,
+                                            preview: .init(model: model, directory: engine.mlxModelDirectory(for: model)))
         let request = GenerationParameters(prompt: caption, lyrics: "", tags: [], duration: 10, variance: 0.5,
-                                           seed: seed, variant: preview.currentVariant)
+                                           seed: seed, variant: model)
         do {
             await preview.checkStatus()
             func render(_ take: ListeningTake, index: Int) async throws -> URL {

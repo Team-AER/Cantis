@@ -51,6 +51,12 @@ struct RenderMeasurement: Codable, Identifiable, Sendable {
     /// The take's audio file in its folder, named for the format it was saved in (`track.m4a`, or `track.wav` when
     /// the musician stores takes uncompressed).
     var audioFileName: String?
+    /// The personal sound the take was rendered in and the version it used, as the Mac's takes record them. Takes
+    /// without a sound, and reports from earlier builds, have none.
+    var soundID: UUID?
+    var soundName: String?
+    var soundVersionID: UUID?
+    var soundVersionName: String?
     var peakIsExact: Bool { processPeak > 0 && processPeak > initialProcessPeak }
     var peakBytes: UInt64 { peakIsExact ? UInt64(processPeak) : sampledPeak }
 

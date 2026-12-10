@@ -5,6 +5,10 @@ import SwiftUI
 struct MobileStoragePanel: View {
     @Bindable var storage: StorageCenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(MobileSoundShelf.self) private var shelf: MobileSoundShelf?
+    @State private var confirmingSounds = false
+    /// Why removing sounds from this device didn't fully work, said under its button.
+    @State private var soundsFailure: String?
     @State private var showsDetails = false
     @State private var confirmingClear = false
     @State private var leftovers: [StorageLeftover]?
@@ -37,6 +41,10 @@ struct MobileStoragePanel: View {
                 .font(.footnote).foregroundStyle(.secondary)
             Divider().overlay(StudioPalette.rule)
             cleanUp
+            if let shelf, shelf.sync.isEnabled, !shelf.sounds.isEmpty {
+                Divider().overlay(StudioPalette.rule)
+                sounds(shelf)
+            }
         }
         .accessibilityIdentifier("storage-panel")
         .animation(reduceMotion ? nil : MobileStudioMotion.select, value: storage.preferences)
@@ -56,6 +64,46 @@ struct MobileStoragePanel: View {
                 }
             }
             .presentationDetents([.medium, .large])
+        }
+    }
+
+    // MARK: Sounds
+
+    /// Sounds synced through iCloud can leave this device and come back when they're wanted.
+    private func sounds(_ shelf: MobileSoundShelf) -> some View {
+        let device = MobileSoundShelf.deviceName
+        let bytes = shelf.removableBytes
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Sounds").font(.subheadline.weight(.semibold))
+            Text("Versions and recordings that are also in iCloud can leave this \(device). They download again when you ask for them in Sounds, Compose or Record.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(bytes > 0 ? "Remove \(StorageMeter.format(bytes)) of sounds…" : "Nothing to remove", systemImage: "icloud.and.arrow.down") {
+                confirmingSounds = true
+            }
+            .buttonStyle(MobileStudioButtonStyle(.secondary))
+            .disabled(bytes == 0)
+            .accessibilityIdentifier("storage-remove-sounds")
+            if let soundsFailure {
+                Label(soundsFailure, systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(MobileSoundInk.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("storage-sounds-failure")
+            }
+        }
+        .animation(MobileStudioMotion.quick, value: soundsFailure)
+        .confirmationDialog("Remove downloaded sounds from this \(device)?", isPresented: $confirmingSounds, titleVisibility: .visible) {
+            Button("Remove \(StorageMeter.format(bytes))", role: .destructive) {
+                soundsFailure = nil
+                Task {
+                    soundsFailure = await shelf.evictEverything()
+                    await storage.measure()
+                }
+            }
+        } message: {
+            Text("They stay in iCloud and on your other devices. Sounds you keep only on this \(device) aren’t touched.")
         }
     }
 

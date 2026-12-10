@@ -19,6 +19,7 @@ struct MobileComposeView: View {
     @Environment(MobilePlayer.self) private var player: MobilePlayer?
     @Environment(MobileSleeveSession.self) private var sleeveSession: MobileSleeveSession?
     @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
+    @Environment(MobileSoundShelf.self) private var shelf: MobileSoundShelf?
     @Environment(\.undoManager) private var undoManager
     @FocusState private var editing: Field?
     @State private var styleExpanded = false
@@ -29,6 +30,7 @@ struct MobileComposeView: View {
     @State private var presetName = ""
     @State private var choosingAudio = false
     @State private var pickingRecording = false
+    @State private var pickingSound = false
     @State private var filesAfterLibrary = false
     @State private var audioSlot: MobileComposeAudioSlot = .source
     @State private var showCoverReference = false
@@ -106,7 +108,7 @@ struct MobileComposeView: View {
         guard let url = player?.url else { return nil }
         return studio.history.first { $0.audio == url }
     }
-    private var isPresenting: Bool { showingPresets || namingPreset || choosingAudio || pickingRecording }
+    private var isPresenting: Bool { showingPresets || namingPreset || choosingAudio || pickingRecording || pickingSound }
     private static let columnGap: CGFloat = 30
 
     private func usesColumns(_ size: CGSize) -> Bool {
@@ -301,6 +303,11 @@ struct MobileComposeView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $pickingSound) {
+            if let shelf {
+                MobileSoundPicker(shelf: shelf, current: studio.sound?.id) { studio.useSound(shelf.selection($0)) }
+            }
+        }
         .sheet(isPresented: $showingPresets, onDismiss: {
             if saveAfterPresets {
                 saveAfterPresets = false
@@ -457,6 +464,7 @@ struct MobileComposeView: View {
     private var musicEditor: some View {
         VStack(alignment: .leading, spacing: 14) {
             briefCard
+            soundSection
             if typeSize.isAccessibilitySize {
                 // At accessibility sizes the length takes the card's width in roomy segments, and Generate has a
                 // full-width row of its own beneath it.
@@ -530,10 +538,26 @@ struct MobileComposeView: View {
             }
             .sensoryFeedback(.impact(weight: .light), trigger: audioDrops)
             briefCard
+            soundSection
             primaryAction(fullWidth: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(rendering)
+    }
+
+    /// The personal sound the take renders in, and the way to one when none is chosen.
+    @ViewBuilder private var soundSection: some View {
+        if let shelf, let sound = studio.sound {
+            MobileSoundInUse(shelf: shelf, sound: sound, issue: studio.soundIssue, profile: studio.profile,
+                             turboInstalled: studio.turboInstalled, installed: studio.isInstalled,
+                             choose: { pickingSound = true }, remove: { studio.useSound(nil) },
+                             setProfile: { studio.profile = $0 }, openModels: openModels)
+                .padding(.top, 6)
+                .transition(.opacity)
+        } else if let shelf, !shelf.usable.isEmpty {
+            MobileSoundOffer { pickingSound = true }
+                .transition(.opacity)
+        }
     }
 
     private var modePicker: some View {

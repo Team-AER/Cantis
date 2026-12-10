@@ -27,7 +27,8 @@ extension FocusedValues {
 }
 
 /// Keyboard shortcuts as menu commands, so they need no hidden controls in the accessibility tree and are
-/// listed when ⌘ is held. ⌘1–⌘4 switch destinations (Compose, Record, Library, Mix), ⌘, opens Models, ⌘\ folds
+/// listed when ⌘ is held. ⌘1–⌘5 switch destinations (Compose, Record, Sounds, Library,
+/// Mix), ⌘, opens Models, ⌘\ folds
 /// the sidebar, Space plays or pauses (or, in Record, starts and stops a recording), and in Mix ⌘Z, ⇧⌘Z and Delete
 /// undo, redo and remove the selected track. Compose and Record own ⌘↩.
 /// Bare keys come after text entry, so Space and Delete still type in a focused field.

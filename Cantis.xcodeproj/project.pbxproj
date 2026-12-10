@@ -38,6 +38,20 @@
 		AE36619AF9E4FEDE1D4902F9 /* CoreAIAudioVAE.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79F946C19609034637860DEA /* CoreAIAudioVAE.swift */; };
 		FDE948B57844DBA9E61D7365 /* CoreAIModelPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24BBF7120487D3AE923BABAB /* CoreAIModelPackage.swift */; };
 		EAEDD41D71AB13AA2808787E /* CoreAIDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EEDE4E9FE511DE880BB3552 /* CoreAIDecoder.swift */; };
+		5A0F0000000000000050AD01 /* SoundAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E0000000000000050AD01 /* SoundAdapter.swift */; };
+		5C0F00000000000000005601 /* SoundProject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005601 /* SoundProject.swift */; };
+		5C0F00000000000000005602 /* SoundVersionArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005602 /* SoundVersionArchive.swift */; };
+		5C0F00000000000000005603 /* SoundLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005603 /* SoundLibraryStore.swift */; };
+		5C0F00000000000000005604 /* SoundLibraryStore+Sync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005604 /* SoundLibraryStore+Sync.swift */; };
+		5C0F00000000000000005605 /* SoundSyncRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005605 /* SoundSyncRecord.swift */; };
+		5C0F00000000000000005606 /* SoundSyncTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005606 /* SoundSyncTransport.swift */; };
+		5C0F00000000000000005607 /* SoundSyncLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005607 /* SoundSyncLedger.swift */; };
+		5C0F00000000000000005608 /* SoundSyncSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005608 /* SoundSyncSnapshot.swift */; };
+		5C0F00000000000000005609 /* SoundSyncFileCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E00000000000000005609 /* SoundSyncFileCheck.swift */; };
+		5C0F0000000000000000560A /* SoundSyncEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E0000000000000000560A /* SoundSyncEngine.swift */; };
+		5C0F0000000000000000560B /* SoundSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E0000000000000000560B /* SoundSync.swift */; };
+		5C0F0000000000000000560C /* CloudKitSoundTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E0000000000000000560C /* CloudKitSoundTransport.swift */; };
+		5C0F0000000000000000560D /* CloudEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0E0000000000000000560D /* CloudEntitlement.swift */; };
 		7338E2FBE973EB4AEF461AFC /* CoreAIRenderSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02B147EC0AED7AF04B63E05 /* CoreAIRenderSteps.swift */; };
 		6D8BCFCAAE280EE212D1D0CD /* CantisMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29CE29386AA4D8B354062900 /* CantisMobileApp.swift */; };
 		AEEFED5AA01CEDF9445E6262 /* MobileSFTRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F1252EBD89AE43E6596E0E7 /* MobileSFTRenderer.swift */; };
@@ -125,6 +139,20 @@
 		79F946C19609034637860DEA /* CoreAIAudioVAE.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/CoreAI/CoreAIAudioVAE.swift"; sourceTree = SOURCE_ROOT; };
 		24BBF7120487D3AE923BABAB /* CoreAIModelPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/CoreAI/CoreAIModelPackage.swift"; sourceTree = SOURCE_ROOT; };
 		2EEDE4E9FE511DE880BB3552 /* CoreAIDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/CoreAI/CoreAIDecoder.swift"; sourceTree = SOURCE_ROOT; };
+		5A0E0000000000000050AD01 /* SoundAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/CoreAI/SoundAdapter.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005601 /* SoundProject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Models/SoundProject.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005602 /* SoundVersionArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/SoundVersionArchive.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005603 /* SoundLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/SoundLibraryStore.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005604 /* SoundLibraryStore+Sync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundLibraryStore+Sync.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005605 /* SoundSyncRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundSyncRecord.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005606 /* SoundSyncTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundSyncTransport.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005607 /* SoundSyncLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundSyncLedger.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005608 /* SoundSyncSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundSyncSnapshot.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E00000000000000005609 /* SoundSyncFileCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundSyncFileCheck.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E0000000000000000560A /* SoundSyncEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundSyncEngine.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E0000000000000000560B /* SoundSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/SoundSync.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E0000000000000000560C /* CloudKitSoundTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/CloudKitSoundTransport.swift"; sourceTree = SOURCE_ROOT; };
+		5C0E0000000000000000560D /* CloudEntitlement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Services/Sync/CloudEntitlement.swift"; sourceTree = SOURCE_ROOT; };
 		D02B147EC0AED7AF04B63E05 /* CoreAIRenderSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/CoreAI/CoreAIRenderSteps.swift"; sourceTree = SOURCE_ROOT; };
 		29CE29386AA4D8B354062900 /* CantisMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CantisMobile/CantisMobileApp.swift"; sourceTree = SOURCE_ROOT; };
 		3F1252EBD89AE43E6596E0E7 /* MobileSFTRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CantisMobile/MobileSFTRenderer.swift"; sourceTree = SOURCE_ROOT; };
@@ -206,6 +234,7 @@
 		5BBEB59F675DCEA2257C765C /* Library */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Library"; sourceTree = SOURCE_ROOT; };
 		72C622458F16FB9AC194554E /* Mix */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Mix"; sourceTree = SOURCE_ROOT; };
 		A7C0DE000000000000000001 /* Record */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Record"; sourceTree = SOURCE_ROOT; };
+		A7C0DE000000000000000002 /* Sounds */ = {isa = PBXFileSystemSynchronizedRootGroup; path = "CantisMobile/Sounds"; sourceTree = SOURCE_ROOT; };
 		54EA6661CAA03316E503B781 /* CantisMobileUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CantisMobileUITests; sourceTree = "<group>"; };
 		66C5B5EEF8BB960570011501 /* CantisMobileTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CantisMobileTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -270,6 +299,20 @@
 				79F946C19609034637860DEA /* CoreAIAudioVAE.swift */,
 				24BBF7120487D3AE923BABAB /* CoreAIModelPackage.swift */,
 				2EEDE4E9FE511DE880BB3552 /* CoreAIDecoder.swift */,
+				5A0E0000000000000050AD01 /* SoundAdapter.swift */,
+				5C0E00000000000000005601 /* SoundProject.swift */,
+				5C0E00000000000000005602 /* SoundVersionArchive.swift */,
+				5C0E00000000000000005603 /* SoundLibraryStore.swift */,
+				5C0E00000000000000005604 /* SoundLibraryStore+Sync.swift */,
+				5C0E00000000000000005605 /* SoundSyncRecord.swift */,
+				5C0E00000000000000005606 /* SoundSyncTransport.swift */,
+				5C0E00000000000000005607 /* SoundSyncLedger.swift */,
+				5C0E00000000000000005608 /* SoundSyncSnapshot.swift */,
+				5C0E00000000000000005609 /* SoundSyncFileCheck.swift */,
+				5C0E0000000000000000560A /* SoundSyncEngine.swift */,
+				5C0E0000000000000000560B /* SoundSync.swift */,
+				5C0E0000000000000000560C /* CloudKitSoundTransport.swift */,
+				5C0E0000000000000000560D /* CloudEntitlement.swift */,
 				D02B147EC0AED7AF04B63E05 /* CoreAIRenderSteps.swift */,
 				29CE29386AA4D8B354062900 /* CantisMobileApp.swift */,
 				D5CA00000000000000000001 /* StudioArtwork.swift */,
@@ -315,6 +358,7 @@
 				5BBEB59F675DCEA2257C765C /* Library */,
 				72C622458F16FB9AC194554E /* Mix */,
 				A7C0DE000000000000000001 /* Record */,
+				A7C0DE000000000000000002 /* Sounds */,
 				90805B0DA8A5E36CB5633DC5 /* MixSession.swift */,
 				3DF97D27665761763F6B6A38 /* MixSessionStore.swift */,
 				BAD2A9B52F8418498D481F28 /* MixRenderer.swift */,
@@ -383,6 +427,7 @@
 				5BBEB59F675DCEA2257C765C /* Library */,
 				72C622458F16FB9AC194554E /* Mix */,
 				A7C0DE000000000000000001 /* Record */,
+				A7C0DE000000000000000002 /* Sounds */,
 			);
 			name = "Cantis Mobile";
 			productName = Cantis;
@@ -486,6 +531,20 @@
 				AE36619AF9E4FEDE1D4902F9 /* CoreAIAudioVAE.swift in Sources */,
 				FDE948B57844DBA9E61D7365 /* CoreAIModelPackage.swift in Sources */,
 				EAEDD41D71AB13AA2808787E /* CoreAIDecoder.swift in Sources */,
+				5A0F0000000000000050AD01 /* SoundAdapter.swift in Sources */,
+				5C0F00000000000000005601 /* SoundProject.swift in Sources */,
+				5C0F00000000000000005602 /* SoundVersionArchive.swift in Sources */,
+				5C0F00000000000000005603 /* SoundLibraryStore.swift in Sources */,
+				5C0F00000000000000005604 /* SoundLibraryStore+Sync.swift in Sources */,
+				5C0F00000000000000005605 /* SoundSyncRecord.swift in Sources */,
+				5C0F00000000000000005606 /* SoundSyncTransport.swift in Sources */,
+				5C0F00000000000000005607 /* SoundSyncLedger.swift in Sources */,
+				5C0F00000000000000005608 /* SoundSyncSnapshot.swift in Sources */,
+				5C0F00000000000000005609 /* SoundSyncFileCheck.swift in Sources */,
+				5C0F0000000000000000560A /* SoundSyncEngine.swift in Sources */,
+				5C0F0000000000000000560B /* SoundSync.swift in Sources */,
+				5C0F0000000000000000560C /* CloudKitSoundTransport.swift in Sources */,
+				5C0F0000000000000000560D /* CloudEntitlement.swift in Sources */,
 				7338E2FBE973EB4AEF461AFC /* CoreAIRenderSteps.swift in Sources */,
 				C7194463F8DB238A4BD2A562 /* MixSession.swift in Sources */,
 				BBD0A12F068AA1C678946B63 /* MixSessionStore.swift in Sources */,

@@ -9,7 +9,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-skip='ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|TurboLoRATrainerTests'
+skip='ACEStepDiTTests|ACEStepLMTests|FeasibilityProbeTests|Qwen3ConditioningTests|Qwen3RealWeightsTests|SoundLoRATrainerTests'
 
 swift build --build-tests
 swift test --skip-build --skip "$skip"

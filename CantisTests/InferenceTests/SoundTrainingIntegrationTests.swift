@@ -41,7 +41,7 @@ final class SoundTrainingIntegrationTests: XCTestCase {
         } else {
             let dit = ACEStepDiT(config: DiTVariant.turbo.modelConfig)
             try DiTWeightLoader.load(baseDir: base, into: dit)
-            try TurboLoRATrainer.applyAdapter(from: result, baseIdentity: SoundTrainingRun.baseIdentity(base), to: dit.decoder)
+            try SoundLoRATrainer.applyAdapter(from: result, baseIdentity: SoundTrainingRun.baseIdentity(base), to: dit.decoder)
         }
     }
     func testPausedRunResumesAndReusesPreparedRecording() async throws {

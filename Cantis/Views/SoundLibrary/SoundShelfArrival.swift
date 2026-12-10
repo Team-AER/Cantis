@@ -49,6 +49,14 @@ final class SoundShelfArrival {
         return previousActiveID
     }
 
+    /// The active version for `model`: until a new pressing for that model lands, the one it replaces.
+    func activeID(in project: SoundProject, model: DiTVariant) -> UUID? {
+        guard project.id == projectID, let stage, stage != .landed, version?.knownModel == model else {
+            return project.activeVersion(for: model)?.id
+        }
+        return previousActiveID
+    }
+
     /// Mark a pressing as seen without the moment, when its page wasn't on screen.
     func acknowledge(_ pressing: SoundTrainingService.Pressing?) {
         guard stage == nil, let pressing else { return }
@@ -118,6 +126,6 @@ final class SoundShelfArrival {
     }
 
     private func announce(_ version: SoundVersion) {
-        AccessibilityNotification.Announcement("\(version.name) is pressed. It is now the active version.").post()
+        AccessibilityNotification.Announcement("\(version.name) is pressed. It is now the active version for \(version.knownModel?.plainName ?? "its model").").post()
     }
 }

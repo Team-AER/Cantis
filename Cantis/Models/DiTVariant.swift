@@ -37,7 +37,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     var summary: String {
         switch self {
         case .sft: "Best for finished tracks that follow your description closely."
-        case .turbo: "Sketches ideas quickly. Personal sounds use this model."
+        case .turbo: "Sketches ideas quickly."
         case .xlTurbo: "Sketches ideas quickly."
         case .base, .xlBase: "Gives varied takes on a style from a loose description."
         case .xlSft: "A larger Detailed model for tracks that follow your description closely."

@@ -18,21 +18,21 @@ A musician can sketch a track on an iPhone, audition variations and export a tak
 
 ## Capability boundaries
 
-The reduced configuration uses the original 2B weights, fixed-duration decoder graphs and shared text encoder and codec. The measured reduction comes from fixed geometry and mapped weights. SFT takes about 9.5 GB on disk. A separate installed Turbo pack may be selected. The generation path must never automatically request a larger desktop model or substitute a lower step count. Model-free playback, library and mix actions remain available independently of setup. Preserve personal-sound source recordings and the ability to reuse them for reference conditioning. Desktop MLX adapter training and same-seed adapter comparison require a separate training stack. Base instrument-layer generation and learned stem separation each require an additional model. Keep these as explicit gaps until separately validated on mobile.
+The reduced configuration uses the original 2B weights, fixed-duration decoder graphs and shared text encoder and codec. The measured reduction comes from fixed geometry and mapped weights. SFT takes about 9.5 GB on disk. A separate installed Turbo pack may be selected. The generation path must never automatically request a larger desktop model or substitute a lower step count. Model-free playback, library and mix actions remain available independently of setup. Preserve personal-sound source recordings and the ability to reuse them for reference conditioning. Personal sounds reach mobile through the musician's own iCloud (or an imported version file), and rendering with a tuned version runs on mobile for Fast and Detailed. Tuning a sound (MLX training) and same-seed comparison stay on Mac and need a separate training stack before they could move. Base instrument-layer generation and learned stem separation each require an additional model. Keep these as explicit gaps until separately validated on mobile.
 
 ## Feature decisions
 
 | Mac capability | Mobile design |
 | --- | --- |
 | Easy and Advanced generation, starter and user presets | One editable draft with a preset picker and an Advanced disclosure. Disk-backed source selections survive relaunch. |
-| Sound library | Local recordings can condition a take or become mix tracks. Adapter training, adapter-backed generation and same-seed adapter comparison stay on Mac. |
+| Sound library | A **Sounds** tab (third, ⌘3) shows the musician's sounds from iCloud: recordings, versions per model, where each file is, and arrivals from the Mac. Compose and Record render with the version that fits the chosen model and say in place when it isn't tuned for it or isn't downloaded. Recordings play on demand and can condition a take or become mix tracks. iPhone and iPad keep each sound's active versions and fetch the rest on request. Tuning and same-seed comparison stay on Mac. |
 | Playback and mix editing | Native transport, waveform and scrubber, track mixer, bounded file processing and system share sheets. The Mac live FFT display, tempo alignment tools and full piano onboarding tour are outside this build. |
 | Model management | Import a prepared mobile pack or reuse an installation through Files. Custom and XL packs, Base, and automatic desktop downloads are outside the mobile model contract. |
 | Project handoff | Share finished audio or aligned tracks. Mix sessions and history are local to each installation. |
 
 ## Release checks
 
-Build the device binary for both families and launch the simulator build at phone and tablet sizes. Exercise real file-backed studio flows without a new full phone benchmark. Treat previously observed performance as baseline evidence. New audio-conditioned modes and simultaneous studio activity need physical-device profiling before making new memory or speed claims. See the [interaction storyboard](MOBILE_STORYBOARD.md).
+Build the device binary for both families and launch the simulator build at phone and tablet sizes. Exercise real file-backed studio flows without a new full phone benchmark. Treat previously observed performance as baseline evidence. New audio-conditioned modes and simultaneous studio activity need physical-device profiling before making new memory or speed claims. See the [interaction storyboard](MOBILE_STORYBOARD.md). Debug builds accept `--ui-demo-sounds <scene>` (`off`, `shelf`, `arrival`, `sound`, `compose`, `record`, `untuned`, `not-here`, `storage-full`, `account-changed`, `not-signed-in`, `not-in-build`, `storage`, `held`), which runs the real sync engine against an in-memory iCloud in a temporary folder so each Sounds state can be checked without an account. Release builds have no demo path.
 
 ## Build 4 verification
 

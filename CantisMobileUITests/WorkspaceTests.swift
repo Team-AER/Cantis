@@ -43,12 +43,12 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists)
     }
 
-    func testCompactTabBarHasFourDestinations() {
+    func testCompactTabBarHasFiveDestinations() {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.buttons["Choose a preset"].waitForExistence(timeout: 10))
         guard !app.buttons["workspace-nav-Models"].exists else { return }
-        for title in ["Compose", "Record", "Library", "Mix"] {
+        for title in ["Compose", "Record", "Sounds", "Library", "Mix"] {
             XCTAssertTrue(app.tabBars.buttons[title].exists, "The tab bar should offer \(title).")
         }
         XCTAssertFalse(app.tabBars.buttons["Models"].exists)

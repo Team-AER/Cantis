@@ -113,10 +113,19 @@ final class MobileStorageTests: XCTestCase {
         try Data(repeating: 1, count: 30_000).write(to: own.appending(path: "entry"))
         try Data(repeating: 1, count: 20_000).write(to: compiled.appending(path: "main.odix"))
         try Data(repeating: 1, count: 400_000).write(to: system.appending(path: "entry"))
+        let sounds = folder.appending(path: "Sounds", directoryHint: .isDirectory)
+        let sound = sounds.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        for part in ["Adapter/Versions", "Clips"] {
+            try FileManager.default.createDirectory(at: sound.appending(path: part), withIntermediateDirectories: true)
+        }
+        try Data(repeating: 1, count: 120_000).write(to: sound.appending(path: "Adapter/Versions/\(UUID().uuidString).safetensors"))
+        try Data(repeating: 1, count: 60_000).write(to: sound.appending(path: "Clips/\(UUID().uuidString).wav"))
         let places = MobileStorageLocations(renders: renders, recordings: folder.appending(path: "Recordings"),
-                                            mixes: folder.appending(path: "Mixes"), models: [folder.appending(path: "SFT")],
+                                            mixes: folder.appending(path: "Mixes"), sounds: sounds, models: [folder.appending(path: "SFT")],
                                             caches: caches, cacheName: "app.test", temporary: folder.appending(path: "tmp"))
         let usage = Dictionary(uniqueKeysWithValues: places.measure().map { ($0.kind, $0.bytes) })
+        XCTAssertEqual(Double(usage[.soundVersions] ?? 0), 120_000, accuracy: 16_384, "Sounds from iCloud count on this device")
+        XCTAssertEqual(Double(usage[.soundTraining] ?? 0), 60_000, accuracy: 16_384)
         XCTAssertEqual(Double(usage[.takes] ?? 0), 300_000, accuracy: 16_384)
         XCTAssertEqual(Double(usage[.covers] ?? 0), 80_000, accuracy: 16_384)
         XCTAssertEqual(Double(usage[.caches] ?? 0), 50_000, accuracy: 16_384, "Only the app's own caches count")

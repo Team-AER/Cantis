@@ -17,7 +17,7 @@ tools/build_app_bundle.sh        # Local Cantis.app with Core AI packs (see docs
 
 - iPhone and iPad: open `Cantis.xcodeproj` and use the **Cantis Mobile** scheme.
 - Python tooling runs through `uv` / `uvx`, never a bare `pip` or `venv`.
-- `tools/check.sh` skips the MLX integration suites (`ACEStepDiTTests`, `ACEStepLMTests`, `FeasibilityProbeTests`, `Qwen3ConditioningTests`, `Qwen3RealWeightsTests`, `TurboLoRATrainerTests`), which need Metal. The opt-in real-weight suites are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#running-tests).
+- `tools/check.sh` skips the MLX integration suites (`ACEStepDiTTests`, `ACEStepLMTests`, `FeasibilityProbeTests`, `Qwen3ConditioningTests`, `Qwen3RealWeightsTests`, `SoundLoRATrainerTests`), which need Metal. The opt-in real-weight suites are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#running-tests).
 
 ## Map
 
@@ -31,6 +31,7 @@ tools/build_app_bundle.sh        # Local Cantis.app with Core AI packs (see docs
 | `Cantis/Inference/` | `NativeInferenceEngine`; `CoreAI/` renderer; `Training/` MLX LoRA; `DiT/`, `Text/` and `LM/` MLX reference code |
 | `Cantis/Intelligence/`, `Cantis/Intents/` | Lyrics, covers and the Write Lyrics App Intent (Apple Intelligence only) |
 | `Cantis/Services/` | Audio, export, downloads, Core AI pack catalog and store, storage formats, history, presets |
+| `Cantis/Services/Sync/` | iCloud sync of personal sounds: `SoundSync` for the UI, `SoundSyncEngine`, the CloudKit transport and the entitlement check. Shared with the mobile app |
 | `Cantis/Models/` | SwiftData models, `DiTVariant`, `GenerationMode`, `GenerationParameters` |
 | `Cantis/Resources/CoreAIPacks.json` | Published packs, pinned by Hugging Face commit, size and SHA-256 |
 | `CantisMobile/` | iPhone and iPad app: Compose, Library, Mix, Workspace; it shares `Cantis/` sources |
@@ -44,7 +45,7 @@ Two build entry points share the same sources. `Package.swift` builds the Mac ap
 
 - **Layers:** Views → ViewModels (`@MainActor @Observable`) → Services → `NativeInferenceEngine`. Dependencies are injected with `@Environment`. Don't add singletons. The few that exist (`AppLogger`, `ModelDownloader`, cover and lyric caches) are shared infrastructure.
 - **Engine state:** `notDownloaded → downloading → downloaded → loading → ready`, and `error` is recoverable from any state. Generate stays disabled until `ready`.
-- **Rendering:** `MusicRenderer` finds a Core AI pack in this order: installed (`CoreAIPackStore`), the model folder, `weights/CoreAI`, then bundled. It runs text encoder → conditioner → DiT sampler → VAE. With "Use less memory" on, the text encoder and conditioner load only for the encoding step, and the decoder runs on the CPU from the memory-mapped checkpoint (resident when a personal sound is used).
+- **Rendering:** `MusicRenderer` finds a Core AI pack in this order: installed (`CoreAIPackStore`), the model folder, `weights/CoreAI`, then bundled. It runs text encoder → conditioner → DiT sampler → VAE. With "Use less memory" on, the text encoder and conditioner load only for the encoding step, and the decoder runs on the CPU from the memory-mapped checkpoint (a personal sound's small factors stay resident beside it).
 - **Variants:** `DiTVariant` is the source of truth for names, defaults and step counts. `defaultGenerationVariant` is Fast on Mac and Detailed on mobile.
 - **Downloads:** `ModelDownloader.manifest(for:)` defines the files per variant. Non-Turbo variants share Turbo's text and VAE folders through symlinks.
 - **Storage:** takes, working audio and recordings are written through `StorageFormats.swift` (`AudioStorageEncoder`, `WorkingAudioWriter`, `RecordingStorage`), which respect Settings ▸ Storage. Scratch work lives in `TemporaryWork` folders (`StorageHousekeeping.swift`), which are swept at launch and quit.

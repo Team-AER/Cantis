@@ -31,8 +31,10 @@ struct MusicRenderer: Sendable {
         throw NativeEngineError.generationFailed("Core AI requires macOS 27 or later.")
     }
 
-    /// `lowMemory` ("Use less memory") keeps only what each step needs: see `CoreAIMusicRenderer`.
-    static func load(from weights: URL, variant: DiTVariant, builtin: Bool, adapter: URL?, lowMemory: Bool = false,
+    /// `lowMemory` ("Use less memory") keeps only what each step needs: see `CoreAIMusicRenderer`. `adapter` is the
+    /// personal sound version to render with; it must have been made for `variant` on these exact weights, or loading
+    /// throws a `SoundAdapterError`.
+    static func load(from weights: URL, variant: DiTVariant, builtin: Bool, adapter: SoundAdapterChoice?, lowMemory: Bool = false,
                      support: URL = FileUtilities.appSupportDirectory) async throws -> Self? {
         #if canImport(CoreAI)
         if #available(macOS 27.0, *),
@@ -54,8 +56,8 @@ struct MusicRenderer: Sendable {
 /// Normally every part stays loaded between takes. With `lowMemory` the text encoder and conditioner (about 2.6 GB)
 /// load for the encoding step of each render and are released before sampling, and the decoder runs its blocks on the
 /// CPU straight from the memory-mapped checkpoint. A Fast take then peaks near 5.6 GB rather than 9.6 GB, about 4 s
-/// slower; mapping the blocks for the GPU saves nothing, as they are copied into GPU memory. A personal sound needs
-/// the decoder's resident blocks, so it keeps them.
+/// slower; mapping the blocks for the GPU saves nothing, as they are copied into GPU memory. A personal sound's small
+/// adapter factors stay resident beside the mapped blocks, so "Use less memory" works with a sound too.
 @available(macOS 27.0, *)
 private actor CoreAIMusicRenderer {
     private var text: CoreAITextEncoder?
@@ -71,10 +73,24 @@ private actor CoreAIMusicRenderer {
     let silence: [Float]
     let variant: DiTVariant
 
-    init(weights: URL, root: URL, variant: DiTVariant, adapter: URL?, lowMemory: Bool = false) async throws {
+    init(weights: URL, root: URL, variant: DiTVariant, adapter: SoundAdapterChoice?, lowMemory: Bool = false) async throws {
         self.variant = variant
         self.lowMemory = lowMemory
         let ditURL = weights.appendingPathComponent("dit/dit_weights.safetensors")
+        // A render with a personal sound checks the version first, before any model part loads: its file is here, it
+        // was made for this model, and on this checkpoint, whose identity is hashed off this actor once and remembered.
+        var identity = ""
+        if let adapter {
+            guard adapter.model == variant else {
+                throw SoundAdapterError.wrongModel(sound: adapter.soundName, version: adapter.versionName,
+                                                   madeFor: adapter.model, render: variant)
+            }
+            guard FileManager.default.fileExists(atPath: adapter.url.path) else {
+                throw SoundAdapterError.unavailable(sound: adapter.soundName, version: adapter.versionName)
+            }
+            identity = try await ModelIdentity.identity(of: ditURL)
+            try adapter.check(baseIdentity: identity)
+        }
         textPackage = root.appendingPathComponent("text/CoreAITextEncoder")
         textWeights = weights.appendingPathComponent("text/text_weights.safetensors")
         conditionerPackage = root.appendingPathComponent("dit/CoreAIConditioner")
@@ -88,9 +104,18 @@ private actor CoreAIMusicRenderer {
             text = try await CoreAITextEncoder(packageURL: textPackage, weightsURL: textWeights)
             conditioner = try await CoreAIConditioner(packageURL: conditionerPackage, weightsURL: ditURL)
         }
-        decoder = try await CoreAIDecoder(packageURL: root.appendingPathComponent("dit/CoreAIDecoder"), weightsURL: ditURL,
-                                          adapterURL: adapter, baseIdentity: SoundTrainingRun.baseIdentity(weights),
-                                          blockExecution: lowMemory && adapter == nil ? .mappedCPU : .resident)
+        let decoderPackage = root.appendingPathComponent("dit/CoreAIDecoder")
+        let execution: CoreAIDecoder.BlockExecution = lowMemory ? .mappedCPU : .resident
+        if let adapter {
+            // A version that can't be used fails as the sound's problem, never the pack's.
+            decoder = try await adapter.binding {
+                try await CoreAIDecoder(packageURL: decoderPackage, weightsURL: ditURL, adapterURL: adapter.url,
+                                        adapterModel: variant, baseIdentity: identity, blockExecution: execution)
+            }
+        } else {
+            decoder = try await CoreAIDecoder(packageURL: decoderPackage, weightsURL: ditURL, baseIdentity: "",
+                                              blockExecution: execution)
+        }
         vae = try await CoreAIAudioVAE(packageURL: root.appendingPathComponent("vae/CoreAIAudioVAE"),
                                         weightsURL: weights.appendingPathComponent("vae/vae_weights.safetensors"))
         tokenizer = try Qwen3Tokenizer.textEncoder(baseDir: weights)

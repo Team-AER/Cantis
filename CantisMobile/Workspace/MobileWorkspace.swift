@@ -2,13 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum MobileSection: String, CaseIterable, Identifiable {
-    case compose = "Compose", record = "Record", library = "Library", mix = "Mix", models = "Models"
+    case compose = "Compose", record = "Record", sounds = "Sounds", library = "Library", mix = "Mix", models = "Models"
     var id: Self { self }
 
     var symbol: String {
         switch self {
         case .compose: "music.note"
         case .record: "record.circle"
+        case .sounds: "waveform"
         case .library: "square.stack"
         case .mix: "slider.horizontal.3"
         case .models: "cube"
@@ -17,10 +18,10 @@ enum MobileSection: String, CaseIterable, Identifiable {
 
     /// Destinations in the tab bar. Models is reached from the Compose masthead on a phone,
     /// and from the foot of the sidebar when there is room for one.
-    static func tabs(wide: Bool) -> [Self] { wide ? allCases : [.compose, .record, .library, .mix] }
+    static func tabs(wide: Bool) -> [Self] { wide ? allCases : pages }
 
     /// The studio's pages, in the order the tab bar, the sidebar and ⌘1… list them.
-    static let pages: [Self] = [.compose, .record, .library, .mix]
+    static let pages: [Self] = [.compose, .record, .sounds, .library, .mix]
 
     /// The page whose render the render strip leads back to.
     init(origin: MobileRenderOrigin) {
@@ -80,6 +81,7 @@ struct MobileWorkspace: View {
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
+    @Environment(MobileSoundShelf.self) private var shelf: MobileSoundShelf?
     @ScaledMetric(relativeTo: .body) private var navigationLabelWidth: CGFloat = 76
     @AppStorage("workspace.sidebar") private var sidebarChoice = MobileSidebarChoice.automatic
     @State private var selection: MobileSection = .compose
@@ -94,6 +96,9 @@ struct MobileWorkspace: View {
     @State private var composePresenting = false
     @State private var mixPresenting = false
     @State private var libraryPresenting = false
+    @State private var soundsPresenting = false
+    /// A sound another page asked Sounds to open.
+    @State private var requestedSound: UUID?
     @State private var textEntry = MobileTextEntry()
     @State private var width: CGFloat = 0
     /// The whole window, safe areas included, so the hinge's crease can be placed in it.
@@ -241,10 +246,15 @@ struct MobileWorkspace: View {
             id != nil && id != sleeveSession.pressing && studio.history.first { $0.id == id }?.status == .complete
         }
         .environment(sleeveSession)
+        .modifier(MobileSoundsFollow(shelf: shelf, studio: studio, record: record))
         // A new take's cover waits for Compose's pressing to come to rest, so it develops there first.
         .onChange(of: sleeveSession.pressing, initial: true) { _, id in intelligence?.pressingOnScreen = id }
         #if DEBUG
-        .task { await automateIntelligence() }
+        .task {
+            async let intelligence: Void = automateIntelligence()
+            async let sounds: Void = stageSoundsDemo()
+            _ = await (intelligence, sounds)
+        }
         #endif
         .background(StudioPalette.backdrop.ignoresSafeArea())
         .tint(StudioPalette.ink)
@@ -496,7 +506,7 @@ struct MobileWorkspace: View {
     /// stand aside while any page or the workspace is presenting, so a sheet cannot be stranded; the Models sheet
     /// alone closes when another destination is chosen. Space and Mix's commands also wait for text entry.
     private var keyboardActions: MobileWorkspaceActions {
-        let pagePresenting = composePresenting || mixPresenting || libraryPresenting
+        let pagePresenting = composePresenting || mixPresenting || libraryPresenting || soundsPresenting
         let covered = pagePresenting || notice != nil || showingModels
         let show: @MainActor (MobileSection) -> Void = { section in
             if section == .models {
@@ -560,7 +570,7 @@ struct MobileWorkspace: View {
                 status(for: section)
             })
             // Apply this inside the destination so a dismissed keyboard cannot shorten the iPad editor after rotation.
-            .ignoresSafeArea(.keyboard, edges: section == .mix || section == .models ? .bottom : [])
+            .ignoresSafeArea(.keyboard, edges: section == .mix || section == .models || section == .sounds ? .bottom : [])
             // While Record records, only Stop and Discard are in reach.
             .toolbarVisibility(tabBarHidden || (section == .record && record.hidesTabBar) ? .hidden : .visible, for: .tabBar)
     }
@@ -577,6 +587,11 @@ struct MobileWorkspace: View {
                 requestedRecordings = true
                 selection = .library
             }, addToMix: openInMix)
+        case .sounds:
+            if let shelf {
+                MobileSoundsView(shelf: shelf, player: player, actions: soundActions, presenting: $soundsPresenting,
+                                 requested: $requestedSound)
+            }
         case .library:
             MobileLibraryView(studio: studio, player: player, requestedTake: $requestedTake,
                               requestedRecordings: $requestedRecordings,
@@ -598,6 +613,30 @@ struct MobileWorkspace: View {
         case .models:
             MobileModelsView(studio: studio, installer: installer)
         }
+    }
+
+    /// Sounds' ways out: render in a sound from Compose or Record, or take one of its recordings into Compose or Mix.
+    private var soundActions: MobileSoundActions {
+        MobileSoundActions(useInCompose: { project in
+            guard let shelf else { return }
+            guard studio.active == nil else {
+                notice = "Finish or cancel the render before choosing a sound."
+                return
+            }
+            studio.useSound(shelf.selection(project))
+            selection = .compose
+        }, useInRecord: { project in
+            guard let shelf else { return }
+            record.sound = shelf.selection(project)
+            selection = .record
+        }, useAsReference: { url in
+            Task {
+                do {
+                    try await studio.useReference(fileAt: url, named: shelf?.recordingTitle(at: url))
+                    selection = .compose
+                } catch { notice = error.localizedDescription }
+            }
+        }, addToMix: openInMix)
     }
 
     @ViewBuilder private func status(for section: MobileSection) -> some View {
@@ -636,7 +675,8 @@ struct MobileWorkspace: View {
             }
         } else if section != .library, let url = player.url, section != .mix || player.isPlaying,
                   !(section == .record && record.shows(url)) {
-            let title = studio.history.first { $0.audio == url }?.libraryTitle ?? url.deletingPathExtension().lastPathComponent
+            let title = studio.history.first { $0.audio == url }?.libraryTitle ?? shelf?.recordingTitle(at: url)
+                ?? url.deletingPathExtension().lastPathComponent
             MobilePlaybackStrip(title: title, elapsed: player.currentTime, playing: player.isPlaying) {
                 record.yieldMicrophone()
                 do { try player.toggle(url) } catch { notice = error.localizedDescription }
@@ -778,6 +818,72 @@ struct MobileWorkspace: View {
     }
     #endif
 
+    #if DEBUG
+    /// `--ui-demo-sounds <scene>` (see `MobileSoundsDemo`): seeds the demo iCloud, lets sync bring the sounds here,
+    /// and opens the scene's page.
+    private func stageSoundsDemo() async {
+        typealias Demo = MobileSoundsDemo
+        guard let scene = Demo.scene, let shelf, MobileIntelligence.Debug.once("sounds") else { return }
+        let sync = shelf.sync
+        let ids = Demo.seeded
+        do { try await Demo.seed() } catch { NSLog("Cantis sounds demo: seeding failed: %@", error.localizedDescription) }
+        guard scene != .off, scene != .notInBuild else {
+            selection = .sounds
+            return
+        }
+        sync.refresh()
+        let quick = [ids.midnightDetailed, ids.midnightFast, ids.feltDetailed, ids.choirFast]
+        for _ in 0..<300 where !quick.allSatisfy({ sync.items[$0] == .inCloudAndHere }) {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        // The choir's version goes back to iCloud, as the musician's Remove from this iPhone does.
+        try? await sync.evict(ids.choirFast, in: ids.choir)
+        for arrival in sync.arrivals { sync.consumeArrival(arrival.id) }
+        await shelf.reload()
+        switch scene {
+        case .off, .notInBuild, .shelf:
+            selection = .sounds
+        case .arrival:
+            selection = .sounds
+            try? await Task.sleep(for: .seconds(1.5))
+            try? await Demo.pressArrival()
+            sync.refresh()
+        case .sound:
+            selection = .sounds
+            requestedSound = ids.midnight
+        case .compose, .untuned, .notHere:
+            let sound = scene == .compose ? ids.midnight : scene == .untuned ? ids.felt : ids.choir
+            studio.profile = scene != .compose && studio.turboInstalled ? .turbo : .sft
+            if let project = shelf.sound(sound) { studio.useSound(shelf.selection(project)) }
+            selection = .compose
+        case .record:
+            if let project = shelf.sound(ids.midnight) { record.sound = shelf.selection(project) }
+            selection = .record
+        case .storageFull:
+            await Demo.cloud.fillStorage()
+            await shelf.rename(ids.felt, to: "Felt piano, far mic")
+            sync.refresh()
+            selection = .sounds
+        case .accountChanged, .notSignedIn:
+            await Demo.cloud.signIn(scene == .accountChanged ? "another-account" : nil)
+            sync.refresh()
+            selection = .sounds
+        case .storage:
+            openModels()
+        case .held:
+            await Demo.cloud.signIn("another-account")
+            sync.refresh()
+            for _ in 0..<100 where sync.status != .unavailable(.accountChanged) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            await sync.useCurrentAccount()
+            await shelf.reload()
+            selection = .sounds
+            requestedSound = ids.felt
+        }
+    }
+    #endif
+
     @ViewBuilder private func flightLayer(in frame: CGRect) -> some View {
         if let handoff = sleeveSession.handoff {
             let rect = handoff.landed ? handoff.destination ?? handoff.origin : handoff.origin
@@ -800,6 +906,25 @@ struct MobileWorkspace: View {
                 .accessibilityHidden(true)
         }
     }
+}
+
+/// The sound library is listed again whenever iCloud lands a change, and the sounds Compose and Record render in
+/// follow it: renamed, with new versions and choices, or gone once deleted.
+private struct MobileSoundsFollow: ViewModifier {
+    let shelf: MobileSoundShelf?
+    let studio: MobileStudio
+    let record: MobileRecordRoom
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: shelf?.listingKey) { await shelf?.reload() }
+            .onChange(of: shelf?.revision) { follow() }
+            // A render holds Compose's sound as it started; once it ends, catch up with what changed meanwhile, such
+            // as the sound being deleted here or on another device.
+            .onChange(of: studio.active == nil) { _, idle in if idle { follow() } }
+    }
+
+    private func follow() { shelf?.follow(studio: studio, record: record) }
 }
 
 /// Holds a page's status pill above the tab bar. On Compose the pill is a bar: the page's scroll edge effect

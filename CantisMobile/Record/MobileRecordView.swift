@@ -141,6 +141,10 @@ struct MobileRecordView: View {
                 masthead
                 rule
                 MobileRecordCapture(room: room, discWidth: discWidth(in: geometry))
+                if !recording, let sound = room.sound {
+                    MobileSoundTakeLine(sound: sound, issue: room.soundIssue, profile: room.studio.profile) { room.sound = nil }
+                        .transition(.opacity)
+                }
                 if !recording {
                     MobileRecordEarlier(room: room, shown: geometry.size.height > 760 ? 3 : 2, showAll: showRecordings)
                         .disabled(room.keeping || room.studio.active != nil)
@@ -153,7 +157,7 @@ struct MobileRecordView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     backLink("Record again", systemImage: nil) { room.recordAgain() }
                     MobileRecordRecordingPanel(room: room, recording: recording, focus: $editing)
-                    MobileRecordBriefPanel(room: room, focus: $editing)
+                    MobileRecordBriefPanel(room: room, focus: $editing, openModels: openModels)
                     if typeSize.isAccessibilitySize {
                         MobileRecordReimagineBar(room: room, openModels: openModels)
                             .padding(.top, 8)
@@ -216,7 +220,7 @@ struct MobileRecordView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 20) {
-                MobileRecordBriefPanel(room: room, focus: $editing)
+                MobileRecordBriefPanel(room: room, focus: $editing, openModels: openModels)
                 MobileRecordReimagineBar(room: room, openModels: openModels)
                 if let take = room.take {
                     MobileRecordTake(room: room, take: take, heroHeight: min(220, max(150, geometry.size.height * 0.22)),

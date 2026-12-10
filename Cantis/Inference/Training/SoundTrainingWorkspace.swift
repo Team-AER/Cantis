@@ -2,8 +2,9 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// A project can have one pending training job. Its manifest points to a complete
-/// immutable checkpoint, so interruption during replacement leaves an earlier step usable.
+/// A project can have one pending training job, for one model. Its manifest points to a complete
+/// immutable checkpoint, so interruption during replacement leaves an earlier step usable. The marker names the
+/// model it tunes, and a run only resumes for that model.
 final class SoundTrainingWorkspace {
     struct Job: Codable {
         let id: UUID
@@ -18,6 +19,10 @@ final class SoundTrainingWorkspace {
         var losses: [Float]?
         /// The name chosen for the version, kept through a pause and a relaunch.
         var versionName: String?
+        /// The built-in model the job tunes. Jobs paused before other models could be tuned were all Fast.
+        var model: DiTVariant?
+
+        var tunedModel: DiTVariant { model ?? .turbo }
     }
 
     let root: URL
@@ -81,9 +86,9 @@ final class SoundTrainingWorkspace {
 
     func begin(output: URL, recipe: String, steps: Int, exampleKeys: Set<String>, resume: Bool,
                learningRate: Double = SoundTrainingRecipe.defaultLearningRate, startingVersionID: UUID? = nil,
-               versionName: String? = nil) throws -> Job {
+               versionName: String? = nil, model: DiTVariant = .turbo) throws -> Job {
         if resume {
-            guard let job = Self.pending(output: output), job.recipe == recipe, job.totalSteps == steps else {
+            guard let job = Self.pending(output: output), job.tunedModel == model, job.recipe == recipe, job.totalSteps == steps else {
                 throw AdapterTrainingError.invalid("The recordings, captions, or model have changed. Start a new training run.")
             }
             if job.completedSteps > 0 && !fm.fileExists(atPath: checkpoint(job).path) {
@@ -94,7 +99,7 @@ final class SoundTrainingWorkspace {
         }
         let job = Job(id: UUID(), recipe: recipe, totalSteps: steps, seed: .random(in: .min ... .max), completedSteps: 0,
                       learningRate: learningRate, startingVersionID: startingVersionID, losses: [],
-                      versionName: versionName?.isEmpty == false ? versionName : nil)
+                      versionName: versionName?.isEmpty == false ? versionName : nil, model: model)
         try commit(job)
         prune(except: job, exampleKeys: exampleKeys)
         return job
@@ -104,7 +109,7 @@ final class SoundTrainingWorkspace {
         checkpoints.appendingPathComponent("\(job.id.uuidString)-\(job.completedSteps).safetensors")
     }
 
-    func record(_ trainer: TurboLoRATrainer, losses: [Float], job: inout Job) throws {
+    func record(_ trainer: SoundLoRATrainer, losses: [Float], job: inout Job) throws {
         guard trainer.completedSteps > job.completedSteps else { return }
         var next = job
         next.completedSteps = trainer.completedSteps

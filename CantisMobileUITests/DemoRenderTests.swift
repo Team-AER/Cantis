@@ -185,10 +185,13 @@ final class DemoRenderTests: XCTestCase {
         XCTAssertTrue(compose.waitForExistence(timeout: 10))
 
         // ⌘2 is Record, which opens the microphone (and its permission prompt), so the walk skips it.
+        let sounds = app.buttons["workspace-nav-Sounds"]
         app.typeKey("3", modifierFlags: .command)
-        XCTAssertTrue(waitForSelection(library), "⌘3 should open Library.")
+        XCTAssertTrue(waitForSelection(sounds), "⌘3 should open Sounds.")
         app.typeKey("4", modifierFlags: .command)
-        XCTAssertTrue(waitForSelection(mixNav), "⌘4 should open Mix.")
+        XCTAssertTrue(waitForSelection(library), "⌘4 should open Library.")
+        app.typeKey("5", modifierFlags: .command)
+        XCTAssertTrue(waitForSelection(mixNav), "⌘5 should open Mix.")
         XCTAssertTrue(app.buttons["Mix options"].waitForExistence(timeout: 5))
         app.typeKey("1", modifierFlags: .command)
         XCTAssertTrue(waitForSelection(compose), "⌘1 should open Compose.")
@@ -236,9 +239,9 @@ final class DemoRenderTests: XCTestCase {
         app.typeKey(XCUIKeyboardKey.space.rawValue, modifierFlags: [])
         XCTAssertTrue(waitForLabel(play, "Pause"), "Space should resume the take.")
         // Space keeps working from another destination.
-        app.typeKey("4", modifierFlags: .command)
+        app.typeKey("5", modifierFlags: .command)
         XCTAssertTrue(waitForSelection(mixNav))
-        app.typeKey("3", modifierFlags: .command)
+        app.typeKey("4", modifierFlags: .command)
         XCTAssertTrue(waitForSelection(library))
         app.typeKey(XCUIKeyboardKey.space.rawValue, modifierFlags: [])
         XCTAssertTrue(waitForLabel(play, "Play"))
@@ -341,6 +344,7 @@ final class DemoRenderTests: XCTestCase {
     /// Deletes a take from its Library context menu, confirming the dialog.
     private func deleteTake(_ title: String, in app: XCUIApplication) {
         let row = takeRow(title, in: app)
+        showLibraryList(in: app, finding: row)
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         reveal(row, in: app)
         row.press(forDuration: 1.2)
@@ -352,6 +356,16 @@ final class DemoRenderTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The deleted take should leave Library.")
+    }
+
+    /// Brings Library back to its list. Where the Library pane is too narrow for the list and a take's page side by side
+    /// (a phone, or iPad portrait beside the sidebar), opening a take pushes its page over the list, hiding the rows.
+    private func showLibraryList(in app: XCUIApplication, finding row: XCUIElement) {
+        guard !row.waitForExistence(timeout: 2) else { return }
+        let bar = app.navigationBars.firstMatch
+        let back = bar.buttons["BackButton"].exists ? bar.buttons["BackButton"] : bar.buttons.element(boundBy: 0)
+        XCTAssertTrue(back.waitForExistence(timeout: 3), "A take's page should lead back to the list.\n\(app.debugDescription)")
+        back.tap()
     }
 
     /// Closes a context menu by tapping beside it, as a person would. Taps a quiet spot outside an open context menu: the page's leading margin, or on iPad the empty stretch of the

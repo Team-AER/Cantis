@@ -323,7 +323,7 @@ final class ViewModelTests: XCTestCase {
         XCTAssertFalse(reopened.selectedCustomModelMissing)
     }
 
-    func testPersonalSoundKeepsPreviewOnTurboAndOnlyAttachesToAnExplicitTurboDraft() throws {
+    func testPersonalSoundStaysInTheDraftAcrossModelsAndPreviewKeepsItsModel() throws {
         let suite = "Cantis-tests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let adapter = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -339,7 +339,9 @@ final class ViewModelTests: XCTestCase {
         let preview = NativeInferenceEngine(settings: settings, turboPreviewDirectory: adapter.deletingLastPathComponent())
         XCTAssertEqual(preview.currentVariant, .turbo)
         XCTAssertNoThrow(try preview.selectSound(sound))
-        XCTAssertThrowsError(try engine.selectSound(sound))
+        XCTAssertNil(preview.draftSoundIssue)
+        XCTAssertNoThrow(try engine.selectSound(sound))
+        XCTAssertEqual(engine.draftSoundIssue, .notTuned(sound: "Piano", model: .sft))
         XCTAssertEqual(engine.currentVariant, .sft)
 
         XCTAssertTrue(engine.beginTraining())
@@ -347,10 +349,11 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(settings.ditVariant, .sft)
         engine.endTraining()
         XCTAssertTrue(settings.selectModel(.turbo, engine: engine))
-        XCTAssertNoThrow(try engine.selectSound(sound))
         XCTAssertEqual(engine.draftSound?.id, sound.id)
+        XCTAssertNil(engine.draftSoundIssue)
         XCTAssertTrue(settings.selectModel(.sft, engine: engine))
-        XCTAssertNil(engine.draftSound)
+        XCTAssertEqual(engine.draftSound?.id, sound.id)
+        XCTAssertEqual(engine.draftSoundIssue, .notTuned(sound: "Piano", model: .sft))
     }
 
     func testSettingsUnavailableExportFormatFallsBackToWAV() {

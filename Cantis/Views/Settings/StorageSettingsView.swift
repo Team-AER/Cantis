@@ -214,6 +214,7 @@ private struct StorageFormatDetails: View {
 private struct StorageUsageView: View {
     let storage: StorageCenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(SoundSync.self) private var sync: SoundSync?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -237,6 +238,12 @@ private struct StorageUsageView: View {
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
                       alignment: .leading, spacing: 6) {
                 ForEach(made) { item in legend(item) }
+            }
+            if let sync, sync.isEnabled, sync.cloud.sounds > 0 {
+                Label("Sound recordings and versions also take \(StorageMeter.format(sync.cloud.bytes)) of your iCloud storage. Turning off iCloud in Sounds keeps them on this Mac.",
+                      systemImage: "icloud")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Divider().overlay(StudioPalette.rule)
             ForEach(storage.models) { item in

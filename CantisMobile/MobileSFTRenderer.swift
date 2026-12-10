@@ -60,11 +60,49 @@ struct MobileSFTRenderer: Sendable {
     let profile: MobileRenderProfile
     let compute: MobileDecoderCompute
     let decoders: URL
+    /// A personal sound version made on the Mac for this profile's model. Its factors stay resident beside the
+    /// memory-mapped checkpoint. Guidance then runs a second unpaired pass, as the paired block has no adapter inputs.
+    var adapter: SoundAdapterChoice? = nil
+
+    init(files: MobileModelFiles, profile: MobileRenderProfile, compute: MobileDecoderCompute, decoders: URL,
+         adapter: SoundAdapterChoice? = nil) {
+        self.files = files
+        self.profile = profile
+        self.compute = compute
+        self.decoders = decoders
+        self.adapter = adapter
+    }
+
+    /// The checkpoint a version must have been made on.
+    var checkpoint: URL { files.model.appending(path: "dit/dit_weights.safetensors") }
+
+    /// Whether guidance uses the paired block, which can't apply a personal sound.
+    static func usesPairedGuidance(profile: MobileRenderProfile, adapter: SoundAdapterChoice?) -> Bool {
+        profile.variant.respectsCFG && adapter == nil
+    }
+
+    /// The installed checkpoint's identity when a version is used, after checking the version against it. The digest
+    /// is read once per checkpoint file and remembered by its size and date.
+    private func checkAdapter() async throws -> String {
+        guard let adapter else { return "" }
+        guard adapter.model == profile.variant else {
+            throw SoundAdapterError.wrongModel(sound: adapter.soundName, version: adapter.versionName,
+                                               madeFor: adapter.model, render: profile.variant)
+        }
+        guard FileManager.default.fileExists(atPath: adapter.url.path) else {
+            throw SoundAdapterError.unavailable(sound: adapter.soundName, version: adapter.versionName)
+        }
+        let identity = try await ModelIdentity.identity(of: checkpoint)
+        try adapter.check(baseIdentity: identity)
+        return identity
+    }
 
     func render(_ request: GenerationParameters, preset: MobilePreset, to destination: URL, format: TakeAudioFormat,
                 onSpecialization: (@Sendable (DecoderSpecialization) async -> Void)? = nil,
                 progress: @escaping @Sendable (GenerationProgress) async -> Void) async throws {
         try Task.checkCancellation()
+        if adapter != nil { await progress(.preparing(message: "Checking your sound")) }
+        let identity = try await checkAdapter()
         await progress(.preparing(message: "Encoding prompt"))
         try Task.checkCancellation()
         let encoded = try await encode(request)
@@ -87,8 +125,8 @@ struct MobileSFTRenderer: Sendable {
         await progress(.preparing(message: "Loading denoiser"))
         try Task.checkCancellation()
         var latents = try await denoise(request, preset: preset, source: source, context: context,
-                                        conditioning: conditioning, release: release, onSpecialization: onSpecialization,
-                                        progress: progress)
+                                        conditioning: conditioning, release: release, identity: identity,
+                                        onSpecialization: onSpecialization, progress: progress)
         // A take from a clip is as long as the clip: the silence that filled the slot isn't decoded.
         if let frames = audio.sourceFrames { latents = Array(latents.prefix(frames * MobileAudioGeometry.latentWidth)) }
         try Task.checkCancellation()
@@ -210,14 +248,19 @@ struct MobileSFTRenderer: Sendable {
     }
 
     private func denoise(_ request: GenerationParameters, preset: MobilePreset, source: [Float], context: [Float],
-                         conditioning: ([Float], [Float]?), release: CoreAIRenderSteps.CoverRelease?,
+                         conditioning: ([Float], [Float]?), release: CoreAIRenderSteps.CoverRelease?, identity: String,
                          onSpecialization: (@Sendable (DecoderSpecialization) async -> Void)?,
                          progress: @escaping @Sendable (GenerationProgress) async -> Void) async throws -> [Float] {
-        let decoder = try await CoreAIDecoder(packageURL: decoders.appending(path: "\(preset.rawValue)s"),
-                                             weightsURL: files.model.appending(path: "dit/dit_weights.safetensors"),
-                                             baseIdentity: "", blockExecution: compute == .gpu ? .mappedGPU : .mappedCPU,
-                                             pairedGuidance: profile.variant.respectsCFG,
-                                             onSpecialization: onSpecialization)
+        let load = {
+            try await CoreAIDecoder(packageURL: decoders.appending(path: "\(preset.rawValue)s"),
+                                    weightsURL: checkpoint, adapterURL: adapter?.url, adapterModel: profile.variant,
+                                    baseIdentity: identity, blockExecution: compute == .gpu ? .mappedGPU : .mappedCPU,
+                                    pairedGuidance: Self.usesPairedGuidance(profile: profile, adapter: adapter),
+                                    onSpecialization: onSpecialization)
+        }
+        // A version the decoder can't use is reported as the sound's problem, with its names.
+        let decoder: CoreAIDecoder
+        if let adapter { decoder = try await adapter.binding(load) } else { decoder = try await load() }
         return try await CoreAIRenderSteps.sample(request, variant: profile.variant, decoder: decoder, source: source, context: context,
                                                   conditioning: conditioning, release: release, progress: progress)
     }

@@ -11,6 +11,8 @@ struct SoundVersionActions {
     var delete: (SoundVersion) -> Void
     var continueFrom: (SoundVersion) -> Void
     var reveal: (SoundVersion) -> Void
+    /// Fetch a version that's in iCloud and not on this Mac, or try a failed transfer again.
+    var download: (SoundVersion) -> Void = { _ in }
 }
 
 /// One pressing on the shelf. Easy studio shows its name, date, length of training and the Use
@@ -29,10 +31,19 @@ struct SoundVersionRow: View {
     let marks: Namespace.ID
     let actions: SoundVersionActions
     let requestDelete: () -> Void
+    /// Shows the model beside the version when the sound is tuned for more than one, and names "Make active" by it.
+    var showsModel = true
+    var multipleModels = false
+    /// Where the version's file stands with iCloud, while sync is on.
+    var cloud: SoundCloudBadge? = nil
+    /// The version just came from another device: its record slides out of the jacket and the row is lit.
+    var arrived = false
 
     @Environment(SettingsViewModel.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+    /// How far the record still sits inside the jacket, in jacket widths, as an arrival pulls it out.
+    @State private var tucked: CGFloat = 0
     #if DEBUG
     @Environment(\.studioDemoKey) private var demoKey
     #endif
@@ -49,14 +60,27 @@ struct SoundVersionRow: View {
                     Text(version.name).font(.headline).lineLimit(1).truncationMode(.tail)
                     if isActive {
                         VersionMark(title: "Active", systemImage: "smallcircle.filled.circle", tint: StudioPalette.ink)
-                            .shelfMark("active", in: marks, travels: !reduceMotion)
+                            .shelfMark("active-\(version.modelName)", in: marks, travels: !reduceMotion)
                     }
                     if inDraft {
                         VersionMark(title: "In draft", systemImage: "waveform", tint: StudioPalette.pink)
                             .shelfMark("draft", in: marks, travels: !reduceMotion)
                     }
                 }
-                Text(details(advanced: advanced)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                detailLine(advanced: advanced)
+                if version.isForUnknownModel {
+                    // A newer Cantis tuned it for a model this one doesn't have: it stays, syncs and can be exported.
+                    Text("Made for a model this version of Cantis doesn’t know. Update Cantis to use it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if arrived {
+                    Text("Arrived from another device just now").font(.caption).foregroundStyle(StudioPalette.ink)
+                        .transition(.opacity)
+                } else if let cloud, cloud != .inCloud, cloud != .onlyHere {
+                    // Settled files say so with a small cloud on the line above; files on the move get their own line.
+                    SoundCloudLabel(badge: cloud, download: downloadAction(cloud))
+                }
                 if advanced, !version.note.isEmpty {
                     Text(version.note).font(.caption).italic().foregroundStyle(.secondary).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -74,7 +98,7 @@ struct SoundVersionRow: View {
                 }
                 .help(LossSparkline.help)
             }
-            if !inDraft {
+            if !inDraft, !version.isForUnknownModel {
                 Button("Use in draft", systemImage: "waveform") { actions.use(version) }
                     .buttonStyle(.studioSecondary)
                     .disabled(!canListen)
@@ -90,7 +114,14 @@ struct SoundVersionRow: View {
         .padding(.vertical, 9).padding(.horizontal, 10)
         .background {
             RoundedRectangle(cornerRadius: 8)
-                .fill(StudioPalette.ink.opacity(arrival.isFresh(version.id) ? 0.13 : 0))
+                .fill(StudioPalette.ink.opacity(arrival.isFresh(version.id) || arrived ? 0.13 : 0))
+        }
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.settle, value: arrived)
+        .onChange(of: arrived, initial: true) { _, now in
+            guard now, !reduceMotion else { return }
+            // The record starts inside the jacket and is drawn out, as a new pressing comes off the post.
+            tucked = -0.62
+            withAnimation(StudioMotion.recordOut.delay(0.15)) { tucked = 0 }
         }
         .contentShape(.rect)
         .onHover { hovered = $0 }
@@ -101,7 +132,7 @@ struct SoundVersionRow: View {
         .contextMenu { menu(advanced: advanced) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityTitle)
-        .accessibilityAction(named: "Use in draft") { if canListen { actions.use(version) } }
+        .accessibilityAction(named: "Use in draft") { if canListen, !version.isForUnknownModel { actions.use(version) } }
         .accessibilityAction(named: "Rename") { if editable { actions.edit(version, .name) } }
     }
 
@@ -115,12 +146,39 @@ struct SoundVersionRow: View {
                     .frame(width: Self.sleeveHeight, height: Self.sleeveHeight)
             } else {
                 SoundVersionSleeve(soundName: soundName, number: version.number, active: isActive,
-                                   hovered: hovered, turning: inDraft)
+                                   hovered: hovered, turning: inDraft || arrived,
+                                   recordCentre: tucked == 0 ? nil : (isActive ? SoundVersionSleeve.activeCentre : SoundVersionSleeve.restingCentre) + tucked)
             }
         }
         .frame(width: Self.sleeveHeight * SoundVersionSleeve.aspect, height: Self.sleeveHeight, alignment: .leading)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SoundShelfArrival.space)) } action: { frame in
             if arrival.isArriving(version.id) { arrival.destination = frame }
+        }
+    }
+
+    private func downloadAction(_ badge: SoundCloudBadge) -> (() -> Void)? {
+        switch badge {
+        case _ where badge.canDownload: { actions.download(version) }
+        default: nil
+        }
+    }
+
+    /// The model in the primary ink, then the date and training in grey: "Detailed · Dec 8 · 80 updates".
+    private func detailLine(advanced: Bool) -> some View {
+        let rest = details(advanced: advanced)
+        // A version for an unknown model says so on the line below instead.
+        let text = if showsModel, let model = version.knownModel {
+            Text("\(Text(model.plainName).foregroundStyle(Color.primary.opacity(0.82)).fontWeight(.medium)) · \(rest)")
+        } else {
+            Text(rest)
+        }
+        return HStack(spacing: 6) {
+            text.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if cloud == .inCloud {
+                Image(systemName: "icloud").font(.caption2).foregroundStyle(.tertiary)
+                    .help("In iCloud").accessibilityHidden(true)
+                    .transition(.opacity)
+            }
         }
     }
 
@@ -136,24 +194,34 @@ struct SoundVersionRow: View {
     }
 
     private var accessibilityTitle: String {
-        var parts = [version.name]
-        if isActive { parts.append("active") }
+        var parts = [version.name, version.knownModel.map { "tuned for \($0.plainName)" }
+                     ?? "made for a model this version of Cantis doesn’t know"]
+        if isActive, let model = version.knownModel { parts.append(multipleModels ? "active for \(model.plainName)" : "active") }
         if inDraft { parts.append("in draft") }
         parts.append(details(advanced: settings.advancedStudio))
+        if let cloud { parts.append(cloud.title) }
         if settings.advancedStudio, version.lossCurve.count > 1 { parts.append("loss " + LossSparkline.summary(version.lossCurve).lowercased()) }
         return parts.joined(separator: ", ")
     }
 
     @ViewBuilder private func menu(advanced: Bool) -> some View {
-        Button(inDraft ? "In draft" : "Use in draft", systemImage: "waveform") { actions.use(version) }
-            .disabled(!canListen || inDraft)
-        Button("Compare…", systemImage: "headphones") { actions.compare(version) }
-            .disabled(!canListen)
-        if advanced {
-            Button("Make active", systemImage: "smallcircle.filled.circle") { actions.makeActive(version) }
-                .disabled(isActive || !editable)
-            Button("Continue training from here", systemImage: "arrow.trianglehead.branch") { actions.continueFrom(version) }
-                .disabled(!editable)
+        // A version for a model this build doesn't know can't be heard, made active or tuned further here.
+        if let model = version.knownModel {
+            Button(inDraft ? "In draft" : "Use in draft", systemImage: "waveform") { actions.use(version) }
+                .disabled(!canListen || inDraft)
+            Button("Compare…", systemImage: "headphones") { actions.compare(version) }
+                .disabled(!canListen)
+            Button(multipleModels ? "Make active for \(model.plainName)" : "Make active", systemImage: "smallcircle.filled.circle") {
+                actions.makeActive(version)
+            }
+            .disabled(isActive || !editable)
+            if advanced {
+                Button("Continue tuning from here", systemImage: "arrow.trianglehead.branch") { actions.continueFrom(version) }
+                    .disabled(!editable)
+            }
+        }
+        if let cloud, downloadAction(cloud) != nil {
+            Button("Download to this Mac", systemImage: "icloud.and.arrow.down") { actions.download(version) }
         }
         Divider()
         Button("Rename…", systemImage: "pencil") { actions.edit(version, .name) }.disabled(!editable)

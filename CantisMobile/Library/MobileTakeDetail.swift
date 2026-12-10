@@ -626,6 +626,9 @@ struct MobileTakeDetail: View {
                     LabeledContent("Style", value: tags.joined(separator: ", "))
                 }
                 LabeledContent("Seed", value: run.seed.formatted(.number.grouping(.never)))
+                if let sound = run.soundName {
+                    LabeledContent("Sound", value: run.soundVersionName.map { "\(sound), \($0)" } ?? sound)
+                }
             }
             if !run.lyrics.isEmpty {
                 Section("Lyrics") { Text(run.lyrics).textSelection(.enabled) }

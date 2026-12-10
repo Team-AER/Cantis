@@ -17,5 +17,21 @@
     <!-- Outbound network: required to download model weights from HuggingFace -->
     <key>com.apple.security.network.client</key>
     <true/>
+
+    <!-- iCloud: personal sounds sync through the musician's own private CloudKit database once they turn it on.
+         One container is shared with the iPhone and iPad app. -->
+    <key>com.apple.developer.icloud-container-identifiers</key>
+    <array>
+        <string>iCloud.app.aer.cantis</string>
+    </array>
+    <key>com.apple.developer.icloud-services</key>
+    <array>
+        <string>CloudKit</string>
+    </array>
+
+    <!-- Push notifications: CKSyncEngine hears of changes made on the musician's other devices.
+         Xcode switches this to production when it signs for distribution. -->
+    <key>com.apple.developer.aps-environment</key>
+    <string>development</string>
 </dict>
 </plist>

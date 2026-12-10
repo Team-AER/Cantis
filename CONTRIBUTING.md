@@ -24,6 +24,8 @@ Thanks for contributing.
    ```
    This is the slice CI runs on pull requests. It skips the MLX integration suites, which need local Metal: run those from Xcode when touching `Cantis/Inference/`.
 
+You don't need the project's Apple Developer team. Builds without it run fully, except that iCloud sync of personal sounds reports it isn't available in this build ([building without the signing team](docs/DEVELOPMENT.md#without-the-projects-signing-team)).
+
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the full development guide, troubleshooting, and project structure.
 
 ## Branch and Commit Conventions

@@ -58,7 +58,7 @@ struct MixGenerationSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 if draft.mode != .instrumentLayer, let sound = engine.draftSound {
-                    let named = [sound.name, sound.versionName].compactMap(\.self).joined(separator: " · ")
+                    let named = [sound.name, sound.version(for: engine.currentVariant)?.name].compactMap(\.self).joined(separator: " · ")
                     Label(named, systemImage: "opticaldisc")
                         .font(.callout).accessibilityLabel("Personal sound: \(named)")
                 }

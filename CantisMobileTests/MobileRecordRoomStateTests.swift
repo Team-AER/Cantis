@@ -324,8 +324,9 @@ final class MobileRecordRoomStateTests: XCTestCase {
     func testTheRenderStripLeadsBackToThePageThatStartedIt() {
         XCTAssertEqual(MobileSection(origin: .record), .record)
         XCTAssertEqual(MobileSection(origin: .compose), .compose)
-        XCTAssertEqual(MobileSection.tabs(wide: false), [.compose, .record, .library, .mix])
-        XCTAssertEqual(MobileSection.pages, [.compose, .record, .library, .mix])
+        XCTAssertEqual(MobileSection.tabs(wide: false), [.compose, .record, .sounds, .library, .mix])
+        XCTAssertEqual(MobileSection.pages, [.compose, .record, .sounds, .library, .mix])
+        XCTAssertEqual(MobileSection.tabs(wide: true).last, .models, "Models stays at the foot of the sidebar.")
     }
 
     func testTimeLeftIsOnlyGuessedOnceTheRenderHasSaidEnough() {

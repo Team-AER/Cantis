@@ -9,6 +9,9 @@ struct MobileRecordBriefPanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MobileIntelligence.self) private var intelligence: MobileIntelligence?
+    @Environment(MobileSoundShelf.self) private var shelf: MobileSoundShelf?
+    @State private var pickingSound = false
+    let openModels: () -> Void
 
     /// The room's own listener, offered where Apple Intelligence is, as Compose offers "From the clip".
     private var clip: ClipLyricsListener? { intelligence == nil ? nil : room.lyricsListener }
@@ -20,12 +23,34 @@ struct MobileRecordBriefPanel: View {
             MobileStyleTagEditor(tags: $room.brief.tags, pending: $room.pendingTag, focus: focus,
                                  commit: room.commitPendingTag)
             follow
+            sound
             lyrics
         }
         // As Compose's form, the brief rests while any take renders: speech recognition beside a render could push
         // memory past its limit.
         .disabled(room.studio.active != nil)
         .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.quick, value: clipState)
+        .animation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.layout, value: room.sound?.id)
+        .sheet(isPresented: $pickingSound) {
+            if let shelf {
+                MobileSoundPicker(shelf: shelf, current: room.sound?.id) { room.sound = shelf.selection($0) }
+            }
+        }
+    }
+
+    /// The personal sound the take renders in, chosen here or with Use in Record.
+    @ViewBuilder private var sound: some View {
+        if let shelf, let selected = room.sound {
+            let studio = room.studio
+            MobileSoundInUse(shelf: shelf, sound: selected, issue: room.soundIssue, profile: studio.profile,
+                             turboInstalled: studio.turboInstalled, installed: studio.isInstalled,
+                             choose: { pickingSound = true }, remove: { room.sound = nil },
+                             setProfile: { studio.profile = $0 }, openModels: openModels)
+                .transition(.opacity)
+        } else if let shelf, !shelf.usable.isEmpty {
+            MobileSoundOffer { pickingSound = true }
+                .transition(.opacity)
+        }
     }
 
     private var briefCard: some View {

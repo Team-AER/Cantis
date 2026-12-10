@@ -5,9 +5,36 @@ import Foundation
 /// Serializes per-project manifest commits and keeps potentially large audio I/O off the UI actor.
 actor SoundLibraryStore {
     let root: URL
-    private let files = FileManager.default
+    let files = FileManager.default
+    private var changeContinuation: AsyncStream<Change>.Continuation?
 
     init(root: URL = FileUtilities.appSupportDirectory.appendingPathComponent("Sounds")) { self.root = root }
+
+    /// What a commit changed, for iCloud sync. `sound` covers anything in the sound's manifest, including its clips
+    /// and versions; `deleted` is sent once the whole sound has been detached.
+    enum Change: Sendable, Equatable {
+        case sound(UUID)
+        case deleted(UUID)
+    }
+
+    /// Every manifest commit and sound deletion, in order, from now on. A store has one listener: a second call
+    /// finishes the first stream. Used by `SoundSyncEngine`, which reads the changed sound itself.
+    func changes() -> AsyncStream<Change> {
+        changeContinuation?.finish()
+        let (stream, continuation) = AsyncStream.makeStream(of: Change.self)
+        changeContinuation = continuation
+        announcedChanges = 0
+        return stream
+    }
+
+    /// How many changes have gone to the listener, so it can tell when it has caught up.
+    private(set) var announcedChanges = 0
+
+    func announce(_ change: Change) {
+        guard let changeContinuation else { return }
+        changeContinuation.yield(change)
+        announcedChanges += 1
+    }
 
     nonisolated func directory(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString) }
     nonisolated func adapterDirectory(_ id: UUID) -> URL { directory(id).appendingPathComponent("Adapter") }
@@ -22,6 +49,8 @@ actor SoundLibraryStore {
     struct Listing: Sendable {
         var projects: [SoundProject] = []
         var issues: [String] = []
+        /// Sounds whose folder is here but whose manifest couldn't be read. Sync treats them as unknown, never as deleted.
+        var unreadable: Set<UUID> = []
     }
 
     func list() throws -> Listing {
@@ -29,7 +58,9 @@ actor SoundLibraryStore {
         var listing = Listing()
         for folder in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
             let name = folder.lastPathComponent
-            if name.hasPrefix(".deleting-"), UUID(uuidString: String(name.dropFirst(".deleting-".count))) != nil {
+            // A sound half-deleted, or half-arrived from iCloud, when the app stopped.
+            if let prefix = [".deleting-", ".arriving-"].first(where: name.hasPrefix),
+               UUID(uuidString: String(name.dropFirst(prefix.count))) != nil {
                 do { try files.removeItem(at: folder) }
                 catch { listing.issues.append("Couldn’t finish deleting a sound: \(error.localizedDescription)") }
                 continue
@@ -45,7 +76,10 @@ actor SoundLibraryStore {
                 listing.projects.append(sound)
                 do { try discardUncommittedCopies(in: sound) }
                 catch { listing.issues.append("Couldn’t clean up unfinished imports for \(sound.name): \(error.localizedDescription)") }
-            } catch { listing.issues.append("Couldn’t open sound \(id.uuidString.prefix(8)): \(error.localizedDescription)") }
+            } catch {
+                listing.unreadable.insert(id)
+                listing.issues.append("Couldn’t open sound \(id.uuidString.prefix(8)): \(error.localizedDescription)")
+            }
         }
         listing.projects.sort { $0.updatedAt > $1.updatedAt }
         return listing
@@ -84,14 +118,25 @@ actor SoundLibraryStore {
         if files.fileExists(atPath: projectFolder.path) {
             let properties = try projectFolder.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
             guard properties.isSymbolicLink != true, properties.isDirectory == true else { throw LibraryError.invalidProject }
-            let lease = try SoundTrainingWorkspace(output: adapterDirectory(id))
-            try withExtendedLifetime(lease) {
+            try withTrainingLease(id) {
                 try files.moveItem(at: projectFolder, to: deleted)
             }
+            announce(.deleted(id))
         }
         // The rename committed the deletion. Any cleanup failure is reported by
         // list(), which retries without reintroducing a partially deleted project.
         if files.fileExists(atPath: deleted.path) { try? files.removeItem(at: deleted) }
+    }
+
+    /// Run `body` holding the sound's training lock, so a running job never loses the files it reads. Training runs
+    /// only on the Mac; iPhone and iPad have no job to wait for.
+    func withTrainingLease<T>(_ id: UUID, _ body: () throws -> T) throws -> T {
+        #if os(macOS)
+        let lease = try SoundTrainingWorkspace(output: adapterDirectory(id))
+        return try withExtendedLifetime(lease) { try body() }
+        #else
+        return try body()
+        #endif
     }
 
     /// Each successfully copied recording receives its own commit. A bad file does not undo prior imports.
@@ -180,7 +225,7 @@ actor SoundLibraryStore {
     /// Write the name and note into the version's file too, so an older build or a lost manifest
     /// still finds them. The manifest is the record; this copy is best effort. Only the header is
     /// rewritten and the file is replaced atomically, so a renderer holding the old file is unaffected.
-    private func relabel(_ version: SoundVersion, in id: UUID) {
+    func relabel(_ version: SoundVersion, in id: UUID) {
         let url = versionURL(version.id, in: id)
         try? SoundVersionArchive.copy(url, to: url, adding: SoundVersionArchive.labelMetadata(for: version))
     }
@@ -197,24 +242,31 @@ actor SoundLibraryStore {
     /// never bring the version back to the shelf.
     @discardableResult
     func deleteVersion(_ versionID: UUID, from id: UUID) throws -> SoundProject {
-        let lease = try SoundTrainingWorkspace(output: adapterDirectory(id))
-        return try withExtendedLifetime(lease) {
+        try withTrainingLease(id) {
             var value = try project(id)
             guard let index = value.versions.firstIndex(where: { $0.id == versionID }) else { throw LibraryError.missingVersion }
             let file = versionURL(versionID, in: id)
             let detached = versionsDirectory(id).appendingPathComponent(".deleting-" + file.lastPathComponent)
             let moved = files.fileExists(atPath: file.path)
             if moved { try files.moveItem(at: file, to: detached) }
-            value.versions.remove(at: index)
-            if value.activeVersionID == versionID { value.activeVersionID = value.versions.first?.id }
+            let removed = value.versions.remove(at: index)
+            if value.activeVersionIDs[removed.model.rawValue] == versionID { value.activeVersionIDs[removed.model.rawValue] = nil }
+            if value.activeVersionID == versionID {
+                // Offer the same model's next version first, and never change another model's chosen active version.
+                let next = value.activeVersion(for: removed.model)
+                    ?? value.versions.lazy.compactMap { value.activeVersion(for: $0.model) }.first
+                value.activeVersionID = next?.id
+            }
             do { try commit(value) }
             catch {
                 if moved { try? files.moveItem(at: detached, to: file) }
                 throw error
             }
             if moved { try? files.removeItem(at: detached) }
+            #if os(macOS)
             // A job marker that published this version must not come back as a paused run.
             SoundTrainingWorkspace.discardJob(publishing: versionID, output: adapterDirectory(id))
+            #endif
             return value
         }
     }
@@ -322,16 +374,20 @@ actor SoundLibraryStore {
             value.versions.append(version)
             changed = true
         }
-        let present = value.versions.filter { files.fileExists(atPath: versionURL($0.id, in: project.id).path) }
+        // A version whose file is in iCloud but not on this device stays on the shelf, ready to download.
+        let inCloud = deviceState(project.id).cloudFiles
+        let present = value.versions.filter { inCloud.contains($0.id) || files.fileExists(atPath: versionURL($0.id, in: project.id).path) }
         if present.count != value.versions.count {
             let lost = value.versions.count - present.count
-            issues.append((lost == 1 ? "A version" : "\(lost) versions") + " of \(project.name) went missing from this Mac and left the shelf.")
+            issues.append((lost == 1 ? "A version" : "\(lost) versions") + " of \(project.name) went missing from this device and left the shelf.")
             value.versions = present
             changed = true
         }
         value.versions.sort { $0.number > $1.number }
-        if value.version(value.activeVersionID) == nil, value.activeVersionID != value.versions.first?.id {
-            value.activeVersionID = value.versions.first?.id
+        // An active choice naming a version that isn't here yet may be on its way from iCloud: the accessors fall
+        // back to the newest version meanwhile. Only a sound with no choice at all gets one.
+        if value.activeVersionID == nil, let newest = value.versions.first?.id {
+            value.activeVersionID = newest
             changed = true
         }
         // Housekeeping is not an edit, so the library's order stays as the musician left it.
@@ -340,7 +396,7 @@ actor SoundLibraryStore {
     }
 
     /// Give a version its press number and, without a chosen name, the default "Version N".
-    private static func press(_ version: inout SoundVersion, in project: inout SoundProject) {
+    static func press(_ version: inout SoundVersion, in project: inout SoundProject) {
         if version.number <= 0 { version.number = project.nextVersionNumber }
         project.pressings = max(project.pressings, version.number)
         if version.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -348,11 +404,12 @@ actor SoundLibraryStore {
         }
     }
 
-    private func commit(_ value: SoundProject, touch: Bool = true) throws {
+    func commit(_ value: SoundProject, touch: Bool = true) throws {
         var latest = value
         if touch { latest.updatedAt = .now }
         let data = try JSONEncoder().encode(latest)
         try data.write(to: directory(value.id).appendingPathComponent("project.json"), options: .atomic)
+        announce(.sound(value.id))
     }
 
     private func copyRecording(_ url: URL, into project: SoundProject) throws -> SoundSourceClip {
@@ -366,24 +423,35 @@ actor SoundLibraryStore {
         let destination = directory(project.id).appendingPathComponent("Clips").appendingPathComponent(name)
         do {
             try files.copyItem(at: source, to: destination)
-            guard let reader = try? AVAudioFile(forReading: destination),
-                  reader.length > 0, reader.processingFormat.channelCount > 0, reader.processingFormat.sampleRate > 0
-            else { throw LibraryError.invalidAudio }
-            let probeLength = AVAudioFrameCount(min(reader.length, 1024))
-            guard let probe = AVAudioPCMBuffer(pcmFormat: reader.processingFormat, frameCapacity: probeLength) else { throw LibraryError.invalidAudio }
-            try reader.read(into: probe, frameCount: probeLength)
-            guard probe.frameLength > 0 else { throw LibraryError.invalidAudio }
-            let duration = Double(reader.length) / reader.processingFormat.sampleRate
-            guard duration.isFinite && duration > 0 else { throw LibraryError.invalidAudio }
-            let handle = try FileHandle(forReadingFrom: destination)
-            defer { try? handle.close() }
-            var digest = SHA256()
-            while let bytes = try handle.read(upToCount: 1024 * 1024), !bytes.isEmpty { digest.update(data: bytes) }
-            let checksum = digest.finalize().map { String(format: "%02x", $0) }.joined()
+            let duration = try Self.audioDuration(of: destination)
+            let checksum = try Self.sha256(of: destination)
             guard !project.clips.contains(where: { $0.checksum == checksum }) else { throw LibraryError.duplicate }
             return SoundSourceClip(id: clipID, originalName: url.lastPathComponent, fileExtension: ext, duration: duration,
                                    checksum: checksum, caption: "", role: .training)
         } catch { try? files.removeItem(at: destination); throw error }
+    }
+
+    /// The length of a readable audio file. Its first frames are decoded, so a file that only looks like audio fails.
+    static func audioDuration(of url: URL) throws -> TimeInterval {
+        guard let reader = try? AVAudioFile(forReading: url),
+              reader.length > 0, reader.processingFormat.channelCount > 0, reader.processingFormat.sampleRate > 0
+        else { throw LibraryError.invalidAudio }
+        let probeLength = AVAudioFrameCount(min(reader.length, 1024))
+        guard let probe = AVAudioPCMBuffer(pcmFormat: reader.processingFormat, frameCapacity: probeLength) else { throw LibraryError.invalidAudio }
+        try reader.read(into: probe, frameCount: probeLength)
+        guard probe.frameLength > 0 else { throw LibraryError.invalidAudio }
+        let duration = Double(reader.length) / reader.processingFormat.sampleRate
+        guard duration.isFinite && duration > 0 else { throw LibraryError.invalidAudio }
+        return duration
+    }
+
+    /// A file's SHA-256 as lower-case hex, read a megabyte at a time.
+    static func sha256(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var digest = SHA256()
+        while let bytes = try handle.read(upToCount: 1024 * 1024), !bytes.isEmpty { digest.update(data: bytes) }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// A process can exit between the file operation and the atomic manifest commit.
@@ -401,19 +469,19 @@ actor SoundLibraryStore {
         }
     }
 
-    private static func cleanName(_ name: String) throws -> String {
+    static func cleanName(_ name: String) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LibraryError.emptyName }
         return trimmed
     }
 
-    private static func safeExtension(_ name: String) -> String {
+    static func safeExtension(_ name: String) -> String {
         let lowered = name.lowercased()
         return lowered.count <= 12 && lowered.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) ? lowered : ""
     }
 
-    private enum LibraryError: LocalizedError {
-        case emptyName, invalidProject, invalidAudio, invalidExcerpt, duplicate, missingClip, missingVersion
+    enum LibraryError: LocalizedError {
+        case emptyName, invalidProject, invalidAudio, invalidExcerpt, duplicate, missingClip, missingVersion, notInCloud
         var errorDescription: String? {
             switch self {
             case .emptyName: "Enter a name for your sound."
@@ -423,6 +491,7 @@ actor SoundLibraryStore {
             case .duplicate: "This recording is already in the sound."
             case .missingClip: "This clip has already been removed."
             case .missingVersion: "This version is no longer on the shelf."
+            case .notInCloud: "This file is only on this device, so it can’t be removed from it."
             }
         }
     }

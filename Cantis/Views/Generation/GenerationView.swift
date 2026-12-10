@@ -47,6 +47,7 @@ struct GenerationView: View {
             if let sound = engine.draftSound {
                 DraftSoundCard(sound: sound)
             }
+            DraftSoundNotice()
             CompositionBrief(action: action, showSetup: showSetup, status: AnyView(status))
             if let modelError {
                 Label(modelError, systemImage: "exclamationmark.circle")

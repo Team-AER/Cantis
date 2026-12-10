@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 enum SoundSheet: Identifiable {
-    case new, rename(SoundProject), edit(UUID, SoundSourceClip), compare(SoundProject, SoundVersion?), setup
+    case new, rename(SoundProject), edit(UUID, SoundSourceClip), compare(SoundProject, SoundVersion?), setup(DiTVariant)
     case version(SoundProject, SoundVersion, SoundVersionEditSheet.Focus)
 
     var id: String {
@@ -11,7 +11,7 @@ enum SoundSheet: Identifiable {
         case .rename(let sound): "rename-\(sound.id)"
         case .edit(_, let clip): "edit-\(clip.id)"
         case .compare(let sound, let version): "compare-\(sound.id)-\(version?.id.uuidString ?? "")"
-        case .setup: "setup"
+        case .setup(let model): "setup-\(model.rawValue)"
         case .version(_, let version, let focus): "version-\(version.id)-\(focus)"
         }
     }

@@ -33,9 +33,23 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     }
 }
 
+/// A request, from Compose or Record, to tune a sound for a model: Sounds opens the sound with that model chosen.
+struct SoundTuningRequest: Equatable {
+    let sound: UUID
+    let model: DiTVariant
+}
+
 @MainActor
 @Observable
 final class SidebarViewModel {
+    /// Taken by the Sounds page when it next appears.
+    var soundTuning: SoundTuningRequest?
+
+    func tune(_ sound: UUID, for model: DiTVariant) {
+        soundTuning = SoundTuningRequest(sound: sound, model: model)
+        selectedSection = .soundLibrary
+    }
+
     @ObservationIgnored var hasLibraryActivity: () -> Bool = { false }
     private var expanded = false
     private var playerOrigin: SidebarSection?

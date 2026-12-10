@@ -23,6 +23,9 @@ enum GenerationState: Equatable {
 @MainActor
 @Observable
 final class GenerationViewModel {
+    /// Why the draft's personal sound left it, when that happened without the musician (deleted on another device,
+    /// say). Shown where the sound's card was until dismissed or another sound joins.
+    var soundNotice: String?
     var prompt = "" {
         didSet {
             // Any edit other than the typing itself stops it where it stands.
@@ -89,6 +92,8 @@ final class GenerationViewModel {
     var missingInput: String? {
         if let hint = engine.busyHint { return hint }
         if (typingBrief ?? prompt).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Describe your music to get started." }
+        // A draft's sound that can't take part stops the render rather than leaving the sound out.
+        if mode != .instrumentLayer, let issue = engine.draftSoundBlocker { return issue.localizedDescription }
         if mode.requiresSourceAudio && sourceAudioURL == nil { return "Choose a source clip." }
         if mode.requiresReferAudio && referAudioURL == nil { return "Choose a reference clip." }
         if mode.requiresSourceAudio && sourceDuration == nil { return "Choose a readable audio file." }

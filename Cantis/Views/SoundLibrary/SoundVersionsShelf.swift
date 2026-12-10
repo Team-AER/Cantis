@@ -5,13 +5,16 @@ import UniformTypeIdentifiers
 struct SoundVersionsShelf: View {
     let project: SoundProject
     let arrival: SoundShelfArrival
-    /// Whether the Turbo pack is ready to render with a version.
-    let canListen: Bool
+    /// Whether a version made for a model can be heard on this Mac: the model and its pack are ready.
+    let canListen: (DiTVariant) -> Bool
     let editable: Bool
     let actions: SoundVersionActions
+    /// Versions that just came from another device, greeted once.
+    var arrived: Set<UUID> = []
 
     @Environment(SettingsViewModel.self) private var settings
     @Environment(NativeInferenceEngine.self) private var engine
+    @Environment(SoundSync.self) private var sync: SoundSync?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var marks
     @State private var deletion: SoundVersion?
@@ -20,9 +23,11 @@ struct SoundVersionsShelf: View {
 
     var body: some View {
         let versions = shelved
-        let active = arrival.activeID(in: project)
-        let draftVersion = engine.draftSound?.id == project.id ? engine.draftSound?.versionID : nil
+        let models = project.tunedModelsInOrder
+        let actives = Dictionary(uniqueKeysWithValues: models.map { ($0, arrival.activeID(in: project, model: $0)) })
+        let draftVersion = draftVersionID
         let lossRange = LossSparkline.sharedRange(project.versions)
+        let hearable = models.filter(canListen)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 StudioSectionTitle("Versions")
@@ -36,13 +41,19 @@ struct SoundVersionsShelf: View {
                         .buttonStyle(.borderless).disabled(!editable)
                         .help("Add a version exported from Cantis")
                 }
-                if let version = project.version(active) ?? versions.first, canListen {
+                if let model = hearable.first(where: { $0 == engine.currentVariant }) ?? hearable.first,
+                   let version = project.version(actives[model] ?? nil) ?? project.versions(for: model).first {
                     Button("Compare takes…", systemImage: "headphones") { actions.compare(version) }
                         .buttonStyle(.studioSecondary)
-                        .help("Hear a 10-second idea with two versions, or with the original sound")
+                        .help("Hear a 10-second idea with two versions, or with the model on its own")
                 }
             }
-            if !canListen, !versions.isEmpty { listeningNotice }
+            if models.count > 1 {
+                Text("Tuned for \(project.tunedModelNames ?? ""). One version is active for each model, and a draft uses the one that fits the model you pick.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            let unheard = models.filter { !canListen($0) }
+            if !unheard.isEmpty, !versions.isEmpty { listeningNotice(unheard) }
             if versions.isEmpty {
                 StudioEmptyShelf(
                     title: "Train this sound to press its first version",
@@ -59,10 +70,16 @@ struct SoundVersionsShelf: View {
                             SoundVersionRow(
                                 soundName: project.name, version: version,
                                 parentName: project.version(version.parentID)?.name,
-                                isActive: active == version.id, inDraft: draftVersion == version.id, lossRange: lossRange,
-                                canListen: canListen && engine.canBeginModelOperation, editable: editable,
+                                isActive: version.knownModel.map { (actives[$0] ?? nil) == version.id } ?? false,
+                                inDraft: draftVersion == version.id,
+                                lossRange: lossRange,
+                                canListen: version.knownModel.map(canListen) == true && engine.canBeginModelOperation,
+                                editable: editable,
                                 arrival: arrival, marks: marks, actions: actions,
-                                requestDelete: { deletion = version }
+                                requestDelete: { deletion = version },
+                                multipleModels: models.count > 1,
+                                cloud: sync?.badge(for: version.id),
+                                arrived: arrived.contains(version.id)
                             )
                             .studioDemoCell("version", versions.firstIndex { $0.id == version.id })
                             Divider().padding(.leading, 10)
@@ -75,29 +92,41 @@ struct SoundVersionsShelf: View {
         }
         .confirmationDialog(deletion.map { "Delete “\($0.name)”?" } ?? "", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
                             titleVisibility: .visible, presenting: deletion) { version in
-            Button("Delete version", role: .destructive) { actions.delete(version) }
+            Button(sync?.deletionNote(sound: project.id, item: version.id) == nil ? "Delete version" : "Delete everywhere",
+                   role: .destructive) { actions.delete(version) }
             Button("Cancel", role: .cancel) {}
         } message: { version in
             Text(deletionMessage(version, draftVersion: draftVersion))
         }
     }
 
-    /// What stands between the musician and hearing a version.
-    @ViewBuilder private var listeningNotice: some View {
-        if !engine.isDownloaded(.turbo) {
-            Text("Set up the Fast model to listen to your versions and use them in a draft.").font(.callout).foregroundStyle(.secondary)
-        } else if MusicRenderer.isAvailable {
-            if engine.packOffer(for: .turbo) == .unavailable {
-                CoreAIPackDownloadButton(variant: .turbo)
-            } else {
-                HStack(spacing: 12) {
-                    Text("Download the Fast model’s Core AI pack to listen and generate.").font(.callout).foregroundStyle(.secondary)
-                    CoreAIPackDownloadButton(variant: .turbo, compact: true)
-                }
-            }
-        } else {
+    /// The version a draft of this sound uses on the current model, so its record turns on the shelf.
+    private var draftVersionID: UUID? {
+        guard let sound = engine.draftSound, sound.id == project.id else { return nil }
+        return sound.version(for: engine.currentVariant)?.id ?? sound.versionID
+    }
+
+    /// What stands between the musician and hearing the versions made for `models`.
+    @ViewBuilder private func listeningNotice(_ models: [DiTVariant]) -> some View {
+        if !MusicRenderer.isAvailable {
             Text("Listening and generation require macOS 27 or later. Your versions are saved on this Mac.")
                 .font(.callout).foregroundStyle(.secondary)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(models, id: \.self) { model in
+                    if !engine.isDownloaded(model) {
+                        Text("Set up the \(model.modelName) to hear its versions and use them in a draft.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else if engine.packOffer(for: model) == .unavailable {
+                        CoreAIPackDownloadButton(variant: model)
+                    } else {
+                        HStack(spacing: 12) {
+                            Text("Download the \(model.modelName)’s Core AI pack to hear its versions.").font(.callout).foregroundStyle(.secondary)
+                            CoreAIPackDownloadButton(variant: model, compact: true)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -110,9 +139,14 @@ struct SoundVersionsShelf: View {
 
     private func deletionMessage(_ version: SoundVersion, draftVersion: UUID?) -> String {
         var lines = ["This removes the version’s trained weights and its training record from this Mac. Your recordings, other versions and the tracks you made with it stay."]
-        if draftVersion == version.id { lines.append("Compose will stop using this sound.") }
-        if project.activeVersion?.id == version.id, let next = project.versions.first(where: { $0.id != version.id }) {
-            lines.append("\(next.name) becomes the active version.")
+        if let note = sync?.deletionNote(sound: project.id, item: version.id) { lines.append(note) }
+        if draftVersion == version.id { lines.append("Compose will stop using this version.") }
+        if let model = version.knownModel, project.activeVersion(for: model)?.id == version.id {
+            if let next = project.versions(for: model).first(where: { $0.id != version.id }) {
+                lines.append("\(next.name) becomes the active version for \(model.plainName).")
+            } else {
+                lines.append("\(project.name) will no longer be tuned for \(model.plainName).")
+            }
         }
         if settings.advancedStudio { lines.append("Export it first if you may want it back.") }
         return lines.joined(separator: " ")

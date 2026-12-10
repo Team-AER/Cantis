@@ -14,6 +14,16 @@
 
 Open `Package.swift` in Xcode, select the `Cantis` executable target, and run (Cmd+R). For the bundled app and signing settings, open `Cantis.xcodeproj`. Both currently target macOS 26. SPM executables do not inherit the Xcode app target's sandbox entitlements.
 
+### Without the project's signing team
+
+The Xcode project signs with the project's team, which owns the iCloud container `iCloud.app.aer.cantis`. Without membership of that team you can still build and run everything except iCloud sync of personal sounds, which then reads "iCloud isn't available in this build" and never touches CloudKit:
+
+- **Mac:** `swift run Cantis`, or `Package.swift` in Xcode. These binaries carry no entitlements.
+- **Mac app bundle or iPhone/iPad simulator from `Cantis.xcodeproj`:** build with signing turned off, for example `xcodebuild -scheme "Cantis Mobile" -destination 'platform=iOS Simulator,name=iPhone 17' CODE_SIGNING_ALLOWED=NO build`. Don't switch the targets to your own team with the iCloud capability still on: your team can't use the container, so signing fails.
+- **A physical device** needs a team. Use your own locally, remove the iCloud and Push Notifications capabilities from the target for that build, and don't commit the change.
+
+The check is `CloudEntitlement.hasCloudKit(container:)`, which reads the running app's own entitlements, so no setting is needed. To work on sync itself, use the in-memory server in `CantisTests/Helpers/FakeSoundCloud.swift` (`swift test --filter SoundSyncTests`).
+
 ### From the terminal
 
 ```bash
@@ -63,7 +73,7 @@ Use Xcode 27 with the Metal Toolchain installed to reproduce the generation and 
 tools/check.sh
 ```
 
-On an Apple silicon Mac with Metal, run `TurboLoRATrainerTests` to exercise synthetic training, frozen weights and optimizer restoration. Run the MLX suites from Xcode when the SwiftPM build lacks the MLX Metal shader library. Real-weight tests are opt-in. Set the appropriate environment variable for the test process.
+On an Apple silicon Mac with Metal, run `SoundLoRATrainerTests` to exercise synthetic training for each model's objective, frozen weights and optimizer restoration. Run the MLX suites from Xcode when the SwiftPM build lacks the MLX Metal shader library. Real-weight tests are opt-in. Set the appropriate environment variable for the test process.
 
 ```sh
 CANTIS_TEST_TURBO_DIRECTORY='/path/to/converted/turbo' \
@@ -73,6 +83,8 @@ CANTIS_TEST_MODEL_DIRECTORY='/path/to/converted/model' CANTIS_TEST_MODEL_VARIANT
 ```
 
 The generation check needs the matching pack and macOS 27+. It verifies 48 kHz stereo output from all four production modes. Use `sft` and the matching model directory to render an eight-second text prompt with Detailed's 60-step settings. The other cases use one-second clips. Base also exercises classifier-free guidance. Training tests use actual local Turbo weights and can compare base and adapted audio when a Turbo pack is installed.
+
+Personal sounds on any model: the tiny adapted decoder from [`tools/coreai/dit`](../tools/coreai/dit/README.md) drives `CoreAIDecoderAdapterTests` (resident and mapped blocks, guidance, model checks) through `CANTIS_TEST_TINY_DECODER_PACKAGE` and `CANTIS_TEST_TINY_DECODER_FIXTURE`. `MobileDecoderVersionTests` compares the iPhone and iPad decoder graph with the Mac's on real weights and a real version (`CANTIS_TEST_MODEL_DIRECTORY`, `CANTIS_TEST_MODEL`, `CANTIS_TEST_VERSION`). For the whole path in the app, a Debug build run as a render check with `--ui-sound-check turbo|sft|base` tunes a sound on synthetic recordings through `SoundTrainingService`, pauses and resumes once, renders with and without the version (also with "Use less memory") through `NativeInferenceEngine`, runs the listening comparison and checks the not-tuned state, then quits; see `Cantis/Services/SoundCheck.swift`.
 
 ## Settings and User Defaults
 

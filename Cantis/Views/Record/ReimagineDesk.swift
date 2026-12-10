@@ -40,6 +40,12 @@ struct ReimagineDesk: View {
                 }
             }
             RecordLyricsRow(room: room)
+            if let sound = engine.draftSound {
+                // Record's take uses the same personal sound as Compose's draft.
+                DraftSoundCard(sound: sound, compact: true)
+                    .transition(.opacity)
+            }
+            DraftSoundNotice()
             HStack(alignment: .center, spacing: 12) {
                 Text(lengthLine)
                     .font(.callout)

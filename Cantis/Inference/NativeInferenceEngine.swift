@@ -68,15 +68,36 @@ final class NativeInferenceEngine {
     }
     private var activeRenderCount = 0
     private var activeLoadCount = 0
-    /// A personal sound pinned to one version's file, so a later training run never changes what a draft uses.
-    struct DraftSound: Sendable, Hashable {
-        let id: UUID
-        let name: String
-        let url: URL
-        var versionID: UUID? = nil
-        var versionName: String? = nil
-    }
+    /// A personal sound in the draft, with every version's file, so a later training run never changes what a draft
+    /// uses and each model renders with the version made for it.
+    typealias DraftSound = SoundSelection
     private(set) var draftSound: DraftSound?
+
+    /// The version file the next render on the current model binds, when the draft's sound is tuned for it.
+    var draftAdapter: SoundAdapterChoice? {
+        guard let draftSound, currentCustomModelID == nil else { return nil }
+        return try? draftSound.adapter(for: currentVariant)
+    }
+
+    /// Why the draft's sound can't be used with the current model, for the studio to show. Generating with the draft
+    /// throws the same error rather than rendering without the sound or switching models.
+    var draftSoundIssue: SoundAdapterError? {
+        guard let draftSound else { return nil }
+        if currentCustomModelID != nil { return .customModel(sound: draftSound.name) }
+        if draftSound.version(for: currentVariant) == nil { return .notTuned(sound: draftSound.name, model: currentVariant) }
+        return nil
+    }
+
+    /// Whether `sound` can be used with the current model, and why not.
+    func soundIssue(_ sound: SoundSelection, on model: DiTVariant? = nil) -> SoundAdapterError? {
+        if model == nil, currentCustomModelID != nil { return .customModel(sound: sound.name) }
+        let model = model ?? currentVariant
+        return sound.version(for: model) == nil ? .notTuned(sound: sound.name, model: model) : nil
+    }
+    /// The adapter the loaded renderer is bound to, so a changed draft or model never renders with a stale one.
+    private var rendererAdapter: SoundAdapterChoice?
+    /// Why the last load couldn't bind the draft's version: its file is missing, damaged or made on another copy.
+    private(set) var lastSoundError: SoundAdapterError?
 
     var canBeginModelOperation: Bool {
         !isTraining && !isGenerating && activeRenderCount == 0 && activeLoadCount == 0 && !modelState.isLoading && activeDownloadID == nil
@@ -111,15 +132,15 @@ final class NativeInferenceEngine {
         guard canBeginModelOperation else {
             throw NativeEngineError.generationFailed("Finish the current model operation first.")
         }
-        if let sound {
-            guard currentVariant == .turbo, currentCustomModelID == nil else {
-                throw NativeEngineError.generationFailed("Choose the Fast model in Settings to use this sound.")
-            }
-            guard FileManager.default.fileExists(atPath: sound.url.path) else {
-                throw NativeEngineError.generationFailed("Train this sound before using it in a draft.")
-            }
+        // A sound joins the draft whatever the model. When it isn't tuned for the current one, `draftSoundIssue` says
+        // so and generating refuses, rather than rendering without it. Version files are checked at render time,
+        // since a synced version's file may not have arrived yet.
+        if let sound, sound.versions.isEmpty {
+            throw NativeEngineError.generationFailed("Train this sound before using it in a draft.")
         }
         draftSound = sound
+        // A load error belongs to the selection it was raised for; the next load checks the new one afresh.
+        lastSoundError = nil
         unloadModels()
     }
     var isOnboarding: Bool = false
@@ -162,7 +183,12 @@ final class NativeInferenceEngine {
     private var activeContinuation: AsyncThrowingStream<GenerationProgress, Error>.Continuation?
     private let log = AppLogger.shared
 
-    private let turboPreviewDirectory: URL?
+    /// A listening preview engine renders one built-in model from one folder, whatever Settings choose.
+    struct Preview: Sendable {
+        let model: DiTVariant
+        let directory: URL
+    }
+    private let preview: Preview?
 
     let settings: SettingsViewModel
     private let modelDirectory: URL
@@ -177,30 +203,35 @@ final class NativeInferenceEngine {
     private var supportDirectory: URL { supportOverride ?? FileUtilities.appSupportDirectory }
 
     init(settings: SettingsViewModel = SettingsViewModel(), customModels: CustomModelRegistry = CustomModelRegistry(),
-         modelDirectory: URL = FileUtilities.modelDirectory, turboPreviewDirectory: URL? = nil,
+         modelDirectory: URL = FileUtilities.modelDirectory, preview: Preview? = nil,
          supportDirectory: URL? = nil, downloader: ModelDownloader = .shared,
          packCatalog: CoreAIPackCatalog = .bundled,
          verifyPack: @escaping PackVerifier = { try await MusicRenderer.validate(pack: $0, weights: $1, variant: $2) }) {
         self.settings = settings
         self.modelDirectory = modelDirectory
         self.customModels = customModels
-        self.turboPreviewDirectory = turboPreviewDirectory
+        self.preview = preview
         self.supportOverride = supportDirectory
         self.downloader = downloader
         self.packCatalog = packCatalog
         self.verifyPack = verifyPack
     }
 
+    /// A preview engine for the Fast model in `turboPreviewDirectory`.
+    convenience init(settings: SettingsViewModel = SettingsViewModel(), turboPreviewDirectory: URL) {
+        self.init(settings: settings, preview: Preview(model: .turbo, directory: turboPreviewDirectory))
+    }
+
     // MARK: - Paths
 
     var currentVariant: DiTVariant {
-        if turboPreviewDirectory != nil { return .turbo }
+        if let preview { return preview.model }
         return activeCustomModel?.baseVariant ?? settings.ditVariant
     }
 
     /// Currently-active custom model id (nil = use built-in `currentVariant`).
     private var currentCustomModelID: String? {
-        if turboPreviewDirectory != nil { return nil }
+        if preview != nil { return nil }
         return settings.activeCustomModelID
     }
 
@@ -215,7 +246,7 @@ final class NativeInferenceEngine {
     }
 
     func mlxModelDirectory(for variant: DiTVariant) -> URL {
-        if let turboPreviewDirectory, variant == .turbo { return turboPreviewDirectory }
+        if let preview, variant == preview.model { return preview.directory }
         return modelDirectory.appendingPathComponent(variant.mlxDirectoryName, isDirectory: true)
     }
 
@@ -618,8 +649,9 @@ final class NativeInferenceEngine {
         try await ModelDownloadRequest(variant: currentVariant, customModel: activeCustomModel, engine: self).download()
     }
 
-    var canRenderTurboSound: Bool {
-        MusicRenderer.isAvailable && hasCoreAIPack(for: .turbo)
+    /// Whether a version made for `model` can be heard on this Mac: the model and its Core AI pack are installed.
+    func canRenderSound(on model: DiTVariant) -> Bool {
+        SoundAdapter.canTune(model) && MusicRenderer.isAvailable && isDownloaded(model) && hasCoreAIPack(for: model)
     }
 
     var hasCoreAIPack: Bool {
@@ -736,8 +768,9 @@ final class NativeInferenceEngine {
 
         let variant = currentVariant
         let baseDir = activeModelDirectory
-        if variant != .turbo || currentCustomModelID != nil { draftSound = nil }
-        let requestedSound = draftSound
+        // The renderer binds the draft sound's version for this model. With none, it loads without one and
+        // `generate` refuses while the draft keeps the sound.
+        let requestedSound = draftAdapter
         let builtin = currentCustomModelID == nil
         let loadingRevision = modelLoadRevision
         do {
@@ -745,14 +778,20 @@ final class NativeInferenceEngine {
                 throw NativeEngineError.generationFailed("Generating music requires macOS 27 or later and a build with Core AI.")
             }
             guard let renderer = try await MusicRenderer.load(from: baseDir, variant: variant, builtin: builtin,
-                                                              adapter: requestedSound?.url, lowMemory: settings.lowMemoryMode,
+                                                              adapter: requestedSound, lowMemory: settings.lowMemoryMode,
                                                               support: supportDirectory) else {
                 throw NativeEngineError.missingPack(missingPackMessage)
             }
             guard loadingRevision == modelLoadRevision else { return }
             coreRenderer = renderer
+            rendererAdapter = requestedSound
             modelState = .ready
             if builtin { packLoadFailures.remove(variant) }
+        } catch let error as SoundAdapterError {
+            // A version that can't be used is the sound's problem, not the model's: the model stays usable.
+            guard loadingRevision == modelLoadRevision else { return }
+            lastSoundError = error
+            modelState = .downloaded
         } catch {
             guard loadingRevision == modelLoadRevision else { return }
             modelState = .error(error.localizedDescription)
@@ -786,6 +825,12 @@ final class NativeInferenceEngine {
                 return stream
             }
         } else {
+            if draftSound != nil, let issue = draftSoundIssue {
+                continuation.finish(throwing: issue)
+                return stream
+            }
+            // A renderer loaded for another sound or none is replaced before this render.
+            if modelState == .ready, rendererAdapter != draftAdapter { releaseModels() }
             switch modelState {
             case .notDownloaded:
                 continuation.finish(throwing: NativeEngineError.modelsNotLoaded)
@@ -837,8 +882,13 @@ final class NativeInferenceEngine {
             } else {
                 if case .downloaded = self.modelState {
                     continuation.yield(.preparing(message: "Loading models..."))
+                    self.lastSoundError = nil
                     await self.loadModels()
                     guard !Task.isCancelled else { return }
+                    if let soundError = self.lastSoundError {
+                        continuation.finish(throwing: soundError)
+                        return
+                    }
                     if case .error(let msg) = self.modelState {
                         continuation.finish(
                             throwing: NativeEngineError.generationFailed("Failed to load models: \(msg)")
@@ -878,7 +928,7 @@ final class NativeInferenceEngine {
                 self.activeContinuation = nil
                 self.heavyGenerationTask = nil
                 let lowMemory = self.settings.lowMemoryMode
-                if self.coreRenderer == nil || lowMemory || self.turboPreviewDirectory != nil { self.releaseModels() }
+                if self.coreRenderer == nil || lowMemory || self.preview != nil { self.releaseModels() }
             }
         }
 
@@ -907,6 +957,7 @@ final class NativeInferenceEngine {
     private func releaseModels() {
         modelLoadRevision &+= 1
         coreRenderer = nil
+        rendererAdapter = nil
         if modelState == .ready || modelState == .loading { modelState = .downloaded }
     }
 
@@ -919,7 +970,6 @@ final class NativeInferenceEngine {
         // An in-flight generation already releases on termination; don't tear
         // down weights it is still using.
         guard !isGenerating else { return }
-        if currentVariant != .turbo || currentCustomModelID != nil { draftSound = nil }
         releaseModels()
         let selected = currentCustomModelID.map(ModelID.custom) ?? .builtin(currentVariant)
         if selectedCustomModelMissing {

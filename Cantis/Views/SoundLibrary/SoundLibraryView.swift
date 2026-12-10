@@ -14,6 +14,8 @@ struct SoundLibraryView: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// Present when the app syncs sounds; a change from iCloud bumps its revision and the library reloads.
+    @Environment(SoundSync.self) private var sync: SoundSync?
     @State private var projects: [SoundProject] = []
     @State private var selectedID: UUID?
     @State private var sheet: SoundSheet?
@@ -33,6 +35,14 @@ struct SoundLibraryView: View {
     @State private var deletion: SoundProject?
     @State private var plan = SoundTrainingPlan()
     @State private var arrival = SoundShelfArrival()
+    /// "Keep only on this Mac" waits for a yes, since it takes the sound off the other devices.
+    @State private var keepConfirmation: SoundProject?
+    /// Versions from another device being greeted on the shelf.
+    @State private var arrived: Set<UUID> = []
+    /// The pressing whose trip to iCloud the page follows, until it's there.
+    @State private var sending: SoundTrainingService.Pressing?
+    /// The model a tuning request from Compose asked for, applied once its sound is open.
+    @State private var requestedModel: DiTVariant?
 
     private var selected: SoundProject? { projects.first { $0.id == selectedID } }
 
@@ -61,8 +71,26 @@ struct SoundLibraryView: View {
             arrival.acknowledge(training.lastPressing)
             await reload()
             if selectedID == nil, training.isBusy { selectedID = training.activeProjectID }
-            if selectedID == nil, training.simulatesTraining { selectedID = projects.first?.id }
             #if DEBUG
+            if selectedID == nil, training.simulatesTraining, !DemoDriver.keepsSoundShelf {
+                selectedID = projects.indices.contains(DemoDriver.openedSound) ? projects[DemoDriver.openedSound].id : projects.first?.id
+            }
+            #endif
+            takeTuningRequest()
+            #if DEBUG
+            // --ui-demo-replace: the confirmation for replacing a paused run with one for another model.
+            if let model = DemoDriver.replacementModel, let selected,
+               SoundTrainingRun.resumeInfo(in: store.adapterDirectory(selected.id)) != nil {
+                try? await Task.sleep(for: .seconds(1.5))
+                plan.model = model
+                try? await Task.sleep(for: .seconds(1))
+                replacement = selected
+            }
+            // --ui-demo-compare: opens the listening comparison on the open sound.
+            if DemoDriver.opensComparison, let selected {
+                try? await Task.sleep(for: .seconds(1))
+                sheet = .compare(selected, nil)
+            }
             // --ui-demo-train: the same action as Train, once.
             if DemoDriver.claimTraining(), let selected {
                 try? await Task.sleep(for: .seconds(2))
@@ -73,22 +101,28 @@ struct SoundLibraryView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await reload() } }
         }
+        .soundLibraryCloud(self)
         .onChange(of: training.isBusy) { _, busy in
             if !busy { Task { await reload() } }
         }
         .onChange(of: training.lastPressing) { _, pressing in
             guard let pressing else { return }
             if pressing.projectID == selectedID {
-                arrival.greet(pressing, previousActiveID: selected?.activeVersion?.id, reduceMotion: reduceMotion)
+                arrival.greet(pressing, previousActiveID: pressing.version.knownModel.flatMap { selected?.activeVersion(for: $0)?.id },
+                              reduceMotion: reduceMotion)
             } else {
                 arrival.acknowledge(pressing)
             }
+            sending = pressing
             Task { await reload() }
         }
         .onDisappear { arrival.cancel() }
         .onChange(of: selectedID) {
             arrival.cancel()
-            plan.reset()
+            sending = nil
+            plan.reset(model: requestedModel)
+            requestedModel = nil
+            greetArrivals()
         }
         .quickLookPreview($previewURL)
         .sheet(item: $sheet) { item in editor(for: item) }
@@ -117,17 +151,57 @@ struct SoundLibraryView: View {
         .soundLibraryDialogs(self)
     }
 
+    /// What the page follows from iCloud and Compose, applied apart from `body` so the compiler type-checks it in time.
+    fileprivate func cloudObservers<Content: View>(on content: Content) -> some View {
+        content
+        // Changes from other devices open and fold rows as the musician's own do.
+        .onChange(of: sync?.libraryRevision) { Task { await reload(animation: rowAnimation) } }
+        .onChange(of: sidebar.soundTuning) { takeTuningRequest() }
+        .onChange(of: sendingBadge) { _, badge in followSending(badge) }
+        .onChange(of: sync?.arrivals.map(\.id)) { greetArrivals() }
+        .onChange(of: selected?.versions.map(\.id)) { greetArrivals() }
+    }
+
+    private var sendingBadge: SoundCloudBadge? {
+        guard let sending else { return nil }
+        return sync?.badge(for: sending.version.id)
+    }
+
+    /// Once the new version is in iCloud the note says so for a moment, then leaves.
+    private func followSending(_ badge: SoundCloudBadge?) {
+        let watched = sending
+        switch badge {
+        case .inCloud?:
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                guard sending == watched else { return }
+                withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.settle) { sending = nil }
+            }
+        case .onlyHere?: sending = nil
+        default: return
+        }
+    }
+
     /// The page's confirmation dialogs, applied apart from `body` so older compilers type-check it in time.
     fileprivate func dialogs<Content: View>(on content: Content) -> some View {
         content
-        .confirmationDialog("Start a fresh training run?", isPresented: replacementPresented, presenting: replacement) { project in
-            Button("Start fresh run") { startTraining(project) }
+        .confirmationDialog(replacementTitle, isPresented: replacementPresented, presenting: replacement) { project in
+            // Starting fresh throws away the paused updates.
+            Button(replacementAction(project), role: .destructive) { startTraining(project) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Starting fresh replaces your paused progress and learns from the current recordings. Your versions stay on the shelf.")
+        } message: { project in
+            Text(replacementMessage(project))
+        }
+        .confirmationDialog("Keep this sound only on this Mac?", isPresented: keepPresented, titleVisibility: .visible,
+                            presenting: keepConfirmation) { project in
+            Button("Keep only on this Mac") { setKeepOnThisMac(true, project) }
+            Button("Cancel", role: .cancel) {}
+        } message: { project in
+            Text("“\(project.name)” is removed from iCloud and from your other devices. Its recordings and versions stay on this Mac, and you can send it again later.")
         }
         .confirmationDialog("Remove this recording?", isPresented: removalPresented, presenting: removal) { clip in
-            Button("Remove from sound", role: .destructive) {
+            Button(selectedID.flatMap { sync?.deletionNote(sound: $0, item: clip.id) } == nil ? "Remove from sound" : "Remove everywhere",
+                   role: .destructive) {
                 guard let id = selectedID, canEdit(id) else { return }
                 Task {
                     do { try await store.remove(clip.id, from: id); await reload() }
@@ -135,13 +209,51 @@ struct SoundLibraryView: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { clip in Text("Remove the private copy of \(clip.originalName) from this sound? The original recording stays in place. Versions already trained on it keep what they learned.") }
+        } message: { clip in
+            Text("Remove the private copy of \(clip.originalName) from this sound? The original recording stays in place. Versions already trained on it keep what they learned.\(cloudNote(item: clip.id))")
+        }
         .confirmationDialog("Delete this sound?", isPresented: deletionPresented, titleVisibility: .visible, presenting: deletion) { project in
-            Button("Delete sound", role: .destructive) { delete(project) }
+            Button(sync?.deletionNote(sound: project.id) == nil ? "Delete sound" : "Delete everywhere", role: .destructive) { delete(project) }
             Button("Cancel", role: .cancel) {}
         } message: { project in
-            Text("Delete “\(project.name)”, its private recording copies, training progress and ^[\(project.versions.count) version](inflect: true)? Your original recordings and generated tracks stay in place.")
+            Text("Delete “\(project.name)”, its private recording copies, training progress and ^[\(project.versions.count) version](inflect: true)? Your original recordings and generated tracks stay in place.\(cloudNote(sound: project.id))")
         }
+    }
+
+    /// The sentence a delete adds when the sound or file is in iCloud, so it also leaves the other devices.
+    private func cloudNote(sound: UUID? = nil, item: UUID? = nil) -> String {
+        guard let id = sound ?? selectedID, let note = sync?.deletionNote(sound: id, item: item) else { return "" }
+        return " " + note
+    }
+
+    /// The model the next run of `project` tunes, as the training panel shows it.
+    private func tuningModel(_ project: SoundProject) -> DiTVariant {
+        plan.model(for: project, studio: engine.currentVariant, advanced: settings.advancedStudio,
+                   paused: SoundTrainingRun.resumeInfo(in: store.adapterDirectory(project.id))?.model)
+    }
+
+    private var replacementTitle: String {
+        guard let project = replacement, let paused = SoundTrainingRun.resumeInfo(in: store.adapterDirectory(project.id)) else {
+            return "Start a fresh training run?"
+        }
+        let model = tuningModel(project)
+        return model == paused.model ? "Start a fresh training run?" : "Replace the paused run for \(paused.model.plainName)?"
+    }
+
+    private func replacementAction(_ project: SoundProject) -> String {
+        let model = tuningModel(project)
+        guard let paused = SoundTrainingRun.resumeInfo(in: store.adapterDirectory(project.id)), paused.model != model else {
+            return "Start fresh run"
+        }
+        return "Tune for \(model.plainName)"
+    }
+
+    private func replacementMessage(_ project: SoundProject) -> String {
+        let model = tuningModel(project)
+        guard let paused = SoundTrainingRun.resumeInfo(in: store.adapterDirectory(project.id)), paused.model != model else {
+            return "Starting fresh replaces your paused progress and learns from the current recordings. Your versions stay on the shelf."
+        }
+        return "A sound keeps one paused run. Tuning it for \(model.plainName) now replaces the paused run for \(paused.model.plainName) and its \(paused.completedSteps) of \(paused.totalSteps) updates. Your versions stay on the shelf."
     }
 
     private var importTypes: [UTType] { importKind == .version ? [SoundVersionFile.type] : [.audio] }
@@ -170,6 +282,10 @@ struct SoundLibraryView: View {
         Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } })
     }
 
+    private var keepPresented: Binding<Bool> {
+        Binding(get: { keepConfirmation != nil }, set: { if !$0 { keepConfirmation = nil } })
+    }
+
     // MARK: - Sound
 
     @ViewBuilder
@@ -177,12 +293,19 @@ struct SoundLibraryView: View {
         let locked = !canEdit(project.id)
         VStack(alignment: .leading, spacing: 24) {
             header(project, locked: locked)
+            if let reason = sync?.held(project.id) {
+                SoundHeldNote(reason: reason, editable: !locked) { setKeepOnThisMac(false, project) }
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
             SoundTrainingPanel(project: project, store: store, arrival: arrival, plan: plan, editable: canEdit(project.id),
                                train: { resume in startTraining(project, resume: resume) },
                                confirmFreshStart: { replacement = project },
-                               setUpTurbo: { sheet = .setup })
+                               setUp: { sheet = .setup($0) })
+            if let note = sendingNote(project) {
+                note.transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
             SoundVersionsShelf(project: project, arrival: arrival, canListen: canListen, editable: !locked,
-                               actions: versionActions(project))
+                               actions: versionActions(project), arrived: arrived)
             Divider()
             SoundRecordingsList(
                 project: project, locked: locked, working: working,
@@ -195,9 +318,18 @@ struct SoundLibraryView: View {
                     previewURL = store.clipURL(clip, in: project.id)
                 },
                 edit: { sheet = .edit(project.id, $0) },
-                remove: { removal = $0 }
+                remove: { removal = $0 },
+                download: { clip in
+                    guard let sync else { return }
+                    Task {
+                        do { try await sync.download(clip.id, in: project.id) }
+                        catch { issues = ["Couldn’t download \(clip.originalName). \(error.localizedDescription)"] }
+                    }
+                }
             )
         }
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: sendingNoteShown(project))
+        .animation(reduceMotion ? StudioMotion.reduced : StudioMotion.layout, value: sync?.held(project.id))
         .coordinateSpace(.named(SoundShelfArrival.space))
         .overlay(alignment: .topLeading) {
             if arrival.stage == .flight, arrival.projectID == project.id, let version = arrival.version {
@@ -226,6 +358,16 @@ struct SoundLibraryView: View {
             Spacer(minLength: 0)
             Menu {
                 Button("Rename…") { sheet = .rename(project) }.disabled(locked)
+                if let reason = sync?.held(project.id) {
+                    Button(reason.action, systemImage: "icloud.and.arrow.up") { setKeepOnThisMac(false, project) }
+                        .disabled(locked)
+                } else if let sync, sync.isEnabled {
+                    let keeping = sync.soundState(project.id).keepOnThisDevice
+                    Toggle("Keep only on this Mac", isOn: Binding(get: { keeping }, set: { keep in
+                        if keep { keepConfirmation = project } else { setKeepOnThisMac(false, project) }
+                    }))
+                    .disabled(locked)
+                }
                 Divider()
                 Button("Delete sound…", systemImage: "trash", role: .destructive) { deletion = project }
                     .disabled(!canDelete(project.id))
@@ -237,27 +379,91 @@ struct SoundLibraryView: View {
         }
     }
 
+    /// "6 recordings · tuned for Detailed and Fast · in iCloud".
     private func subtitle(_ project: SoundProject) -> String {
-        var parts = ["Personal sound", settings.advancedStudio ? "ACE-Step v1.5 Turbo" : "On this Mac"]
-        if let active = project.version(arrival.activeID(in: project)) { parts.append("\(active.name) active") }
+        var parts = [project.clips.count == 1 ? "1 recording" : "\(project.clips.count) recordings"]
+        parts.append(project.tunedModelNames.map { "tuned for \($0)" } ?? "not tuned yet")
+        if let cloud = sync?.summary(of: project) {
+            if let note = cloud.note { parts.append(note) } else if cloud.inCloud { parts.append("in iCloud") }
+        }
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: - iCloud
+
+    private func setKeepOnThisMac(_ keep: Bool, _ project: SoundProject) {
+        guard let sync else { return }
+        Task {
+            do { try await sync.setKeepOnThisDevice(keep, sound: project.id) }
+            catch { issues = ["Couldn’t change where “\(project.name)” is kept. \(error.localizedDescription)"] }
+        }
+    }
+
+    private func download(_ version: SoundVersion, in project: SoundProject) {
+        guard let sync else { return }
+        Task {
+            do { try await sync.download(version.id, in: project.id) }
+            catch { issues = ["Couldn’t download \(version.name). \(error.localizedDescription)"] }
+        }
+    }
+
+    /// The sending moment shows once the new sleeve has settled on the shelf, while sync is on and the sound goes to
+    /// iCloud.
+    private func sendingState(_ project: SoundProject) -> (SoundVersion, SoundCloudBadge)? {
+        guard let sending, sending.projectID == project.id, arrival.stage == nil,
+              let version = project.version(sending.version.id), let badge = sync?.badge(for: version.id) else { return nil }
+        switch badge {
+        case .sending, .inCloud, .issue, .tooLarge: return (version, badge)
+        default: return nil
+        }
+    }
+
+    private func sendingNoteShown(_ project: SoundProject) -> Bool { sendingState(project) != nil }
+
+    private func sendingNote(_ project: SoundProject) -> SoundSendingNote? {
+        guard let (version, badge) = sendingState(project) else { return nil }
+        return SoundSendingNote(version: version, badge: badge, keepOnThisMac: { keepConfirmation = project })
+    }
+
+    /// Greet versions from other devices on the open sound's shelf, once each.
+    private func greetArrivals() {
+        guard let sync, let selected else { return }
+        for item in sync.arrivals where item.sound == selected.id && selected.version(item.id) != nil && !arrived.contains(item.id) {
+            arrived.insert(item.id)
+            AccessibilityNotification.Announcement("\(item.name) of \(selected.name) arrived from another device.").post()
+            Task {
+                try? await Task.sleep(for: .seconds(3.2))
+                withAnimation(reduceMotion ? StudioMotion.reduced : StudioMotion.settle) { _ = arrived.remove(item.id) }
+                sync.consumeArrival(item.id)
+            }
+        }
+    }
+
+    /// Compose asked for a sound to be tuned for a model: open it with that model chosen.
+    private func takeTuningRequest() {
+        guard let request = sidebar.soundTuning, projects.contains(where: { $0.id == request.sound }) else { return }
+        sidebar.soundTuning = nil
+        if selectedID == request.sound {
+            plan.reset(model: request.model)
+        } else {
+            requestedModel = request.model
+            withAnimation(reduceMotion ? nil : StudioMotion.quick) { selectedID = request.sound }
+        }
     }
 
     // MARK: - Listening
 
-    private var usesTurbo: Bool { settings.ditVariant == .turbo && settings.activeCustomModelID == nil }
-    private var canListen: Bool { engine.canRenderTurboSound || training.simulatesTraining }
+    private func canListen(_ model: DiTVariant) -> Bool { engine.canRenderSound(on: model) || training.simulatesTraining }
 
-    private func selectTurbo() {
-        settings.selectModel(.turbo, engine: engine)
-    }
-
+    /// Put the sound in Compose's draft with `version` chosen. The studio moves to the version's model, since that is
+    /// the version the musician asked to hear; renders on another model use that model's active version.
     @discardableResult
     private func useInDraft(_ project: SoundProject, version: SoundVersion, suggestedPrompt: String) -> Bool {
-        guard engine.canBeginModelOperation else { return false }
-        if !usesTurbo { selectTurbo() }
-        let sound = NativeInferenceEngine.DraftSound(id: project.id, name: project.name, url: store.versionURL(version.id, in: project.id),
-                                                     versionID: version.id, versionName: version.name)
+        guard engine.canBeginModelOperation, let model = version.knownModel else { return false }
+        if engine.currentVariant != model || engine.activeCustomModel != nil {
+            guard settings.selectModel(model, engine: engine) else { return false }
+        }
+        let sound = NativeInferenceEngine.DraftSound(project: project, chosen: version.id) { store.versionURL($0, in: project.id) }
         var used = false
         withAnimation(markAnimation) { used = training.useSound(sound) }
         guard used else {
@@ -283,8 +489,15 @@ struct SoundLibraryView: View {
             export: { export($0, of: project) },
             importVersion: { chooseVersionFile(for: project) },
             delete: { deleteVersion($0, of: project) },
-            continueFrom: { version in withAnimation(rowAnimation) { plan.startingFromID = version.id } },
-            reveal: { NSWorkspace.shared.activateFileViewerSelecting([store.versionURL($0.id, in: project.id)]) }
+            continueFrom: { version in
+                guard let model = version.knownModel else { return }
+                withAnimation(rowAnimation) {
+                    plan.startingFromID = version.id
+                    plan.model = model
+                }
+            },
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting([store.versionURL($0.id, in: project.id)]) },
+            download: { download($0, in: project) }
         )
     }
 
@@ -390,7 +603,7 @@ struct SoundLibraryView: View {
     @ViewBuilder
     private func editor(for item: SoundSheet) -> some View {
         switch item {
-        case .setup: ModelDownloadSheet(variant: .turbo)
+        case .setup(let model): ModelDownloadSheet(variant: model)
         case .compare(let project, let version):
             SoundComparisonSheet(project: project, version: version, draftPrompt: draft.prompt,
                                  versionURL: { store.versionURL($0, in: project.id) }, willAudition: pauseForAudition) { chosen, prompt in
@@ -471,14 +684,15 @@ struct SoundLibraryView: View {
         let typed = plan.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
         // The default name is the library's to give, so a version keeps its number if another arrives first.
         let name = advanced && typed != project.nextVersionName ? typed : ""
-        let start = advanced ? project.version(plan.startingFromID) : nil
+        let start = plan.continuing(in: project, advanced: advanced)
         let request = SoundTrainingService.Request(
             projectID: project.id, soundName: project.name,
             clips: project.trainingClips.map {
                 SoundTrainingClip(url: store.clipURL($0, in: project.id), caption: $0.caption, excerptStart: $0.trainingStart)
             },
             clipRecords: project.trainingClips.map { .init(id: $0.id, name: $0.originalName, caption: $0.caption) },
-            outputDirectory: store.adapterDirectory(project.id), baseDirectory: engine.mlxModelDirectory(for: .turbo),
+            outputDirectory: store.adapterDirectory(project.id),
+            model: tuningModel(project),
             steps: advanced ? plan.steps : SoundTrainingRecipe.defaultSteps,
             learningRate: advanced ? plan.learningRate : SoundTrainingRecipe.defaultLearningRate,
             versionName: name, displayName: name.isEmpty ? project.nextVersionName : name,
@@ -504,5 +718,9 @@ struct SoundLibraryView: View {
 private extension View {
     func soundLibraryDialogs(_ page: SoundLibraryView) -> some View {
         page.dialogs(on: self)
+    }
+
+    func soundLibraryCloud(_ page: SoundLibraryView) -> some View {
+        page.cloudObservers(on: self)
     }
 }

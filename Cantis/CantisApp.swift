@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Work that must finish before Cantis quits, such as keeping a recording in Library, and whether there is any.
     /// Quitting waits for it, so the quit-time sweep of scratch folders (`onTerminate`) never removes it.
     var finishBeforeQuit: (needed: () -> Bool, run: () async -> Void)?
+    /// Sound sync, told when Cantis comes forward and when iCloud pushes a change from another device.
+    var soundSync: SoundSync?
     private var finishingBeforeQuit = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -23,6 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         openStudioWindowForAudit()
         #endif
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        soundSync?.refreshIfStale()
+    }
+
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        // CKSyncEngine follows its own pushes; fetching here also covers a launch the push woke. Fetch only: what
+        // this Mac has to send goes on CKSyncEngine's own schedule.
+        guard let soundSync else { return }
+        Task { _ = await soundSync.fetchForPush() }
     }
 
     #if DEBUG
@@ -93,6 +106,7 @@ struct CantisApp: App {
     @State private var engine: NativeInferenceEngine
     @State private var intelligence = StudioIntelligence()
     @State private var storage: StorageCenter
+    @State private var soundSync: SoundSync
 
     private let modelContainer: ModelContainer?
     private let modelContainerError: Error?
@@ -131,6 +145,16 @@ struct CantisApp: App {
             sounds = Self.usesTemporaryStorage ? SoundLibraryStore(root: Self.temporaryFolder("Sounds")) : SoundLibraryStore()
         }
         soundLibrary = sounds
+        // Sounds sync through the musician's private iCloud when they turn it on. Debug sessions with temporary
+        // stores never reach iCloud.
+        var sync = Self.usesTemporaryStorage
+            ? SoundSync(store: sounds, folder: Self.temporaryFolder("Sync"), policy: .everything, defaults: Self.demoDefaults, makeTransport: nil)
+            : SoundSync.standard(store: sounds)
+        #if DEBUG
+        // `--ui-demo-sync`: the sound demo syncs with an in-memory stand-in for iCloud. See `DemoSync`.
+        if let demo = DemoSync.makeSync(store: sounds, folder: Self.temporaryFolder("Sync"), defaults: Self.demoDefaults) { sync = demo }
+        #endif
+        _soundSync = State(initialValue: sync)
         let recordingLibrary = RecordingLibraryViewModel(store: recordingsRoot
             .map { RecordingLibraryStore(root: $0) } ?? RecordingLibraryStore())
         _recordings = State(initialValue: recordingLibrary)
@@ -187,6 +211,12 @@ struct CantisApp: App {
         }
 
         AppLogger.shared.info("Cantis launched", category: .app)
+        #if DEBUG
+        // `--ui-sound-check` tunes and renders with the session's own services, whether or not a window is on screen.
+        if SoundCheck.model != nil {
+            Task { await SoundCheck.run(engine: engine, training: training, store: sounds, settings: settings) }
+        }
+        #endif
     }
 
     /// The studio window's scene ID. AppKit names its windows with this prefix.
@@ -309,16 +339,30 @@ struct CantisApp: App {
                     .environment(soundTraining)
                     .environment(storage)
                     .environment(\.soundLibrary, soundLibrary)
+                    .environment(soundSync)
                     .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)
                     .studioDemoEnvironment()
                     .studioDemoWindowGuard()
                     .modelContainer(modelContainer)
                     .onAppear {
                         storage.maintainAtLaunch()
+                        soundSync.start()
+                        appDelegate.soundSync = soundSync
+                        // Only a build entitled to iCloud registers; CKSyncEngine then hears of other devices' changes.
+                        if soundSync.isAvailableInThisBuild && !Self.usesTemporaryStorage {
+                            NSApplication.shared.registerForRemoteNotifications()
+                        }
+                        #if DEBUG
+                        Task {
+                            await DemoSync.drive(soundSync, store: soundLibrary, engine: engine, settings: settingsViewModel,
+                                                 sidebar: sidebarViewModel)
+                        }
+                        #endif
                         // A recording being made or kept is in Library before Cantis quits.
                         appDelegate.finishBeforeQuit = (needed: { recordRoom.needsToFinishBeforeQuit },
                                                         run: { await recordRoom.finishBeforeQuit() })
                         appDelegate.onTerminate = {
+                            soundSync.shutdown()
                             storage.cleanUpAtQuit()
                             soundTraining.cancel()
                             editor.stopPlayback()
@@ -358,6 +402,7 @@ struct CantisApp: App {
             SettingsView()
                 .environment(settingsViewModel)
                 .environment(storage)
+                .environment(soundSync)
                 .environment(engine)
                 .environment(intelligence)
                 .defaultAppStorage(Self.usesTemporaryStorage ? Self.demoDefaults : .standard)

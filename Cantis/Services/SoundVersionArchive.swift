@@ -5,7 +5,9 @@ import Foundation
 /// loss curve, and an exported file carries its name and note to another Mac.
 enum SoundVersionArchive {
     enum Key {
-        static let format = "format"
+        static let format = SoundAdapter.formatKey
+        /// The built-in model the version tunes. Fast files written before this have none.
+        static let model = SoundAdapter.modelKey
         static let rank = "rank"
         static let alpha = "alpha"
         static let steps = "steps"
@@ -21,7 +23,8 @@ enum SoundVersionArchive {
         static let record = "cantisVersion"
     }
 
-    static let adapterFormat = "cantis-turbo-lora-v1"
+    /// The format new versions are written in. Fast versions in `SoundAdapter.legacyFormat` still load.
+    static let adapterFormat = SoundAdapter.format
     /// Adapters are a few megabytes. Anything far larger isn't one.
     static let maximumFileSize = 256 * 1024 * 1024
     static let fileExtension = "safetensors"
@@ -38,11 +41,14 @@ enum SoundVersionArchive {
         let reader: SafetensorsReader
         do { reader = try SafetensorsReader(url: url) }
         catch { throw InvalidAdapter("This file isn’t a Cantis sound version.") }
-        guard reader.metadata[Key.format] == adapterFormat else {
+        guard let format = reader.metadata[Key.format], format == SoundAdapter.format || format == SoundAdapter.legacyFormat else {
             throw InvalidAdapter("This file isn’t a Cantis sound version.")
         }
+        guard SoundAdapter.model(in: reader.metadata) != nil else {
+            throw InvalidAdapter("This sound version was made for a model Cantis can’t tune.")
+        }
         guard reader.metadata[Key.rank].flatMap(Int.init) == SoundTrainingRecipe.rank,
-              let alpha = reader.metadata[Key.alpha].flatMap(Float.init), alpha.isFinite, alpha > 0 else {
+              let alpha = reader.metadata[Key.alpha].flatMap(Float.init), SoundAdapter.isValidAlpha(alpha) else {
             throw InvalidAdapter("This sound version was trained with settings Cantis can’t use.")
         }
         guard !reader.keys.isEmpty,
@@ -73,15 +79,17 @@ enum SoundVersionArchive {
     static func version(from metadata: [String: String], id: UUID, fallbackName: String, createdAt: Date,
                         origin: SoundVersion.Origin) -> SoundVersion {
         let rank = metadata[Key.rank].flatMap(Int.init) ?? SoundTrainingRecipe.rank
-        let alpha = metadata[Key.alpha].flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Double(SoundTrainingRecipe.alpha)
+        let alpha = metadata[Key.alpha].flatMap(Double.init).flatMap { SoundAdapter.isValidAlpha(Float($0)) ? $0 : nil } ?? Double(SoundTrainingRecipe.alpha)
         let note = metadata[Key.note] ?? ""
+        // The header's own model wins over any record, so a relabelled file can't claim another model.
+        let model = SoundAdapter.model(in: metadata) ?? .turbo
         if let text = metadata[Key.record], text.utf8.count <= 1_000_000, let data = text.data(using: .utf8),
            let record = try? JSONDecoder.versionArchive.decode(SoundVersion.self, from: data) {
             return SoundVersion(id: id, name: record.name.isEmpty ? fallbackName : record.name, note: record.note.isEmpty ? note : record.note,
                                 number: 0, createdAt: record.createdAt,
                                 steps: record.steps, learningRate: record.learningRate, rank: rank, alpha: alpha,
                                 clips: record.clips, finalLoss: record.finalLoss, lossCurve: record.lossCurve,
-                                parentID: nil, origin: origin).bounded(rank: rank, alpha: alpha)
+                                parentID: nil, origin: origin, model: model).bounded(rank: rank, alpha: alpha)
         }
         let name = metadata[Key.name]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let clips = metadata[Key.clips].flatMap { $0.data(using: .utf8) }
@@ -92,7 +100,7 @@ enum SoundVersionArchive {
             steps: metadata[Key.steps].flatMap(Int.init) ?? 0,
             learningRate: metadata[Key.learningRate].flatMap(Double.init) ?? SoundTrainingRecipe.defaultLearningRate,
             rank: rank, alpha: alpha, clips: clips, finalLoss: metadata[Key.finalLoss].flatMap(Double.init),
-            lossCurve: curve, parentID: metadata[Key.parent].flatMap(UUID.init), origin: origin
+            lossCurve: curve, parentID: metadata[Key.parent].flatMap(UUID.init), origin: origin, model: model
         ).bounded(rank: rank, alpha: alpha)
     }
 

@@ -7,8 +7,16 @@ struct SoundProject: Codable, Identifiable, Sendable {
     var updatedAt: Date = .now
     /// Every pressing of this sound, newest first.
     var versions: [SoundVersion] = []
-    /// The version Cantis offers first. A new training run makes its version active.
-    var activeVersionID: UUID?
+    /// The version Cantis offers first: the one made active most recently, whatever its model. Setting it also makes
+    /// it the active version for its own model, so callers that know one active version keep working.
+    var activeVersionID: UUID? {
+        didSet {
+            if let version = version(activeVersionID), let model = version.knownModel { activeVersionIDs[model.rawValue] = version.id }
+        }
+    }
+    /// The active version for each model a sound is tuned for, by model raw value. A model with no entry, or whose
+    /// entry names a version that has gone, uses its newest version.
+    var activeVersionIDs: [String: UUID] = [:]
     /// How many versions this sound has ever pressed, so a deleted "Version 3" is never reissued.
     var pressings = 0
 
@@ -18,11 +26,46 @@ struct SoundProject: Codable, Identifiable, Sendable {
     var nextVersionName: String { SoundVersion.defaultName(nextVersionNumber) }
 
     func version(_ id: UUID?) -> SoundVersion? { id.flatMap { id in versions.first { $0.id == id } } }
+
+    /// This sound's versions for one model, newest first. Versions made for a model this build doesn't know never match.
+    func versions(for model: DiTVariant) -> [SoundVersion] { versions.filter { $0.knownModel == model } }
+
+    /// The models this sound has at least one usable version for.
+    var tunedModels: Set<DiTVariant> { Set(versions.compactMap(\.knownModel)) }
+
+    /// The version a render on `model` uses unless the musician picks another: the model's chosen active version,
+    /// else the overall active version when it was made for `model`, else the newest version made for `model`.
+    func activeVersion(for model: DiTVariant) -> SoundVersion? {
+        if let id = activeVersionIDs[model.rawValue], let chosen = version(id), chosen.knownModel == model { return chosen }
+        if let active = version(activeVersionID), active.knownModel == model { return active }
+        return versions.first { $0.knownModel == model }
+    }
+
+    /// Make `id` the active version for its model and the one Cantis offers first.
+    mutating func activate(_ id: UUID) {
+        guard version(id) != nil else { return }
+        activeVersionID = id
+    }
+}
+
+extension SoundSelection {
+    /// The sound with all its versions' files. `chosen` is the version the musician picked, if any.
+    init(project: SoundProject, chosen: UUID? = nil, url: (UUID) -> URL) {
+        var active: [String: UUID] = [:]
+        for model in SoundAdapter.tunableModels {
+            if let version = project.activeVersion(for: model) { active[model.rawValue] = version.id }
+        }
+        self.init(id: project.id, name: project.name,
+                  versions: project.versions.compactMap { version in
+                      version.knownModel.map { .init(id: version.id, name: version.name, model: $0, url: url(version.id)) }
+                  },
+                  chosenVersionID: chosen.flatMap { project.version($0)?.id }, activeVersionIDs: active)
+    }
 }
 
 extension SoundProject {
     private enum CodingKeys: String, CodingKey {
-        case id, name, clips, updatedAt, versions, activeVersionID, pressings
+        case id, name, clips, updatedAt, versions, activeVersionID, activeVersionIDs = "activeVersions", pressings
     }
 
     /// Sounds saved before versions existed have no version keys. Their adapter is
@@ -35,6 +78,11 @@ extension SoundProject {
         updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .now
         versions = try values.decodeIfPresent([SoundVersion].self, forKey: .versions) ?? []
         activeVersionID = try values.decodeIfPresent(UUID.self, forKey: .activeVersionID)
+        activeVersionIDs = (try? values.decodeIfPresent([String: UUID].self, forKey: .activeVersionIDs)) ?? [:]
+        // A sound saved before per-model choices had one active version: it stays active for its model.
+        if let version = version(activeVersionID), let model = version.knownModel, activeVersionIDs[model.rawValue] == nil {
+            activeVersionIDs[model.rawValue] = version.id
+        }
         pressings = try values.decodeIfPresent(Int.self, forKey: .pressings) ?? versions.count
     }
 }
@@ -69,6 +117,21 @@ struct SoundVersion: Codable, Identifiable, Sendable, Hashable {
     /// The version this one continued training from.
     var parentID: UUID?
     var origin: Origin = .trained
+    /// The built-in model this version tunes. Versions saved before a sound could tune more than one model were all
+    /// made on Fast. For a version made for a model this build doesn't know (`isForUnknownModel`), this is only a
+    /// placeholder: use `knownModel`, which is nil for it.
+    var model: DiTVariant = .turbo
+    /// The model name as saved, when this build doesn't know it (a newer model, or one it can't tune). It is written
+    /// back unchanged, so the version round-trips through sync and the library intact.
+    var unknownModelName: String? = nil
+
+    /// The model this version can be used with, or nil when it was made for a model this build doesn't know.
+    var knownModel: DiTVariant? { unknownModelName == nil ? model : nil }
+    /// True when the version was made for a model this build doesn't know. Show it as "made for a model this version
+    /// of Cantis doesn't know" and never offer it for a render.
+    var isForUnknownModel: Bool { unknownModelName != nil }
+    /// The model name exactly as saved and written: the known model's raw value, or the unknown name.
+    var modelName: String { unknownModelName ?? model.rawValue }
 
     static let lossCurvePoints = 48
     static let maximumNameLength = 120
@@ -120,7 +183,7 @@ struct SoundVersion: Codable, Identifiable, Sendable, Hashable {
 
 extension SoundVersion {
     private enum CodingKeys: String, CodingKey {
-        case id, name, note, number, createdAt, steps, learningRate, rank, alpha, clips, finalLoss, lossCurve, parentID, origin
+        case id, name, note, number, createdAt, steps, learningRate, rank, alpha, clips, finalLoss, lossCurve, parentID, origin, model
     }
 
     init(from decoder: Decoder) throws {
@@ -140,13 +203,41 @@ extension SoundVersion {
         parentID = try values.decodeIfPresent(UUID.self, forKey: .parentID)
         // A newer build may know origins this one doesn't. That must not hide the sound.
         origin = (try? values.decodeIfPresent(Origin.self, forKey: .origin)) ?? .trained
+        // An unknown model from a newer build must not hide the sound, nor pass for Fast: keep its name, so it is
+        // written back unchanged and never chosen for a render.
+        let name = (try? values.decodeIfPresent(String.self, forKey: .model)) ?? DiTVariant.turbo.rawValue
+        if let known = DiTVariant(rawValue: name), SoundAdapter.canTune(known) {
+            model = known
+        } else {
+            model = .turbo
+            unknownModelName = name
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(note, forKey: .note)
+        try values.encode(number, forKey: .number)
+        try values.encode(createdAt, forKey: .createdAt)
+        try values.encode(steps, forKey: .steps)
+        try values.encode(learningRate, forKey: .learningRate)
+        try values.encode(rank, forKey: .rank)
+        try values.encode(alpha, forKey: .alpha)
+        try values.encode(clips, forKey: .clips)
+        try values.encodeIfPresent(finalLoss, forKey: .finalLoss)
+        try values.encode(lossCurve, forKey: .lossCurve)
+        try values.encodeIfPresent(parentID, forKey: .parentID)
+        try values.encode(origin, forKey: .origin)
+        try values.encode(modelName, forKey: .model)
     }
 }
 
 /// The fixed parts of the personal sound recipe and the bounded choices the Advanced studio offers.
 enum SoundTrainingRecipe {
-    static let rank = 8
-    static let alpha: Float = 16
+    static let rank = SoundAdapter.rank
+    static let alpha: Float = SoundAdapter.maximumAlpha
     static let dropout: Float = 0.1
     static let defaultLearningRate = 1e-4
     static let defaultSteps = 40

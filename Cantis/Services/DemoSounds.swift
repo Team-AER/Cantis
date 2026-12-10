@@ -34,6 +34,7 @@ enum DemoSounds {
         removeFolders(keepingRoot: false)
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         removePreferencesFile()
+        DemoSync.cleanUp()
     }
 
     /// Folders and settings a demo left behind when it didn't quit normally.
@@ -60,50 +61,117 @@ enum DemoSounds {
 
     // MARK: - Seeding
 
+    /// Three sounds: "Tape keys", tuned for Fast and Detailed with an active version for each; "Felt piano, room
+    /// mic", tuned for Fast; and "Choir in the stairwell", recordings only. Tape keys is the newest, so it opens first.
     static func seed() throws {
+        let day = 86_400.0
+        try seedSound(name: "Tape keys", updated: .now, clips: [
+            ("Tape keys – take 3.wav", 6, 57, "Warm upright piano on cassette, soft hammers, slow tremolo", .training),
+            ("Late room.wav", 4, 62, "A lullaby on a felt piano in a small room", .holdout),
+        ], versions: [
+            .init(name: "Version 1", number: 1, age: 26 * day, steps: 40, rate: 1e-4, model: .turbo),
+            .init(name: "Warm room", note: "Softer attack. Best on slow ballads.", number: 2, age: 9 * day, steps: 120, rate: 1e-4,
+                  model: .turbo, continues: 1, active: true),
+            .init(name: "Version 3", number: 3, age: 2 * day, steps: 80, rate: 2e-4, model: .sft, active: true),
+        ])
+        try seedSound(name: "Felt piano, room mic", updated: .now.addingTimeInterval(-3 * day), clips: [
+            ("Felt on, soft.wav", 5, 60, "Felt piano close up, the pedal creaking", .training),
+            ("Slow arpeggios.wav", 5, 64, "Slow arpeggios with a long room tail", .training),
+        ], versions: [
+            .init(name: "Version 1", number: 1, age: 4 * day, steps: 60, rate: 1e-4, model: .turbo, active: true),
+            // As a newer Cantis on another device would leave it: tuned for a model this build doesn't know.
+            .init(name: "Version 2", number: 2, age: 1 * day, steps: 60, rate: 1e-4, model: .turbo, unknownModel: "studio-xl"),
+        ])
+        try seedSound(name: "Choir in the stairwell", updated: .now.addingTimeInterval(-6 * day), clips: [
+            ("Stairwell hum.wav", 4, 55, "Four voices humming in a concrete stairwell", .training),
+        ], versions: [])
+    }
+
+    private struct SeedVersion {
+        var name: String
+        var note = ""
+        var number: Int
+        var age: TimeInterval
+        var steps: Int
+        var rate: Double
+        var model: DiTVariant
+        /// The number of the version this one continued from.
+        var continues: Int? = nil
+        /// Active for its model.
+        var active = false
+        /// The name of a model this build doesn't know, for a version a newer Cantis made.
+        var unknownModel: String? = nil
+    }
+
+    private static func seedSound(name: String, updated: Date,
+                                  clips specs: [(String, Double, Int, String, SoundSourceClip.Role)],
+                                  versions specs2: [SeedVersion]) throws {
         let files = FileManager.default
         let id = UUID()
         let folder = root.appending(path: id.uuidString, directoryHint: .isDirectory)
         let clipsFolder = folder.appending(path: "Clips", directoryHint: .isDirectory)
-        let versions = folder.appending(path: "Adapter/Versions", directoryHint: .isDirectory)
+        let versionsFolder = folder.appending(path: "Adapter/Versions", directoryHint: .isDirectory)
         try files.createDirectory(at: clipsFolder, withIntermediateDirectories: true)
-        try files.createDirectory(at: versions, withIntermediateDirectories: true)
-
-        let clipID = UUID(), holdoutID = UUID()
-        try writeTones(to: clipsFolder.appending(path: "\(clipID.uuidString).wav"), seconds: 6, key: 57)
-        try writeTones(to: clipsFolder.appending(path: "\(holdoutID.uuidString).wav"), seconds: 4, key: 62)
-        let clips = [
-            SoundSourceClip(id: clipID, originalName: "Tape keys – take 3.wav", fileExtension: "wav", duration: 6,
-                            checksum: "demo-\(clipID)", caption: "Warm upright piano on cassette, soft hammers, slow tremolo",
-                            role: .training),
-            SoundSourceClip(id: holdoutID, originalName: "Late room.wav", fileExtension: "wav", duration: 4,
-                            checksum: "demo-\(holdoutID)", caption: "A lullaby on a felt piano in a small room",
-                            role: .holdout),
-        ]
-        let used = [SoundVersion.TrainingClip(id: clipID, name: clips[0].originalName, caption: clips[0].caption)]
-        let day = 86_400.0
-        let first = SoundVersion(id: UUID(), name: "Version 1", number: 1, createdAt: .now.addingTimeInterval(-26 * day),
-                                 steps: 40, learningRate: 1e-4, rank: 8, alpha: 16, clips: used, origin: .trained)
-        let second = SoundVersion(id: UUID(), name: "Warm room", note: "Softer attack. Best on slow ballads.", number: 2,
-                                  createdAt: .now.addingTimeInterval(-9 * day), steps: 120, learningRate: 1e-4, rank: 8,
-                                  alpha: 16, clips: used, parentID: first.id, origin: .trained)
-        let third = SoundVersion(id: UUID(), name: "Version 3", number: 3, createdAt: .now.addingTimeInterval(-2 * day),
-                                 steps: 80, learningRate: 2e-4, rank: 8, alpha: 16, clips: used, origin: .trained)
-        var pressed: [SoundVersion] = []
-        for (index, version) in [first, second, third].enumerated() {
-            let losses = fakeLosses(steps: version.steps, seed: UInt64(index + 1), floor: 0.31 - 0.04 * Double(index))
-            let summary = SoundVersion.summarize(losses)
-            var record = version
-            record.finalLoss = summary.final
-            record.lossCurve = summary.curve
-            try writeAdapter(to: versions.appending(path: "\(version.id.uuidString).safetensors"),
-                             metadata: metadata(steps: version.steps, learningRate: version.learningRate, losses: losses,
-                                                annotations: SoundVersionArchive.annotations(name: version.name, parentID: version.parentID, clips: used)))
-            pressed.insert(record, at: 0)
+        try files.createDirectory(at: versionsFolder, withIntermediateDirectories: true)
+        var clips: [SoundSourceClip] = []
+        for (file, seconds, key, caption, role) in specs {
+            let clipID = UUID()
+            try writeTones(to: clipsFolder.appending(path: "\(clipID.uuidString).wav"), seconds: seconds, key: key)
+            clips.append(SoundSourceClip(id: clipID, originalName: file, fileExtension: "wav", duration: seconds,
+                                         checksum: "demo-\(clipID)", caption: caption, role: role))
         }
-        let project = SoundProject(id: id, name: "Tape keys", clips: clips, updatedAt: .now, versions: pressed,
-                                   activeVersionID: third.id, pressings: 3)
+        let used = clips.filter { $0.role == .training }.map { SoundVersion.TrainingClip(id: $0.id, name: $0.originalName, caption: $0.caption) }
+        var pressed: [SoundVersion] = []
+        var ids: [Int: UUID] = [:]
+        var active: [String: UUID] = [:]
+        for spec in specs2 {
+            let versionID = UUID()
+            ids[spec.number] = versionID
+            let losses = fakeLosses(steps: spec.steps, seed: UInt64(spec.number), floor: 0.31 - 0.04 * Double(spec.number - 1))
+            let summary = SoundVersion.summarize(losses)
+            let parent = spec.continues.flatMap { ids[$0] }
+            let version = SoundVersion(id: versionID, name: spec.name, note: spec.note, number: spec.number,
+                                       createdAt: .now.addingTimeInterval(-spec.age), steps: spec.steps, learningRate: spec.rate,
+                                       rank: 8, alpha: 16, clips: used, finalLoss: summary.final, lossCurve: summary.curve,
+                                       parentID: parent, origin: .trained, model: spec.model, unknownModelName: spec.unknownModel)
+            try writeAdapter(to: versionsFolder.appending(path: "\(versionID.uuidString).safetensors"),
+                             metadata: metadata(steps: spec.steps, learningRate: spec.rate, losses: losses,
+                                                annotations: SoundVersionArchive.annotations(name: spec.name, parentID: parent, clips: used),
+                                                model: spec.model))
+            pressed.insert(version, at: 0)
+            if spec.active { active[spec.model.rawValue] = versionID }
+        }
+        var project = SoundProject(id: id, name: name, clips: clips, updatedAt: updated, versions: pressed,
+                                   pressings: specs2.map(\.number).max() ?? 0)
+        project.activeVersionIDs = active
+        // The newest active version is the one Cantis offers first.
+        project.activeVersionID = pressed.first { active.values.contains($0.id) }?.id
         try JSONEncoder().encode(project).write(to: folder.appending(path: "project.json"), options: .atomic)
+        if name == "Tape keys", let model = pausedModel { try writePausedRun(in: folder, model: model) }
+    }
+
+    /// `--ui-demo-paused <turbo|sft|base>`: Tape keys has a run for that model paused at update 24 of 60.
+    static var pausedModel: DiTVariant? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--ui-demo-paused"), arguments.indices.contains(index + 1) else { return nil }
+        return DiTVariant(rawValue: arguments[index + 1])
+    }
+
+    /// The marker a paused run leaves, as the training workspace writes it.
+    private static func writePausedRun(in folder: URL, model: DiTVariant) throws {
+        let training = folder.appending(path: "Adapter/Training", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: training, withIntermediateDirectories: true)
+        let job = SoundTrainingWorkspace.Job(id: UUID(), recipe: "demo", totalSteps: 60, seed: 7, completedSteps: 24,
+                                             learningRate: 1e-4, losses: fakeLosses(steps: 24, seed: 5, floor: 0.25), model: model)
+        try JSONEncoder().encode(job).write(to: training.appending(path: "job.json"), options: .atomic)
+    }
+
+    /// A version file with a valid header and placeholder weights, as another device would have tuned it.
+    static func writeVersionFile(to url: URL, name: String, model: DiTVariant, steps: Int) throws {
+        let losses = fakeLosses(steps: steps, seed: 99, floor: 0.18)
+        try writeAdapter(to: url, metadata: metadata(steps: steps, learningRate: 1e-4, losses: losses,
+                                                     annotations: SoundVersionArchive.annotations(name: name, parentID: nil, clips: []),
+                                                     model: model))
     }
 
     // MARK: - Simulated training
@@ -130,18 +198,21 @@ enum DemoSounds {
         if let parent = request.startingFrom?.id { notes[SoundVersionArchive.Key.parent] = parent.uuidString }
         let destination = request.outputDirectory.appending(path: "Versions/\(jobID.uuidString).safetensors")
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var values = metadata(steps: request.steps, learningRate: request.learningRate, losses: losses, annotations: notes)
+        var values = metadata(steps: request.steps, learningRate: request.learningRate, losses: losses, annotations: notes,
+                              model: request.model)
         values[SoundVersionArchive.Key.trainingJobID] = jobID.uuidString
         try writeAdapter(to: destination, metadata: values)
         return SoundTrainingRun.Outcome(url: destination, jobID: jobID, steps: request.steps, learningRate: request.learningRate,
-                                        losses: losses, startingVersionID: request.startingFrom?.id)
+                                        losses: losses, startingVersionID: request.startingFrom?.id, model: request.model)
     }
 
     // MARK: - Files
 
-    private static func metadata(steps: Int, learningRate: Double, losses: [Float], annotations: [String: String]) -> [String: String] {
+    private static func metadata(steps: Int, learningRate: Double, losses: [Float], annotations: [String: String],
+                                 model: DiTVariant = .turbo) -> [String: String] {
         var values = [
-            SoundVersionArchive.Key.format: SoundVersionArchive.adapterFormat, "baseIdentity": "demo",
+            SoundVersionArchive.Key.format: SoundVersionArchive.adapterFormat, SoundVersionArchive.Key.model: model.rawValue,
+            "baseIdentity": "demo",
             SoundVersionArchive.Key.rank: String(SoundTrainingRecipe.rank), SoundVersionArchive.Key.alpha: String(SoundTrainingRecipe.alpha),
             SoundVersionArchive.Key.steps: String(steps), SoundVersionArchive.Key.learningRate: String(Float(learningRate)),
         ]

@@ -48,6 +48,12 @@ import UniformTypeIdentifiers
 ///   (compose, sounds, library, recordings, mix) or `easy` / `advanced` for Compose's studio controls.
 /// - `--ui-demo-delete take:<n>`: after the renders, deletes the nth take as its confirmation's Delete does.
 /// - `--ui-demo-train`: with `--ui-demo-sounds`, presses Train on the demo sound once.
+/// - `--ui-demo-sounds-shelf`: with `--ui-demo-sounds`, stays on the shelf of sounds; `--ui-demo-compare` opens the
+///   first sound's listening comparison, and `--ui-demo-open-sound <n>` opens the nth sound instead of the first.
+///   `--ui-demo-sync <state>` shows an iCloud state (see `DemoSync`).
+///   `--ui-demo-paused <model>` seeds a run paused for that model, `--ui-demo-missing-model <model>` shows that
+///   model's set-up state in the training panel, and `--ui-demo-replace <model>` asks to replace the paused run with
+///   one for that model.
 /// - `--ui-demo-mouse <step>`: delivers real mouse events to the window: `hover:`, `click:`, `doubleclick:` and
 ///   `drag:` steps on takes, recordings, versions, presets and toolbar tabs. See `DemoMouse`.
 ///
@@ -538,6 +544,21 @@ enum DemoDriver {
 
     @MainActor private static var activated = false
     @MainActor private static var trained = false
+
+    /// `--ui-demo-sounds-shelf`: the seeded Sounds page stays on its shelf of sounds instead of opening the first.
+    static var keepsSoundShelf: Bool { has("--ui-demo-sounds-shelf") }
+
+    /// `--ui-demo-open-sound <n>`: the seeded Sounds page opens its nth sound (1 by default).
+    static var openedSound: Int { value(after: "--ui-demo-open-sound").flatMap(Int.init).map { max($0 - 1, 0) } ?? 0 }
+
+    /// `--ui-demo-compare`: the seeded Sounds page opens its listening comparison.
+    static var opensComparison: Bool { has("--ui-demo-compare") }
+
+    /// `--ui-demo-missing-model <turbo|sft|base>`: the training panel treats that model as not set up.
+    static var missingModel: DiTVariant? { value(after: "--ui-demo-missing-model").flatMap(DiTVariant.init(rawValue:)) }
+
+    /// `--ui-demo-replace <turbo|sft|base>`: with a paused run, chooses that model and asks to replace the run.
+    static var replacementModel: DiTVariant? { value(after: "--ui-demo-replace").flatMap(DiTVariant.init(rawValue:)) }
 
     /// Whether to press Train on the demo sound; true once.
     @MainActor static func claimTraining() -> Bool {
