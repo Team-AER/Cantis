@@ -1,17 +1,18 @@
 import Foundation
 
-/// Which ACE-Step DiT checkpoint the engine targets.
+/// Which music checkpoint the engine targets.
 enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     case turbo
+    case flash
     case sft
     case base
     case xlTurbo = "xl-turbo"
     case xlSft   = "xl-sft"
     case xlBase  = "xl-base"
 
-    /// Fast on the Mac, so a first take is ready quickly; Detailed on iPhone and iPad.
+    /// Flash on the Mac for a new studio, Detailed on iPhone and iPad.
     #if os(macOS)
-    static let defaultGenerationVariant: Self = .turbo
+    static let defaultGenerationVariant: Self = .flash
     #else
     static let defaultGenerationVariant: Self = .sft
     #endif
@@ -21,6 +22,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     /// The name musicians see: what the model is good at, in a word. Pickers and lists show this.
     var plainName: String {
         switch self {
+        case .flash: "Flash"
         case .sft: "Detailed"
         case .turbo: "Fast"
         case .base: "Exploratory"
@@ -36,6 +38,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     /// One plain line on what the model is for.
     var summary: String {
         switch self {
+        case .flash: "Writes music from words and optional lyrics on this Mac."
         case .sft: "Best for finished tracks that follow your description closely."
         case .turbo: "Sketches ideas quickly."
         case .xlTurbo: "Sketches ideas quickly."
@@ -47,6 +50,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     /// The ACE-Step checkpoint's own name, for Model details and logs: "SFT", "XL Turbo".
     var technicalName: String {
         switch self {
+        case .flash: "ACE Music V1 Flash"
         case .turbo: "Turbo"
         case .sft: "SFT"
         case .base: "Base"
@@ -64,6 +68,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Local model directory name and HF repo suffix.
     var mlxDirectoryName: String {
         switch self {
+        case .flash:   return "ace-music-v1-flash"
         case .turbo:   return "ace-step-v1.5-mlx"
         case .sft:     return "ace-step-v1.5-sft-mlx"
         case .base:    return "ace-step-v1.5-base-mlx"
@@ -82,7 +87,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 
     /// Whether CFG scale is meaningful for this variant.
-    var respectsCFG: Bool { !usesCFGDistillation }
+    var respectsCFG: Bool { self != .flash && !usesCFGDistillation }
 
     /// Hard upper bound enforced by the sampler for this variant.
     var maxNumSteps: Int {
@@ -91,30 +96,31 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
 
     /// Upstream Gradio UI defaults: turbo=8, base/SFT=60.
     var defaultNumSteps: Int {
-        usesCFGDistillation ? 8 : 60
+        self == .flash ? 15 : (usesCFGDistillation ? 8 : 60)
     }
 
     /// Upstream pipeline defaults: turbo is CFG-distilled (1.0), base/SFT use 15.0.
     var defaultCfgScale: Double {
-        usesCFGDistillation ? 1.0 : 15.0
+        respectsCFG ? 15.0 : 1.0
     }
 
     /// Whether converted MLX weights exist on HF and the engine can load this variant.
     var isAvailable: Bool {
         switch self {
         case .turbo, .sft, .base: return true
+        case .flash:
+            #if os(macOS)
+            return true
+            #else
+            return false
+            #endif
         default: return false
         }
     }
 
     /// Whether the app can download this variant directly (vs. requiring the conversion script).
-    var canDownloadInApp: Bool {
-        switch self {
-        case .turbo, .sft, .base: return true
-        default: return false
-        }
-    }
+    var canDownloadInApp: Bool { isAvailable }
 
-    /// Non-turbo variants symlink vae/ and text/ from the turbo directory.
-    var requiresTurboBase: Bool { self != .turbo }
+    /// Other ACE-Step variants symlink vae/ and text/ from the turbo directory.
+    var requiresTurboBase: Bool { self != .turbo && self != .flash }
 }

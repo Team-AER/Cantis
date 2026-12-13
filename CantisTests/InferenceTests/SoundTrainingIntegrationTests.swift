@@ -39,7 +39,7 @@ final class SoundTrainingIntegrationTests: XCTestCase {
             XCTAssertEqual(original.count, personalized.count)
             XCTAssertNotEqual(original, personalized)
         } else {
-            let dit = ACEStepDiT(config: DiTVariant.turbo.modelConfig)
+            let dit = ACEStepDiT(config: .turbo)
             try DiTWeightLoader.load(baseDir: base, into: dit)
             try SoundLoRATrainer.applyAdapter(from: result, baseIdentity: SoundTrainingRun.baseIdentity(base), to: dit.decoder)
         }

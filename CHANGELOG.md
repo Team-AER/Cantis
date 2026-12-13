@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-14
+
+- New Mac installations start with Flash. Write a brief, add optional lyrics and hear the result in 48 kHz stereo. The 7.72 GB model downloads separately and runs locally.
+- Existing model choices are preserved. Fast, Detailed and Exploratory remain available for working with audio clips and personal sounds. The iPhone and iPad defaults are unchanged.
+
 ## [1.2.0] - 2026-12-10
 
 ### Added

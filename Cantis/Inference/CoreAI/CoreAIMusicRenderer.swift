@@ -36,6 +36,15 @@ struct MusicRenderer: Sendable {
     /// throws a `SoundAdapterError`.
     static func load(from weights: URL, variant: DiTVariant, builtin: Bool, adapter: SoundAdapterChoice?, lowMemory: Bool = false,
                      support: URL = FileUtilities.appSupportDirectory) async throws -> Self? {
+        if variant == .flash {
+            guard builtin, adapter == nil else {
+                throw NativeEngineError.generationFailed("Flash requires its original weights and does not support personal sounds.")
+            }
+            let runtime = try await FlashRenderer.load(weights, lowMemory: lowMemory)
+            return Self { request, directory, format, progress in
+                try await runtime.render(request, directory: directory, format: format, progress: progress)
+            }
+        }
         #if canImport(CoreAI)
         if #available(macOS 27.0, *),
            let root = packageRoot(for: weights, variant: variant, builtin: builtin, support: support) {

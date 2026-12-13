@@ -35,6 +35,8 @@ actor ModelDownloader {
     /// Returns the download manifest for a variant. Empty = script-only (XL variants).
     static func manifest(for variant: DiTVariant) -> [ManifestEntry] {
         switch variant {
+        case .flash:
+            return FlashCheckpoint.pack.files.map { .init(path: $0.path, repoID: FlashCheckpoint.pack.repo, bytes: $0.bytes) }
         case .turbo:
             let repo = "Team-AER/ace-step-v1.5-mlx"
             return [
@@ -106,6 +108,9 @@ actor ModelDownloader {
         turboDirectory: URL,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
+        if variant == .flash {
+            return try await downloadPack(FlashCheckpoint.pack, variant: .flash, into: directory, onProgress: onProgress)
+        }
         let entries = Self.installationEntries(for: variant, in: directory, turboDirectory: turboDirectory)
         guard !entries.isEmpty else { throw ModelDownloadError.scriptRequired(variant) }
         if variant.requiresTurboBase {
@@ -184,7 +189,7 @@ actor ModelDownloader {
     /// partial file needs only its remainder.
     nonisolated static func remainingBytes(of pack: CoreAIPackCatalog.Pack, in staging: URL) -> Int64 {
         pack.files.reduce(0) { total, file in
-            FileManager.default.fileExists(atPath: staging.appending(path: file.path).path)
+            (try? fileSize(staging.appending(path: file.path))) == file.bytes
                 ? total : total + file.bytes - partialBytes(file, in: staging)
         }
     }
@@ -207,7 +212,7 @@ actor ModelDownloader {
             try? fm.removeItem(at: item)
         }
 
-        let remaining = pack.files.filter { !fm.fileExists(atPath: staging.appending(path: $0.path).path) }
+        let remaining = pack.files.filter { (try? Self.fileSize(staging.appending(path: $0.path))) != $0.bytes }
         let totalBytes = max(1, Self.remainingBytes(of: pack, in: staging))
         var doneSoFar: Int64 = 0
         for file in remaining {
@@ -221,16 +226,19 @@ actor ModelDownloader {
             let baseBytes = doneSoFar
             if offset < file.bytes {
                 do {
-                    try await fetchRange(pack.remoteURL(for: file), partial, offset) { length in
+                    let url = variant == .flash ? FlashCheckpoint.url(for: file) : pack.remoteURL(for: file)
+                    try await fetchRange(url, partial, offset) { length in
                         onProgress(Double(baseBytes + max(0, length - start)) / Double(totalBytes))
                     }
                 } catch ModelDownloadError.httpStatus(404) {
+                    if variant == .flash { throw ModelDownloadError.httpStatus(404) }
                     throw CoreAIPackDownloadError.notPublished(variant)
                 }
             }
             // The whole file is checked, however many sessions it took to arrive.
             guard try Self.fileSize(partial) == file.bytes, try Self.sha256(of: partial) == file.sha256 else {
                 try? fm.removeItem(at: partial)
+                if variant == .flash { throw ModelDownloadError.damagedFlash }
                 throw CoreAIPackDownloadError.damaged
             }
             try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -338,11 +346,14 @@ actor ModelDownloader {
 // MARK: - Errors
 
 enum ModelDownloadError: LocalizedError {
+    case damagedFlash
     case scriptRequired(DiTVariant)
     case httpStatus(Int)
 
     var errorDescription: String? {
         switch self {
+        case .damagedFlash:
+            return "A Flash file didn’t match the published copy. Download the model again."
         case .httpStatus(let code):
             return "The model server returned HTTP \(code). Check the model source and try again."
         case .scriptRequired(let v):

@@ -9,7 +9,7 @@
 
 ## Engine and Inference
 
-- [ ] First-launch onboarding (`SetupView`) downloads the Turbo variant cleanly on a fresh `~/Library/Application Support/Cantis/Models/` directory.
+- [ ] First-launch onboarding (`SetupView`) offers Flash by default and downloads the verified model cleanly on a fresh `~/Library/Application Support/Cantis/Models/` directory.
 - [ ] A fresh SFT or Base installation downloads one generator plus the shared encoders. Switching models reuses installed `vae/` and `text/` files. Deleting a model preserves components referenced by other models.
 - [ ] `tools/convert_weights.py --variant xl-turbo` produces a directory the engine can load.
 - [ ] End-to-end text-to-music generation succeeds in each implemented mode (`text2music`, `cover`, `repaint`, `extract`).
@@ -75,6 +75,8 @@ The unit tests use an in-memory server. Check each with two Macs and an iPhone o
 - [ ] Issue and PR templates remain aligned with the workflow.
 
 ## Release Prep
+
+- [ ] Verify the Mac listing includes the Flash model credit and the [ACE Music](https://acemusic.ai) link. Keep the app and window titles as Cantis.
 
 - [ ] Tag/version prepared.
 - [ ] Release notes summarize user-visible changes and known limitations.

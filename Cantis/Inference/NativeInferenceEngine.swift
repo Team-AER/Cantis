@@ -83,7 +83,7 @@ final class NativeInferenceEngine {
     /// throws the same error rather than rendering without the sound or switching models.
     var draftSoundIssue: SoundAdapterError? {
         guard let draftSound else { return nil }
-        if currentCustomModelID != nil { return .customModel(sound: draftSound.name) }
+        if currentCustomModelID != nil || currentVariant == .flash { return .customModel(sound: draftSound.name) }
         if draftSound.version(for: currentVariant) == nil { return .notTuned(sound: draftSound.name, model: currentVariant) }
         return nil
     }
@@ -92,6 +92,7 @@ final class NativeInferenceEngine {
     func soundIssue(_ sound: SoundSelection, on model: DiTVariant? = nil) -> SoundAdapterError? {
         if model == nil, currentCustomModelID != nil { return .customModel(sound: sound.name) }
         let model = model ?? currentVariant
+        if model == .flash { return .customModel(sound: sound.name) }
         return sound.version(for: model) == nil ? .notTuned(sound: sound.name, model: model) : nil
     }
     /// The adapter the loaded renderer is bound to, so a changed draft or model never renders with a stale one.
@@ -260,7 +261,9 @@ final class NativeInferenceEngine {
     }
 
     func isDownloaded(_ variant: DiTVariant) -> Bool {
-        ModelDownloader.weightsPresent(in: mlxModelDirectory(for: variant))
+        let directory = mlxModelDirectory(for: variant)
+        if variant == .flash { return FlashCheckpoint.isInstalled(in: directory) }
+        return ModelDownloader.weightsPresent(in: directory)
     }
 
     func isDownloaded(_ custom: CustomModel) -> Bool {
@@ -375,7 +378,8 @@ final class NativeInferenceEngine {
     }
 
     private func remainingModelBytes(for variant: DiTVariant) -> Int64 {
-        ModelDownloader.installationEntries(for: variant, in: mlxModelDirectory(for: variant),
+        if variant == .flash { return FlashCheckpoint.remainingBytes(in: mlxModelDirectory(for: variant)) }
+        return ModelDownloader.installationEntries(for: variant, in: mlxModelDirectory(for: variant),
                                             turboDirectory: mlxModelDirectory(for: .turbo))
             .filter { !FileManager.default.fileExists(atPath: $0.destination.path) }
             .reduce(0) { $0 + $1.entry.bytes }
@@ -581,7 +585,7 @@ final class NativeInferenceEngine {
                     try fm.removeItem(at: directory)
                 }
             }
-            if variant != .turbo { try removeUnusedSharedFiles() }
+            if variant.requiresTurboBase { try removeUnusedSharedFiles() }
             // The pack is bound to the deleted checkpoint. A redownload fetches a fresh one.
             try CoreAIPackStore.remove(for: directory, under: supportDirectory)
             CoreAIPackStore.removeDownloads(for: variant, under: supportDirectory)
@@ -654,6 +658,8 @@ final class NativeInferenceEngine {
         SoundAdapter.canTune(model) && MusicRenderer.isAvailable && isDownloaded(model) && hasCoreAIPack(for: model)
     }
 
+    var needsCoreAIPack: Bool { currentVariant != .flash && !hasCoreAIPack }
+
     var hasCoreAIPack: Bool {
         !selectedCustomModelMissing && MusicRenderer.packageRoot(for: activeModelDirectory, variant: currentVariant,
                                                                  builtin: currentCustomModelID == nil, support: supportDirectory) != nil
@@ -694,7 +700,7 @@ final class NativeInferenceEngine {
     }
 
     func packOffer(for variant: DiTVariant) -> CoreAIPackOffer {
-        guard MusicRenderer.isAvailable, variant.canDownloadInApp else { return .none }
+        guard variant != .flash, MusicRenderer.isAvailable, variant.canDownloadInApp else { return .none }
         let installed = hasCoreAIPack(for: variant)
         guard let pack = packCatalog.pack(for: variant), !unpublishedPacks.contains(variant) else {
             return installed ? .none : .unavailable
@@ -772,6 +778,10 @@ final class NativeInferenceEngine {
         defer { activeLoadCount -= 1 }
 
         let variant = currentVariant
+        guard variant != .flash || !settings.needsFlashAgreement else {
+            modelState = .error("Review the Flash license and acceptable use policy in Settings before generating.")
+            return
+        }
         let baseDir = activeModelDirectory
         // The renderer binds the draft sound's version for this model. With none, it loads without one and
         // `generate` refuses while the draft keeps the sound.

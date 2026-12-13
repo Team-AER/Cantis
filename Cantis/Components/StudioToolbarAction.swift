@@ -20,8 +20,13 @@ enum StudioAction: Equatable {
             else { self = .generate }
             return
         }
+        if !draft.state.isBusy, engine.currentVariant == .flash, draft.mode != .text2music { self = .selectModel; return }
+        if !draft.state.isBusy, engine.currentVariant == .flash, engine.weightsExist, settings.needsFlashAgreement {
+            self = .setup
+            return
+        }
         if !draft.state.isBusy, engine.selectedCustomModelMissing { self = .selectModel; return }
-        if !draft.state.isBusy, engine.weightsExist, !engine.hasCoreAIPack, !engine.modelState.isLoading {
+        if !draft.state.isBusy, engine.weightsExist, engine.needsCoreAIPack, !engine.modelState.isLoading {
             self = .installPack
             return
         }
@@ -66,7 +71,7 @@ struct StudioToolbarAction: View {
         switch action {
         case .selectModel:
             Button("Choose a music model…") { choosingModel = true }
-                .help("Your selected custom model is unavailable")
+                .help(engine.currentVariant == .flash ? "Flash starts with words. Choose another model for clips." : "Your selected custom model is unavailable")
                 .popover(isPresented: $choosingModel) {
                     MusicModelPicker().padding(16).frame(width: 320)
                 }
@@ -138,6 +143,7 @@ struct StudioToolbarAction: View {
     /// same forecast as the download sheet.
     private var setupTitle: String {
         if generation.mode == .instrumentLayer { return "Set up the Exploratory model…" }
+        if engine.currentVariant == .flash && engine.weightsExist && settings.needsFlashAgreement { return "Review Flash terms…" }
         guard engine.activeCustomModel == nil else { return "Set up model…" }
         return downloadSize.map { "Download model · " + $0 } ?? "Download model…"
     }

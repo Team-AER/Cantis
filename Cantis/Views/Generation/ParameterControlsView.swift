@@ -32,6 +32,11 @@ struct ParameterControlsView: View {
                         set: { draft.numSteps = Int($0.rounded()) }
                     ), range: 1...Double(variant.maxNumSteps), unit: "", step: 1)
                 }
+                if variant == .flash {
+                    helped("Higher values allow more variation in the music.") {
+                        SliderControl(label: "Variation", value: $draft.variance, range: 0...1, unit: "")
+                    }
+                }
                 if variant.respectsCFG {
                     helped("How closely to follow the brief.") {
                         SliderControl(label: "Guidance", value: $draft.cfgScale, range: 1...20, unit: "")

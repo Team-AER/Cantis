@@ -1,3 +1,17 @@
+# Cantis for Mac 1.3.0
+
+## What’s New
+
+Meet Flash, the new starting model in Cantis for Mac. Describe your music, add lyrics if you like and generate a stereo track on your Mac. If you’ve already chosen a model, Cantis keeps your choice. Fast, Detailed and Exploratory are still available for clips and personal sounds.
+
+## Mac description credit
+
+Flash model by [ACE Music](https://acemusic.ai) (acemusic.ai).
+
+## TestFlight notes for Mac
+
+On a new install, check that Compose starts with Flash and the welcome tour offers its 7.72 GB download. Render an instrumental and a take with lyrics. Switch to Fast for a clip, then reopen Cantis to check that it remembers your choice.
+
 # App Store text for 1.2.0
 
 Copy for App Store Connect. Limits are App Store Connect's; counts are in brackets.

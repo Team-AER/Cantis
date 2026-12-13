@@ -20,7 +20,7 @@ struct WorkspaceToolbar: ToolbarContent {
     private var tabDensity: WorkspaceTabDensity {
         // Reserve room for the window controls and the trailing group. AppKit
         // can shift the principal item as playback and progress expand.
-        let leading: CGFloat = 100
+        let leading: CGFloat = 158
         let trailing = (playback == nil ? 0 : playbackWidth + 7)
             + (tasks.isEmpty ? 36 : progressWidth) + 2 * actionWidth + 26
         let available = windowWidth - leading - trailing
@@ -31,6 +31,13 @@ struct WorkspaceToolbar: ToolbarContent {
     }
 
     var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Text(AppConstants.appName)
+                .font(.headline)
+                .fixedSize()
+        }
+        .sharedBackgroundVisibility(.hidden)
+
         ToolbarItem(placement: .principal) {
             WorkspaceHeader(density: tabDensity)
         }

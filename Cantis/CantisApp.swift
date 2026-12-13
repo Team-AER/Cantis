@@ -358,6 +358,12 @@ struct CantisApp: App {
         #endif
     }
 
+    private static var modelCredit: NSAttributedString {
+        let credit = NSMutableAttributedString(string: "Flash model by ")
+        credit.append(NSAttributedString(string: "ACE Music", attributes: [.link: FlashCheckpoint.website]))
+        return credit
+    }
+
     var body: some Scene {
         WindowGroup(id: Self.studioWindowID) {
             if let modelContainer {
@@ -425,6 +431,7 @@ struct CantisApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Cantis") {
                     NSApplication.shared.orderFrontStandardAboutPanel(options: [
+                        NSApplication.AboutPanelOptionKey.credits: Self.modelCredit,
                         NSApplication.AboutPanelOptionKey.applicationName: AppConstants.appName,
                         NSApplication.AboutPanelOptionKey.applicationVersion: AppConstants.appVersion,
                     ])

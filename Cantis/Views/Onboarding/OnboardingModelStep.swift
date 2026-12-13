@@ -41,6 +41,11 @@ struct OnboardingModelStep: View {
                 installedContent
             } else if engine.activeDownloadID != nil {
                 row("Another model is downloading", "You can set up this model when it finishes.", icon: "arrow.down") { EmptyView() }
+            } else if request.base == .flash && settings.needsFlashAgreement {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Flash model · " + request.downloadSize + " download").font(.body.weight(.semibold))
+                    FlashTerms()
+                }
             } else if !request.packages.isEmpty {
                 let problem = failure ?? engineError
                 let name = request.canDownloadTarget ? request.name : "Shared files and the Fast model"
@@ -74,14 +79,14 @@ struct OnboardingModelStep: View {
 
     @ViewBuilder
     private var installedContent: some View {
-        if !engine.hasCoreAIPack, request.customModel != nil {
+        if engine.needsCoreAIPack, request.customModel != nil {
             row("Add the pack for " + request.name, CoreAIPackFolderButton.explanation, icon: "shippingbox") {
                 CoreAIPackFolderButton(replacing: false, explains: false)
             }
-        } else if !engine.hasCoreAIPack, engine.packOffer(for: request.variant) == .unavailable {
+        } else if engine.needsCoreAIPack, engine.packOffer(for: request.variant) == .unavailable {
             row(request.name + " is installed", CoreAIPackDownloadError.notPublished(request.variant).localizedDescription,
                 icon: "clock") { EmptyView() }
-        } else if !engine.hasCoreAIPack {
+        } else if engine.needsCoreAIPack {
             row(request.name + " needs its Core AI pack", "Your model files are here. The pack lets Cantis make new music.",
                 icon: "shippingbox") {
                 CoreAIPackDownloadButton(variant: request.variant, compact: true)

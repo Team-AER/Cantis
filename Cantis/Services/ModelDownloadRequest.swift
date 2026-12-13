@@ -42,7 +42,10 @@ struct ModelDownloadRequest {
             for: package, in: engine.mlxModelDirectory(for: package), turboDirectory: engine.mlxModelDirectory(for: .turbo)
         )
         return files.compactMap { file in
-            FileManager.default.fileExists(atPath: file.destination.path) ? nil : file.entry
+            if package == .flash {
+                return (try? ModelDownloader.fileSize(file.destination)) == file.entry.bytes ? nil : file.entry
+            }
+            return FileManager.default.fileExists(atPath: file.destination.path) ? nil : file.entry
         }
     }
     var remainingFiles: [ModelDownloader.ManifestEntry] { packages.flatMap { remainingEntries(for: $0) } }
@@ -55,7 +58,8 @@ struct ModelDownloadRequest {
         customModel == nil && base.canDownloadInApp ? engine.packDownloadBytes(for: variant) : 0
     }
     var remainingBytes: Int64 {
-        remainingFiles.reduce(0) { $0 + $1.bytes } + packBytes
+        if base == .flash { return FlashCheckpoint.remainingBytes(in: engine.mlxModelDirectory(for: base)) }
+        return remainingFiles.reduce(0) { $0 + $1.bytes } + packBytes
     }
     /// What the shared progress bar is doing for this model right now.
     var progressTitle: String? {

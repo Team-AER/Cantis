@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension DiTVariant {
-    static let studioChoices: [Self] = [.sft, .turbo, .base]
+    static let studioChoices: [Self] = [.flash, .sft, .turbo, .base]
 }
 
 struct MusicModelPicker: View {

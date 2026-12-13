@@ -91,7 +91,7 @@ enum SoundTrainingRun {
         guard learningRate.isFinite, (1e-6...1e-2).contains(learningRate) else {
             throw NativeEngineError.generationFailed("Choose one of the offered learning rates.")
         }
-        guard SoundAdapter.canTune(model) else {
+        guard SoundAdapter.canTune(model), let config = model.modelConfig else {
             throw NativeEngineError.generationFailed("Personal sounds tune the Fast, Detailed and Exploratory models.")
         }
         MLXMemoryBudget.configure()
@@ -109,7 +109,7 @@ enum SoundTrainingRun {
                                       learningRate: learningRate, startingVersionID: startingFrom?.id,
                                       versionName: annotations[SoundVersionArchive.Key.name], model: model)
         try Task.checkCancellation()
-        let dit = ACEStepDiT(config: model.modelConfig)
+        let dit = ACEStepDiT(config: config)
         try DiTWeightLoader.load(baseDir: base, into: dit)
         dit.train(false)
         let examples = try await prepare(clips, keys: keys, base: base, cache: workspace.examples,

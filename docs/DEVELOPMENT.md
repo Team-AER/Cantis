@@ -30,7 +30,7 @@ The check is `CloudEntitlement.hasCloudKit(container:)`, which reads the running
 swift run Cantis
 ```
 
-On first launch, review the active model’s download in the studio, or choose **Explore first** to work on a brief. On macOS 27 or later, the built-in model's Core AI pack downloads with it once it is published (see [publishing packs](../tools/coreai/README.md#publish-the-built-in-packs)). Custom models take a pack folder you build. The first generation loads all four Core AI components, tokenizes the brief and renders audio in the app process. The library and MLX sound training are available on macOS 26. Rendering requires both a 27 SDK build and a 27+ runtime.
+On first launch, review the active model’s download in the studio, or choose **Explore first** to work on a brief. On macOS 27 or later, the built-in ACE-Step model's Core AI pack downloads with it once it is published (see [publishing packs](../tools/coreai/README.md#publish-the-built-in-packs)). Custom models take a pack folder you build. The first ACE-Step generation loads all four Core AI components, tokenizes the brief and renders audio in the app process. The library and MLX sound training are available on macOS 26. Rendering requires both a 27 SDK build and a 27+ runtime.
 
 ## Converting XL or Custom Weights
 
@@ -82,7 +82,16 @@ CANTIS_TEST_MODEL_DIRECTORY='/path/to/converted/model' CANTIS_TEST_MODEL_VARIANT
   swift test --filter CoreAIGenerationTests
 ```
 
-The generation check needs the matching pack and macOS 27+. It verifies 48 kHz stereo output from all four production modes. Use `sft` and the matching model directory to render an eight-second text prompt with Detailed's 60-step settings. The other cases use one-second clips. Base also exercises classifier-free guidance. Training tests use actual local Turbo weights and can compare base and adapted audio when a Turbo pack is installed.
+The isolated render check uses the Mac default on a fresh profile. Review the Flash terms in Settings → Models in the isolated profile before running an automatic Flash take.
+
+Run the Flash reference and audio tests on Apple silicon with the model installed. The suite compares the tokenizer, cached language model, diffusion and decoder to upstream MLX reference values and renders a 20-second take with lyrics. Set `CANTIS_FLASH_SAMPLE` to a new WAV path to keep the result. Set `CANTIS_FLASH_NETWORK=1` to also test an interrupted download using the small pinned license file.
+
+```bash
+CANTIS_FLASH_DIRECTORY="$HOME/Library/Application Support/Cantis/Models/ace-music-v1-flash" \
+    swift test --filter FlashTests
+```
+
+The Core AI generation check needs the matching pack and macOS 27+. It verifies 48 kHz stereo output from all four production modes. Use `sft` and the matching model directory to render an eight-second text prompt with Detailed's 60-step settings. The other cases use one-second clips. Base also exercises classifier-free guidance. Training tests use actual local Turbo weights and can compare base and adapted audio when a Turbo pack is installed.
 
 Personal sounds on any model: the tiny adapted decoder from [`tools/coreai/dit`](../tools/coreai/dit/README.md) drives `CoreAIDecoderAdapterTests` (resident and mapped blocks, guidance, model checks) through `CANTIS_TEST_TINY_DECODER_PACKAGE` and `CANTIS_TEST_TINY_DECODER_FIXTURE`. `MobileDecoderVersionTests` compares the iPhone and iPad decoder graph with the Mac's on real weights and a real version (`CANTIS_TEST_MODEL_DIRECTORY`, `CANTIS_TEST_MODEL`, `CANTIS_TEST_VERSION`). For the whole path in the app, a Debug build run as a render check with `--ui-sound-check turbo|sft|base` tunes a sound on synthetic recordings through `SoundTrainingService`, pauses and resumes once, renders with and without the version (also with "Use less memory") through `NativeInferenceEngine`, runs the listening comparison and checks the not-tuned state, then quits; see `Cantis/Services/SoundCheck.swift`.
 

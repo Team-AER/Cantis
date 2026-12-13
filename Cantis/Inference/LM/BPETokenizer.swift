@@ -29,7 +29,7 @@ struct BPETokenizer {
 
     // MARK: - Init
 
-    init(vocabURL: URL, mergesURL: URL) throws {
+    init(vocabURL: URL, mergesURL: URL, hashMerges: Bool = false) throws {
         let vocabData = try Data(contentsOf: vocabURL)
         vocab = try JSONDecoder().decode([String: Int].self, from: vocabData)
 
@@ -39,7 +39,7 @@ struct BPETokenizer {
         var rank = 0
         for line in mergesText.split(separator: "\n", omittingEmptySubsequences: true) {
             let s = String(line)
-            if s.hasPrefix("#") { continue }
+            if s.hasPrefix(hashMerges ? "#version:" : "#") { continue }
             ranks[s] = rank
             rank += 1
         }
@@ -95,6 +95,16 @@ struct BPETokenizer {
         }
 
         return allIds
+    }
+
+    /// One already split byte-level token, including its whitespace.
+    func encodePiece(_ piece: String) -> [Int] {
+        bpeSymbols(piece.utf8.map { Self.byteEncoder[$0]! })
+    }
+
+    func decoder() -> [Int: [UInt8]] {
+        let bytes = Dictionary(uniqueKeysWithValues: Self.byteEncoder.map { ($1, $0) })
+        return Dictionary(uniqueKeysWithValues: vocab.map { ($1, $0.compactMap { bytes[String($0)] }) })
     }
 
     // MARK: - Private
