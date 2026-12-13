@@ -79,20 +79,28 @@ struct FlashAudioDecoder {
         let window = 0.5 - 0.5 * cos(MLXArray(0..<4096).asType(.float32) * (2 * Float.pi / 4096))
         var pcm = [Float]()
         pcm.reserveCapacity(total * 3840)
+        // Preserve 16 frames of context on both sides of each join. Smaller mobile
+        // windows bound the working set of the stereo transposed convolutions.
+        #if os(iOS)
+        let windowFrames = 40
+        #else
+        let windowFrames = 128
+        #endif
+        let overlap = 16
         var start = 0, position = 0
         while position < total {
-            let end = min(total, start + 128)
+            let end = min(total, start + windowFrames)
             let spectrum = try spectrum(latent[start..<end])
             let bins = spectrum[.ellipsis, 0] + spectrum[.ellipsis, 1].asImaginary()
             let signal = MLXFFT.irfft(concatenated([bins, MLXArray.zeros([2, bins.dim(1), 1], dtype: .complex64)], axis: 2), n: 4096)
             let size = (end - start) * 3840
             let samples = Self.overlap([signal, window, Int32(signal.dim(1))], grid: (size, 1, 1),
                                        threadGroup: (256, 1, 1), outputShapes: [[size]], outputDTypes: [.float32])[0]
-            let stop = end == total ? total : end - 16
+            let stop = end == total ? total : end - overlap
             pcm += samples[((position - start) * 3840)..<((stop - start) * 3840)].asArray(Float.self)
             position = stop
             report(position)
-            start = min(start + 96, total - 128)
+            start = min(start + windowFrames - 2 * overlap, total - windowFrames)
         }
         return pcm
     }

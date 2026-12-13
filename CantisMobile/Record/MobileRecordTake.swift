@@ -24,7 +24,7 @@ struct MobileRecordTake: View {
     private var player: MobilePlayer { room.player }
     private var rendering: Bool { room.isRendering }
     private var activity: MobileRenderActivity? {
-        rendering ? MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling) : nil
+        rendering ? studio.renderActivity : nil
     }
 
     private var stage: MobileRenderHero.Stage {

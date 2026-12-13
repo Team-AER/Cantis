@@ -103,6 +103,16 @@
 		D5CB0000000000000000B014 /* CoverGuidance.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B014 /* CoverGuidance.swift */; };
 		D5CB0000000000000000B015 /* ImagePlaygroundSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B015 /* ImagePlaygroundSurface.swift */; };
 		D5CB0000000000000000B013 /* CoverPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B013 /* CoverPress.swift */; };
+		BF2000000000000000000000 /* FlashAudioDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000000 /* FlashAudioDecoder.swift */; };
+		BF2000000000000000000001 /* FlashCheckpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000001 /* FlashCheckpoint.swift */; };
+		BF2000000000000000000002 /* FlashDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000002 /* FlashDiffusion.swift */; };
+		BF2000000000000000000003 /* FlashLanguageModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000003 /* FlashLanguageModel.swift */; };
+		BF2000000000000000000004 /* FlashRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000004 /* FlashRenderer.swift */; };
+		BF2000000000000000000005 /* FlashTower.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000005 /* FlashTower.swift */; };
+		BF4000000000000000000001 /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = BF5000000000000000000001 /* MLX */; };
+		BF4000000000000000000002 /* MLXNN in Frameworks */ = {isa = PBXBuildFile; productRef = BF5000000000000000000002 /* MLXNN */; };
+		BF7000000000000000000001 /* NOTICE in Resources */ = {isa = PBXBuildFile; fileRef = BF6000000000000000000001 /* NOTICE */; };
+		BF7000000000000000000002 /* ACE-Music-Apache-2.0.txt in Resources */ = {isa = PBXBuildFile; fileRef = BF6000000000000000000002 /* ACE-Music-Apache-2.0.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -210,6 +220,14 @@
 		D5CA0000000000000000B014 /* CoverGuidance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverGuidance.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B015 /* ImagePlaygroundSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/ImagePlaygroundSurface.swift"; sourceTree = SOURCE_ROOT; };
 		D5CA0000000000000000B013 /* CoverPress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverPress.swift"; sourceTree = SOURCE_ROOT; };
+		BF1000000000000000000000 /* FlashAudioDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashAudioDecoder.swift"; sourceTree = SOURCE_ROOT; };
+		BF1000000000000000000001 /* FlashCheckpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashCheckpoint.swift"; sourceTree = SOURCE_ROOT; };
+		BF1000000000000000000002 /* FlashDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashDiffusion.swift"; sourceTree = SOURCE_ROOT; };
+		BF1000000000000000000003 /* FlashLanguageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashLanguageModel.swift"; sourceTree = SOURCE_ROOT; };
+		BF1000000000000000000004 /* FlashRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashRenderer.swift"; sourceTree = SOURCE_ROOT; };
+		BF1000000000000000000005 /* FlashTower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashTower.swift"; sourceTree = SOURCE_ROOT; };
+		BF6000000000000000000001 /* NOTICE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Cantis/Resources/NOTICE"; sourceTree = SOURCE_ROOT; };
+		BF6000000000000000000002 /* ACE-Music-Apache-2.0.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Cantis/Resources/ACE-Music-Apache-2.0.txt"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -258,6 +276,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BF3000000000000000000000 /* Mobile frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BF4000000000000000000001 /* MLX in Frameworks */,
+				BF4000000000000000000002 /* MLXNN in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -286,6 +313,14 @@
 		CDFD5D80BEE65850851725CD /* Cantis Mobile */ = {
 			isa = PBXGroup;
 			children = (
+				BF1000000000000000000000 /* FlashAudioDecoder.swift */,
+				BF1000000000000000000001 /* FlashCheckpoint.swift */,
+				BF1000000000000000000002 /* FlashDiffusion.swift */,
+				BF1000000000000000000003 /* FlashLanguageModel.swift */,
+				BF1000000000000000000004 /* FlashRenderer.swift */,
+				BF1000000000000000000005 /* FlashTower.swift */,
+				BF6000000000000000000001 /* NOTICE */,
+				BF6000000000000000000002 /* ACE-Music-Apache-2.0.txt */,
 				77D2D40DBC570EEEFE000A0B /* MusicRenderIO.swift */,
 				CDBDEEF413F36A827C4FB894 /* GenerationProgress.swift */,
 				212F2634D0D717DC6CE20F68 /* DiffusionNoise.swift */,
@@ -422,6 +457,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 82F2520D3DE3764F982B4D2C /* configurations */;
 			buildPhases = (
+				BF3000000000000000000000 /* Mobile frameworks */,
 				06FD8ACAAAF2964810286780 /* Mobile sources */,
 				EEBF9E1741BA2C80342A38A0 /* Mobile resources */,
 			);
@@ -434,6 +470,10 @@
 				72C622458F16FB9AC194554E /* Mix */,
 				A7C0DE000000000000000001 /* Record */,
 				A7C0DE000000000000000002 /* Sounds */,
+			);
+			packageProductDependencies = (
+				BF5000000000000000000001 /* MLX */,
+				BF5000000000000000000002 /* MLXNN */,
 			);
 			name = "Cantis Mobile";
 			productName = Cantis;
@@ -499,6 +539,8 @@
 			files = (
 				0B7E78505470EEB366365286 /* PianoSonata.m4a in Resources */,
 				48B47BFB1D306837ACE2A3EC /* starter_presets.json in Resources */,
+				BF7000000000000000000001 /* NOTICE in Resources */,
+				BF7000000000000000000002 /* ACE-Music-Apache-2.0.txt in Resources */,
 				D0C0A1000000000000000002 /* CoreAIPacks.json in Resources */,
 				9B7F7E9F5FAAB20DF9AAA852 /* Decoders in Resources */,
 				3181816AB5D6D7EC23B02BD8 /* Assets.xcassets in Resources */,
@@ -521,6 +563,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BF2000000000000000000000 /* FlashAudioDecoder.swift in Sources */,
+				BF2000000000000000000001 /* FlashCheckpoint.swift in Sources */,
+				BF2000000000000000000002 /* FlashDiffusion.swift in Sources */,
+				BF2000000000000000000003 /* FlashLanguageModel.swift in Sources */,
+				BF2000000000000000000004 /* FlashRenderer.swift in Sources */,
+				BF2000000000000000000005 /* FlashTower.swift in Sources */,
 				BFA4221AAC4819293FECCEE0 /* MusicRenderIO.swift in Sources */,
 				5B089E944E8BB76207C87AEE /* GenerationProgress.swift in Sources */,
 				B8C79C6FF5CA8C4C1DE7BC7F /* DiffusionNoise.swift in Sources */,
@@ -819,7 +867,7 @@
 				CODE_SIGN_ENTITLEMENTS = CantisMobile/CantisMobile.entitlements;
 				INFOPLIST_FILE = CantisMobile/MobileInfo.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cantis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -829,7 +877,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"$(CANTIS_MAIN_STACK_FLAGS)",
@@ -852,7 +900,7 @@
 				CODE_SIGN_ENTITLEMENTS = CantisMobile/CantisMobile.entitlements;
 				INFOPLIST_FILE = CantisMobile/MobileInfo.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cantis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -862,7 +910,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"$(CANTIS_MAIN_STACK_FLAGS)",
@@ -983,6 +1031,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AEB033000000000000000001 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
 			productName = Sentry;
+		};
+		BF5000000000000000000001 /* MLX */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AE3300010000000000000001 /* XCRemoteSwiftPackageReference "mlx-swift" */;
+			productName = MLX;
+		};
+		BF5000000000000000000002 /* MLXNN */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AE3300010000000000000001 /* XCRemoteSwiftPackageReference "mlx-swift" */;
+			productName = MLXNN;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

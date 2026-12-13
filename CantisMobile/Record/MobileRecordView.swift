@@ -142,7 +142,7 @@ struct MobileRecordView: View {
                 rule
                 MobileRecordCapture(room: room, discWidth: discWidth(in: geometry))
                 if !recording, let sound = room.sound {
-                    MobileSoundTakeLine(sound: sound, issue: room.soundIssue, profile: room.studio.profile) { room.sound = nil }
+                    MobileSoundTakeLine(sound: sound, issue: room.soundIssue, profile: room.profile) { room.sound = nil }
                         .transition(.opacity)
                 }
                 if !recording {

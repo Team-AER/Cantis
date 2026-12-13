@@ -5,6 +5,7 @@ struct MobileModelsView: View {
     let studio: MobileStudio
     let installer: MobilePackInstaller
     var downloads = MobileModelDownloads.shared
+    @AppStorage("flash.acceptedRevision") private var acceptedFlashRevision = ""
     @State private var selectedPack = MobilePack.sft
     @State private var choosingFolder = false
     @State private var readyPacks = Set<MobilePack>()
@@ -37,13 +38,13 @@ struct MobileModelsView: View {
                     Divider()
                     if columns {
                         HStack(alignment: .top, spacing: 32) {
-                            AnyView(sftCard).frame(maxWidth: .infinity)
+                            AnyView(mainColumn).frame(maxWidth: .infinity)
                             AnyView(sideColumn).frame(width: sideColumnWidth(in: bounds.frame(in: .global)))
                         }
                     } else {
                         // Type-erased, like Compose's desk: as one nested type the page is too deep for the runtime
                         // to describe on an iPhone's 1 MB main-thread stack.
-                        AnyView(sftCard)
+                        AnyView(mainColumn)
                         AnyView(sideColumn)
                     }
                 }
@@ -102,6 +103,44 @@ struct MobileModelsView: View {
         return row - 32 - leading
     }
 
+    private var mainColumn: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if MobileRenderProfile.supportsFlash { flashCard }
+            sftCard
+        }
+    }
+
+    private var flashCard: some View {
+        let installed = readyPacks.contains(.flash)
+        let agreed = acceptedFlashRevision == FlashCheckpoint.pack.revision
+        return MobileSetupPanel(highlighted: studio.profile == .flash) {
+            MobileSetupTitle(pack: .flash, large: true)
+            Text("Start with words and optional lyrics. Flash makes 15 or 30 seconds of music on this \(device).")
+                .foregroundStyle(.secondary)
+            storage(for: .flash)
+            Link("Flash license and acceptable use policy", destination: FlashCheckpoint.licenseURL)
+                .font(.callout)
+            if installed {
+                Label("Installed", systemImage: "checkmark.circle.fill")
+                if studio.profile != .flash && studio.draft.mode == .text2music && studio.sound == nil {
+                    Button("Use Flash in Compose") { studio.profile = .flash }
+                        .buttonStyle(MobileStudioButtonStyle(.secondary))
+                        .disabled(studio.active != nil)
+                }
+            } else {
+                if !agreed {
+                    Button("I agree") { acceptedFlashRevision = FlashCheckpoint.pack.revision }
+                        .buttonStyle(MobileStudioButtonStyle(.secondary))
+                        .accessibilityLabel("I agree to the Flash license and acceptable use policy")
+                }
+                MobileModelDownloadControl(pack: .flash, downloads: downloads,
+                                           disabled: !agreed || installer.isInstalling || studio.active != nil)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("models-flash-card")
+    }
+
     // MARK: Detailed model
 
     @ViewBuilder private var sftCard: some View {
@@ -113,9 +152,9 @@ struct MobileModelsView: View {
     }
 
     private var setupCard: some View {
-        MobileSetupPanel(highlighted: true) {
+        MobileSetupPanel(highlighted: studio.profile == .sft) {
             MobileSetupTitle(pack: .sft, large: true)
-            Text("Makes 15 and 30 second takes on this \(device).")
+            Text("Start with a recording or words. Detailed also works with personal sounds.")
                 .font(.body)
                 .foregroundStyle(.secondary)
             storage(for: .sft)
@@ -148,6 +187,11 @@ struct MobileModelsView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(StudioPalette.ink)
             storage(for: .sft)
+            if studio.profile != .sft {
+                Button("Use Detailed in Compose") { studio.profile = .sft }
+                    .buttonStyle(MobileStudioButtonStyle(.secondary))
+                    .disabled(studio.active != nil)
+            }
             if !MobileStudio.supportsInference { simulatorNote }
         }
     }
@@ -163,7 +207,7 @@ struct MobileModelsView: View {
         let needed = downloads.bytes(for: pack) ?? pack.approximateBytes
         let installed = readyPacks.contains(pack)
         // Turbo needs SFT first, so its shortfall only matters once SFT is in place.
-        let relevant = pack == .sft || sftReady
+        let relevant = pack != .turbo || sftReady
         let short = relevant && !installed && (freeBytes.map { $0 < needed } ?? false)
         var text = installed ? "Uses about \(MobileSetupFacts.size(needed))" : "Needs about \(MobileSetupFacts.size(needed))"
         if let freeBytes { text += " · \(MobileSetupFacts.size(freeBytes)) free on this \(device)" }
@@ -200,7 +244,7 @@ struct MobileModelsView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
-                ForEach(MobilePack.allCases) { pack in
+                ForEach(MobilePack.available) { pack in
                     HStack {
                         Text(pack.rawValue).font(.subheadline.weight(.medium))
                         Spacer()
@@ -211,11 +255,12 @@ struct MobileModelsView: View {
                     }
                     .frame(minHeight: 36)
                     .accessibilityElement(children: .combine)
-                    if pack != MobilePack.allCases.last { Divider().overlay(StudioPalette.rule) }
+                    if pack != MobilePack.available.last { Divider().overlay(StudioPalette.rule) }
                 }
             }
-            Text(MobileSetupFacts.filesLocation.map { "Cantis looks for folders named SFT and Turbo in Files › \($0)." }
-                 ?? "Cantis looks for folders named SFT and Turbo in its Documents folder.")
+            let names = MobilePack.available.map(\.rawValue).formatted(.list(type: .and))
+            Text(MobileSetupFacts.filesLocation.map { "Cantis looks for folders named \(names) in Files › \($0)." }
+                 ?? "Cantis looks for folders named \(names) in its Documents folder.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -264,7 +309,7 @@ struct MobileModelsView: View {
     }
 
     private func refresh() {
-        readyPacks = Set(MobilePack.allCases.filter { $0.isPresent() })
+        readyPacks = Set(MobilePack.available.filter { $0.isPresent() })
         freeBytes = MobileSetupFacts.freeBytes()
         studio.refreshModel()
     }

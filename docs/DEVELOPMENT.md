@@ -65,6 +65,10 @@ CANTIS_COREAI_PACKS_DIR='/path/to/packs' tools/build_app_bundle.sh
 
 Use Xcode 27 with the Metal Toolchain installed to reproduce the generation and training preview. Set `CONFIGURATION=release` for an optimized build. The script verifies each compiled graph’s digest and embeds the four components in `Contents/Resources/CoreAI/<variant>`. It also embeds the compiled MLX shaders for local training when the build produces them. With Xcode 27’s default SwiftPM build system, the script ad-hoc signs and verifies the app. Original checkpoints and tokenizer files are installed through the app’s usual model download or local setup. Pack exports and model files belong outside the repository.
 
+## Mobile Flash checks
+
+Use the Cantis Mobile scheme on a physical device with an isolated library and a verified Flash installation. Launch with `--render-preset 15` or `--render-preset 30` to exercise the device default. Add `--render-profile flash` for an explicit selection. Debug builds and optimized builds compiled with `CANTIS_BENCHMARK` also accept `--render-prompt`, `--render-lyrics` and `--render-seed`. The prompts and lyrics should be non-sensitive test inputs. Check the resulting audio and `Documents/Renders/<id>/metrics.json` for the actual profile, completion, peak footprint and elapsed time. A Debug simulator can show Flash controls with `--ui-show-flash`. It cannot run the renderer.
+
 ## Running tests
 
 `tools/check.sh` builds the Swift package, runs the deterministic model, service, engine-state, view-model and sound-library tests, and checks the Python tools' syntax. Pull requests run it on the `xcode-27` GitHub-hosted image, together with a small, weight-free Core AI graph whose adapted outputs are compared against NumPy. Pushes to `main` also run it on `macos-26` and build the iPhone and iPad app. Docs-only changes skip CI. [GitHub’s runner catalog](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)

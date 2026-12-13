@@ -8,11 +8,18 @@ actor FlashRenderer {
     private let tokenizer: FlashTokenizer
 
     static func load(_ root: URL, lowMemory: Bool) async throws -> FlashRenderer {
-        try await Task.detached(priority: .userInitiated) {
+        #if os(iOS)
+        // Called from the mobile render task. Keep its cancellation during SHA-256 checks.
+        try FlashCheckpoint.validate(in: root)
+        MLX.Memory.cacheLimit = 32 * 1024 * 1024
+        return try FlashRenderer(root)
+        #else
+        return try await Task.detached(priority: .userInitiated) {
             try FlashCheckpoint.validate(in: root)
             MLX.Memory.cacheLimit = (lowMemory ? 512 : 1024) * 1024 * 1024
             return try FlashRenderer(root)
         }.value
+        #endif
     }
 
     private init(_ root: URL) throws {
@@ -22,6 +29,13 @@ actor FlashRenderer {
 
     func render(_ request: GenerationParameters, directory: URL, format: TakeAudioFormat,
                 progress: @Sendable (GenerationProgress) -> Void) throws -> URL {
+        let url = directory.appendingPathComponent("generated-" + UUID().uuidString + "." + format.fileExtension)
+        try render(request, to: url, format: format, progress: progress)
+        return url
+    }
+
+    func render(_ request: GenerationParameters, to url: URL, format: TakeAudioFormat,
+                progress: @Sendable (GenerationProgress) -> Void) throws {
         try Task.checkCancellation()
         let plan = try FlashPlan(request)
         let seed = request.seed.map { UInt64(bitPattern: Int64($0)) } ?? UInt64.random(in: .min ... .max)
@@ -45,18 +59,22 @@ actor FlashRenderer {
             }
         }
         try Task.checkCancellation()
+        #if os(iOS)
+        MLX.Memory.clearCache()
+        #endif
         let latent = try FlashDiffusion(root: root).generate(
             codes: codes, prompt: caption, lyrics: lyrics, seed: seed, steps: steps,
             shift: Float(min(3, max(1, request.scheduleShift)))
         ) { progress(.step(current: frames + $0, total: total)) }
         try Task.checkCancellation()
+        #if os(iOS)
+        MLX.Memory.clearCache()
+        #endif
         let pcm = try FlashAudioDecoder(root: root).decode(latent) {
             progress(.renderingAudio(frames: $0, totalFrames: frames))
         }
         try Task.checkCancellation()
         progress(.saving)
-        let url = directory.appendingPathComponent("generated-" + UUID().uuidString + "." + format.fileExtension)
-        try NativeInferenceEngine.writeTake(pcm: pcm, channels: 2, to: url, sampleRate: 48_000, format: format)
-        return url
+        try MusicRenderIO.writeTake(pcm: pcm, channels: 2, to: url, sampleRate: 48_000, format: format)
     }
 }

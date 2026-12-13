@@ -7,7 +7,8 @@ final class MobileStudioTests: XCTestCase {
     func testModelDefaultsAndClipGeometry() throws {
         var draft = MobileComposition()
         draft.prompt = "Soft piano"
-        XCTAssertEqual(draft.profile, .sft)
+        XCTAssertEqual(draft.profile, MobileRenderProfile.supportsFlash ? .flash : .sft)
+        draft.profile = .sft
         XCTAssertEqual(draft.compute, .gpu)
         for preset in MobilePreset.allCases {
             draft.duration = preset
@@ -20,6 +21,29 @@ final class MobileStudioTests: XCTestCase {
             XCTAssertEqual(context.count, preset.frames * 128)
             XCTAssertThrowsError(try MobileAudioGeometry.context(source: [], preset: preset))
         }
+    }
+
+    func testFlashEligibilityAndClipRouting() throws {
+        XCTAssertFalse(MobileRenderProfile.supportsFlash(memory: 6_000_000_000, apple7: true))
+        XCTAssertFalse(MobileRenderProfile.supportsFlash(memory: 8_000_000_000, apple7: false))
+        XCTAssertTrue(MobileRenderProfile.supportsFlash(memory: 7_500_000_000, apple7: true))
+        var draft = MobileComposition()
+        draft.profile = .flash
+        draft.prompt = "Warm piano"
+        XCTAssertEqual(draft.request(seed: 44).numSteps, 15)
+        XCTAssertFalse(draft.profile.variant.respectsCFG)
+        XCTAssertEqual(draft.profile.clipProfile, .sft)
+        draft.mode = .cover
+        XCTAssertEqual(draft.profile, .sft)
+        var restored = try JSONDecoder().decode(MobileComposition.self, from: JSONEncoder().encode(draft))
+        restored.mode = .text2music
+        XCTAssertEqual(restored.profile, .preferred)
+        XCTAssertEqual(restored.prompt, "Warm piano")
+        restored.profile = .turbo
+        restored.mode = .extract
+        XCTAssertEqual(restored.profile, .turbo)
+        restored.mode = .text2music
+        XCTAssertEqual(restored.profile, .turbo)
     }
 
     func testClipLatentsFillTheSlotWithSilence() throws {

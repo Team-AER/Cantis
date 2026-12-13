@@ -9,7 +9,16 @@ struct MobileComposition: Codable, Sendable {
     var mode: GenerationMode = .text2music {
         didSet {
             // A music brief does not describe an edit to a clip, so each family keeps its own text.
-            if oldValue.usesAudio != mode.usesAudio { swap(&prompt, &inactiveBrief) }
+            if oldValue.usesAudio != mode.usesAudio {
+                swap(&prompt, &inactiveBrief)
+                if mode.usesAudio && profile == .flash {
+                    restoreFlash = true
+                    profile = .sft
+                } else if !mode.usesAudio && restoreFlash == true {
+                    profile = .preferred
+                    restoreFlash = nil
+                }
+            }
         }
     }
     /// The brief of the mode family that is not selected: the audio brief while writing from words, and the reverse.
@@ -20,7 +29,8 @@ struct MobileComposition: Codable, Sendable {
     var repaintStart = "0"
     var repaintEnd = "5"
     var seedText = ""
-    var profile: MobileRenderProfile = .sft
+    private var restoreFlash: Bool?
+    var profile: MobileRenderProfile = .preferred
     var compute: MobileDecoderCompute = .gpu
     var scheduleShift = 1
     var guidance = DiTVariant.sft.defaultCfgScale
@@ -100,6 +110,7 @@ struct MobileComposition: Codable, Sendable {
     var validationIssue: String? {
         guard GenerationMode.studioModes.contains(mode) else { return "Choose a supported music task." }
         guard MobileRenderProfile.selectable.contains(profile) else { return "Choose a supported model." }
+        if profile == .flash && mode != .text2music { return "Choose Detailed or Fast for a recording." }
         if mode.requiresSourceAudio || mode.requiresReferAudio {
             let label = mode.requiresReferAudio ? "a reference recording" : "a source recording"
             guard let audio = selectedAudio else { return "Choose \(label) to continue." }
@@ -183,7 +194,9 @@ extension MobileComposition {
         repaintStart = try values.decodeIfPresent(String.self, forKey: .repaintStart) ?? defaults.repaintStart
         repaintEnd = try values.decodeIfPresent(String.self, forKey: .repaintEnd) ?? defaults.repaintEnd
         seedText = try values.decodeIfPresent(String.self, forKey: .seedText) ?? defaults.seedText
-        profile = try values.decodeIfPresent(MobileRenderProfile.self, forKey: .profile) ?? defaults.profile
+        restoreFlash = try values.decodeIfPresent(Bool.self, forKey: .restoreFlash)
+        profile = try values.decodeIfPresent(MobileRenderProfile.self, forKey: .profile) ?? .sft
+        if mode.usesAudio { profile = profile.clipProfile }
         compute = try values.decodeIfPresent(MobileDecoderCompute.self, forKey: .compute) ?? defaults.compute
         scheduleShift = try values.decodeIfPresent(Int.self, forKey: .scheduleShift) ?? defaults.scheduleShift
         guidance = try values.decodeIfPresent(Double.self, forKey: .guidance) ?? defaults.guidance

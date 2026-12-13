@@ -1005,8 +1005,11 @@ struct MobileComposeView: View {
     }
 
     @ViewBuilder private var advancedControls: some View {
-        MobileAdvancedRow(title: "Music model", helper: "Which installed model makes the take.") {
+        MobileAdvancedRow(title: "Music model", helper: "Which model makes the take.") {
             Picker("Music model", selection: $studio.draft.profile) {
+                if MobileRenderProfile.supportsFlash && studio.draft.mode == .text2music {
+                    Text(MobileRenderProfile.flash.label).tag(MobileRenderProfile.flash)
+                }
                 Text(MobileRenderProfile.sft.label).tag(MobileRenderProfile.sft)
                 if studio.turboInstalled || studio.profile == .turbo {
                     Text(MobileRenderProfile.turbo.label).tag(MobileRenderProfile.turbo)
@@ -1047,12 +1050,14 @@ struct MobileComposeView: View {
                         .allowsHitTesting(false)
                 }
         }
-        MobileAdvancedRow(title: "Compute", helper: "Where the denoiser runs.") {
-            Picker("Compute", selection: $studio.draft.compute) {
-                ForEach(MobileDecoderCompute.allCases) { Text($0.label).tag($0) }
+        if studio.profile != .flash {
+            MobileAdvancedRow(title: "Compute", helper: "Where the denoiser runs.") {
+                Picker("Compute", selection: $studio.draft.compute) {
+                    ForEach(MobileDecoderCompute.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
         }
         if studio.draft.mode == .repaint {
             MobileAdvancedRow(title: "Crossfade", helper: "How gently the redrawn part blends into the clip.",
@@ -1097,7 +1102,7 @@ struct MobileComposeView: View {
                                              minimumLeading: 260, minimumTrailing: 240)
         let ended = studio.composeActive == nil
         return MobileRenderStage(run: run,
-                                 activity: ended ? nil : MobileRenderActivity(studio.renderProgress, cancelling: studio.cancelling),
+                                 activity: ended ? nil : studio.renderActivity,
                                  outcome: ended ? run.status : nil, cancelling: studio.cancelling, room: room,
                                  wide: wide, foldedHeroWidth: folded, sleeveHidden: handedOff,
                                  cover: studio.history.first { $0.id == run.id }?.coverURL,

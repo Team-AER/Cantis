@@ -10,9 +10,11 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     case xlSft   = "xl-sft"
     case xlBase  = "xl-base"
 
-    /// Flash on the Mac for a new studio, Detailed on iPhone and iPad.
+    /// Flash starts new word-based compositions on supported devices.
     #if os(macOS)
     static let defaultGenerationVariant: Self = .flash
+    #elseif os(iOS)
+    static let defaultGenerationVariant: Self = MobileRenderProfile.supportsFlash ? .flash : .sft
     #else
     static let defaultGenerationVariant: Self = .sft
     #endif
@@ -38,7 +40,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     /// One plain line on what the model is for.
     var summary: String {
         switch self {
-        case .flash: "Writes music from words and optional lyrics on this Mac."
+        case .flash: "Writes music from words and optional lyrics on this device."
         case .sft: "Best for finished tracks that follow your description closely."
         case .turbo: "Sketches ideas quickly."
         case .xlTurbo: "Sketches ideas quickly."

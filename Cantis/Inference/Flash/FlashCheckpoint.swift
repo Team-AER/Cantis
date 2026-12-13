@@ -5,7 +5,12 @@ import Foundation
 enum FlashCheckpoint {
     static let website = URL(string: "https://acemusic.ai")!
     static let licenseURL = URL(string: "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/\(pack.revision)/LICENSE")!
-    static let pack = CoreAIPackCatalog.Pack(
+    #if os(iOS)
+    typealias Pack = MobileModelCatalog.Pack
+    #else
+    typealias Pack = CoreAIPackCatalog.Pack
+    #endif
+    static let pack = Pack(
         repo: "ACE-Music/ACE-Music-V1-Flash",
         revision: "24af681c6be59f85cca8213a898de2e0b854ea04",
         files: [
@@ -25,6 +30,18 @@ enum FlashCheckpoint {
                   sha256: "c5386ed0a8bc4a2d5dc6861d1d1088c7c350e69e58c2ae2fc2b191955b683208")
         ])
 
+    #if os(iOS)
+    static func validate(in root: URL) throws {
+        for file in pack.files {
+            try Task.checkCancellation()
+            let url = root.appending(path: file.path)
+            guard try MobileModelCheck.size(of: url) == file.bytes,
+                  try MobileModelCheck.sha256(of: url) == file.sha256 else {
+                throw NativeEngineError.generationFailed("Flash failed verification. Check the Flash folder in Files.")
+            }
+        }
+    }
+    #else
     static func url(for file: CoreAIPackCatalog.File) -> URL {
         URL(string: "https://huggingface.co")!.appending(path: pack.repo)
             .appending(path: "resolve").appending(path: pack.revision).appending(path: file.path)
@@ -48,4 +65,5 @@ enum FlashCheckpoint {
             }
         }
     }
+    #endif
 }

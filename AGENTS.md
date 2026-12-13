@@ -4,7 +4,7 @@ How to work on Cantis as a coding agent or a new contributor. Read [SPEC.md](SPE
 
 ## In one paragraph
 
-Cantis is a native SwiftUI music studio for Mac, iPhone and iPad. ACE-Step v1.5 renders music in-process through Apple Core AI. On Mac, MLX renders Flash from words and trains personal sounds for ACE-Step models. Foundation Models writes lyrics, and Image Playground (ImageCreator where supported) paints covers. SwiftData keeps the library. There is no server, subprocess or Python at runtime. Python exists only as offline tooling for converting weights and building packs.
+Cantis is a native SwiftUI music studio for Mac, iPhone and iPad. ACE-Step v1.5 renders music in-process through Apple Core AI. MLX renders Flash from words on Mac and supported phones and tablets. On Mac it also trains personal sounds for ACE-Step models. Foundation Models writes lyrics, and Image Playground (ImageCreator where supported) paints covers. SwiftData keeps the library. There is no server, subprocess or Python at runtime. Python exists only as offline tooling for converting weights and building packs.
 
 ## Commands
 
@@ -46,7 +46,7 @@ Two build entry points share the same sources. `Package.swift` builds the Mac ap
 - **Layers:** Views → ViewModels (`@MainActor @Observable`) → Services → `NativeInferenceEngine`. Dependencies are injected with `@Environment`. Don't add singletons. The few that exist (`AppLogger`, `ModelDownloader`, cover and lyric caches) are shared infrastructure.
 - **Engine state:** `notDownloaded → downloading → downloaded → loading → ready`, and `error` is recoverable from any state. Generate stays disabled until `ready`.
 - **Rendering:** `MusicRenderer` finds a Core AI pack in this order: installed (`CoreAIPackStore`), the model folder, `weights/CoreAI`, then bundled. It runs text encoder → conditioner → DiT sampler → VAE. With "Use less memory" on, the text encoder and conditioner load only for the encoding step, and the decoder runs on the CPU from the memory-mapped checkpoint (a personal sound's small factors stay resident beside it).
-- **Variants:** `DiTVariant` is the source of truth for names, defaults and step counts. `defaultGenerationVariant` is Flash on Mac and Detailed on mobile.
+- **Variants:** `DiTVariant` is the source of truth for names, defaults and step counts. `defaultGenerationVariant` is Flash on Mac and eligible mobile devices, otherwise Detailed.
 - **Downloads:** `ModelDownloader.manifest(for:)` defines the files per variant. Detailed and Exploratory share Turbo's text and VAE folders through symlinks.
 - **Storage:** takes, working audio and recordings are written through `StorageFormats.swift` (`AudioStorageEncoder`, `WorkingAudioWriter`, `RecordingStorage`), which respect Settings ▸ Storage. Scratch work lives in `TemporaryWork` folders (`StorageHousekeeping.swift`), which are swept at launch and quit.
 - **Training memory:** `MLXMemoryBudget` caps `MLX.Memory.cacheLimit` when training starts (1 GB, or 512 MB with "Use less memory"), because MLX otherwise keeps every buffer it has allocated.

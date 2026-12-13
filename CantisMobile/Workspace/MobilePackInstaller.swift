@@ -4,12 +4,22 @@ import Observation
 
 /// The layout emitted by prepare_mobile_model.py. Import only runtime inputs from the selected folder.
 enum MobilePack: String, CaseIterable, Identifiable, Sendable {
-    case sft = "SFT", turbo = "Turbo"
+    case sft = "SFT", turbo = "Turbo", flash = "Flash"
+
+    static var available: [Self] { MobileRenderProfile.supportsFlash ? [.flash, .sft, .turbo] : [.sft, .turbo] }
+    var variant: DiTVariant {
+        switch self {
+        case .flash: .flash
+        case .sft: .sft
+        case .turbo: .turbo
+        }
+    }
     var id: Self { self }
 
     /// Approximate size of a prepared folder, as documented in tools/coreai/README.md.
     var approximateBytes: Int64 {
         switch self {
+        case .flash: FlashCheckpoint.pack.files.reduce(0) { $0 + $1.bytes }
         case .sft: 9_500_000_000
         case .turbo: 6_400_000_000
         }
@@ -26,6 +36,7 @@ enum MobilePack: String, CaseIterable, Identifiable, Sendable {
     }
 
     var stages: [Stage] {
+        if self == .flash { return [] }
         let conditioner = Stage(directory: "CoreAI/dit/CoreAIConditioner", program: "Conditioner.aimodel", weights: "dit/dit_weights.safetensors")
         guard self == .sft else { return [conditioner] }
         return [conditioner,
@@ -34,12 +45,18 @@ enum MobilePack: String, CaseIterable, Identifiable, Sendable {
     }
 
     var requiredPaths: [String] {
-        stages.flatMap(\.paths) + ["CoreAI/dit/CoreAIConditioner/null.f32", "dit/silence_latent.safetensors"] +
+        if self == .flash { return FlashCheckpoint.pack.files.map(\.path) }
+        return stages.flatMap(\.paths) + ["CoreAI/dit/CoreAIConditioner/null.f32", "dit/silence_latent.safetensors"] +
             (self == .sft ? ["text/text_vocab.json", "text/text_merges.txt"] : [])
     }
 
     func isPresent(in documents: URL = .documentsDirectory) -> Bool {
         let root = documents.appending(path: rawValue)
+        if self == .flash {
+            return FlashCheckpoint.pack.files.allSatisfy {
+                (try? MobileModelCheck.size(of: root.appending(path: $0.path))) == $0.bytes
+            }
+        }
         return requiredPaths.allSatisfy {
             let values = try? root.appending(path: $0).resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             return values?.isRegularFile == true && (values?.fileSize ?? 0) > 0
@@ -151,6 +168,10 @@ final class MobilePackInstaller {
                 } catch { copyError = error }
             }
             if let error = copyError ?? coordinationError { throw error }
+        }
+        if pack == .flash {
+            await progress("Verifying Flash")
+            try FlashCheckpoint.validate(in: staged)
         }
         for stage in pack.stages {
             try Task.checkCancellation()

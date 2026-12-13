@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 
 enum MobilePreset: Int, CaseIterable, Identifiable, Codable, Sendable {
     case short = 15
@@ -8,10 +9,39 @@ enum MobilePreset: Int, CaseIterable, Identifiable, Codable, Sendable {
 }
 
 enum MobileRenderProfile: String, Identifiable, Codable, Sendable {
-    case sft, sft32, turbo
-    static let selectable: [Self] = [.sft, .turbo]
+    case sft, sft32, turbo, flash
+
+    // The 8 GB class reports less than 8 GB of usable physical RAM. Require the
+    // Metal family shared by M1 and newer Apple Intelligence devices as well.
+    static func supportsFlash(memory: UInt64, apple7: Bool) -> Bool {
+        memory >= 7_000_000_000 && apple7
+    }
+
+    static let supportsFlash: Bool = {
+        #if targetEnvironment(simulator)
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--ui-show-flash")
+        #else
+        return false
+        #endif
+        #else
+        return supportsFlash(memory: ProcessInfo.processInfo.physicalMemory,
+                             apple7: MTLCreateSystemDefaultDevice()?.supportsFamily(.apple7) == true)
+        #endif
+    }()
+
+    static let clipModels: [Self] = [.sft, .turbo]
+    static let selectable: [Self] = supportsFlash ? [.flash] + clipModels : clipModels
+    static let preferred: Self = DiTVariant.defaultGenerationVariant == .flash ? .flash : .sft
+    var clipProfile: Self { self == .flash ? .sft : self }
     var id: Self { self }
-    var variant: DiTVariant { self == .turbo ? .turbo : .sft }
+    var variant: DiTVariant {
+        switch self {
+        case .flash: .flash
+        case .turbo: .turbo
+        case .sft, .sft32: .sft
+        }
+    }
     var steps: Int { self == .sft32 ? 32 : variant.defaultNumSteps }
     var label: String { variant.plainName }
 }
@@ -23,16 +53,24 @@ enum MobileDecoderCompute: String, CaseIterable, Identifiable, Codable, Sendable
 }
 
 struct MobileModelFiles: Sendable {
+    private let pack: MobilePack
     let shared: URL
     let model: URL
 
     init(profile: MobileRenderProfile, documents: URL = .documentsDirectory) {
+        pack = profile == .flash ? .flash : (profile == .turbo ? .turbo : .sft)
+        if profile == .flash {
+            shared = documents.appending(path: MobilePack.flash.rawValue, directoryHint: .isDirectory)
+            model = shared
+            return
+        }
         shared = documents.appending(path: "SFT", directoryHint: .isDirectory)
         model = profile.variant == .turbo ? documents.appending(path: "Turbo", directoryHint: .isDirectory) : shared
     }
 
     var isInstalled: Bool {
         let documents = shared.deletingLastPathComponent()
+        if pack == .flash { return MobilePack.flash.isPresent(in: documents) }
         return MobilePack.sft.isPresent(in: documents) && (model == shared || MobilePack.turbo.isPresent(in: documents))
     }
 }

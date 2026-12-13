@@ -46,7 +46,7 @@ private struct MobileModelDownloadButton: View {
                 }
             }
         }
-        .buttonStyle(MobileStudioButtonStyle(pack == .sft ? .primary : .secondary))
+        .buttonStyle(MobileStudioButtonStyle(pack == .turbo ? .secondary : .primary))
         .accessibilityLabel("Download the \(pack.plainName)")
         .accessibilityValue(bytes.map(MobileSetupFacts.size) ?? "")
         .accessibilityHint("Downloads from Hugging Face and keeps going in the background.")

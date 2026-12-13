@@ -157,6 +157,12 @@ struct FlashLanguageModel {
 
     func sample(prefix: [Int], count: Int, music: Bool, seed: UInt64, temperature: Float,
                 report: (Int) -> Void) throws -> [Int] {
+        #if os(iOS)
+        // Bound the prefill activations on phones and tablets. Never silently trim lyrics.
+        guard prefix.count <= 1024 else {
+            throw NativeEngineError.generationFailed("Shorten the brief or lyrics for Flash on this device.")
+        }
+        #endif
         var state = State(), input = prefix, history = [Int]()
         let k = music ? 100 : 30
         for index in 0..<count {

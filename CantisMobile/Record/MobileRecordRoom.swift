@@ -95,7 +95,7 @@ final class MobileRecordRoom {
     /// studio's model.
     var sound: SoundSelection?
     /// Why the room's sound can't render on the studio's model, or nil.
-    var soundIssue: SoundAdapterError? { MobileStudio.soundIssue(sound, profile: studio.profile) }
+    var soundIssue: SoundAdapterError? { MobileStudio.soundIssue(sound, profile: profile) }
 
     /// The cut part the last take followed, while its file lasts.
     @ObservationIgnored private var clip: (url: URL, range: ClosedRange<TimeInterval>, recording: UUID)?
@@ -166,8 +166,9 @@ final class MobileRecordRoom {
     var takeSeconds: Double { plan.takeSeconds }
     var renderPreset: MobilePreset { plan.renderPreset }
 
-    var needsSetup: Bool { !studio.installed }
-    var modelName: String { studio.profile.variant.plainName }
+    var profile: MobileRenderProfile { studio.profile.clipProfile }
+    var needsSetup: Bool { !studio.isInstalled(profile) }
+    var modelName: String { profile.variant.plainName }
 
     /// Why Reimagine can't start yet, in words, or nil.
     var validationIssue: String? {
@@ -194,7 +195,7 @@ final class MobileRecordRoom {
         if !pendingTag.isEmpty { composition.addTags(from: pendingTag) }
         composition.lyrics = brief.lyrics
         composition.coverFollow = brief.follow
-        composition.profile = studio.profile
+        composition.profile = profile
         composition.compute = studio.draft.compute
         composition.source = source
         return composition
