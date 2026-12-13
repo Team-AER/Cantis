@@ -335,7 +335,19 @@ struct ContentView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .navigationTitle(sidebarViewModel.selectedSection?.title ?? "Cantis")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 4) {
+                Text("Flash model by").foregroundStyle(.secondary)
+                Link("ACE Music", destination: FlashCheckpoint.website)
+                    .foregroundStyle(.primary)
+            }
+            .font(.callout)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .background(StudioPalette.backdrop)
+        }
+        .navigationTitle(AppConstants.appName)
         .onChange(of: generationViewModel.mode, initial: true) { _, mode in
             if sidebarViewModel.selectedSection == .audioToAudio || sidebarViewModel.selectedSection == .generate {
                 sidebarViewModel.selectedSection = mode.requiresSourceAudio || mode.requiresReferAudio ? .audioToAudio : .generate

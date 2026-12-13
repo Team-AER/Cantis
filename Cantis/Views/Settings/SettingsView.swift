@@ -138,7 +138,7 @@ private struct GeneralSettingsPane: View {
         if !engine.weightsExist {
             return "Download this model to make new music. Playback, your library and Mix work without it."
         }
-        if !engine.hasCoreAIPack {
+        if engine.needsCoreAIPack {
             return engine.missingPackMessage + " Playback, your library and Mix work without it."
         }
         return nil
@@ -236,7 +236,7 @@ private struct AdvancedSettingsPane: View {
                         .disabled(!viewModel.ditVariant.respectsCFG)
                         Text(viewModel.ditVariant.respectsCFG
                              ? "How closely to follow the brief."
-                             : "The Fast model sets its own guidance.")
+                             : "The " + viewModel.ditVariant.modelName + " sets its own guidance.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

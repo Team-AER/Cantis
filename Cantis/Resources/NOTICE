@@ -1,0 +1,10 @@
+ACE Music v1 Flash is licensed under the ACE Music v1 Flash Community License Agreement, Copyright © 2026 TimeDomain, Inc. All Rights Reserved.
+
+The optional checkpoint downloads separately with its license from
+https://huggingface.co/ACE-Music/ACE-Music-V1-Flash
+
+Cantis adapts the ACE Music v1 Flash MLX reference implementation to Swift
+and Metal for local rendering. The original code is available under the
+Apache License, Version 2.0, included in ACE-Music-Apache-2.0.txt.
+https://github.com/ACE-Music/ACE-Music-V1-Flash/tree/f2a5da7254dd8721c67af88935448150e75cb853
+https://acemusic.ai

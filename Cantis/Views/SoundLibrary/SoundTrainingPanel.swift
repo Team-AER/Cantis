@@ -247,7 +247,7 @@ struct SoundTrainingPanel: View {
     @ViewBuilder private var modelChooser: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("Tune for").font(.callout).foregroundStyle(.secondary)
-            StudioChips(label: "Model to tune", options: DiTVariant.studioChoices,
+            StudioChips(label: "Model to tune", options: DiTVariant.studioChoices.filter(SoundAdapter.canTune),
                         selection: Binding(get: { model }, set: { plan.model = $0 }), title: \.plainName)
                 .disabled(continuing != nil || training.isBusy)
                 .help(continuing.map { "Continuing \($0.name) keeps it on \($0.knownModel?.plainName ?? "its model")" } ?? "The model this version is tuned for")
@@ -325,7 +325,7 @@ private struct SoundTrainingKnobs: View {
             GridRow(alignment: .center) {
                 label("Tune for")
                 VStack(alignment: .leading, spacing: 4) {
-                    StudioChips(label: "Model to tune", options: DiTVariant.studioChoices,
+                    StudioChips(label: "Model to tune", options: DiTVariant.studioChoices.filter(SoundAdapter.canTune),
                                 selection: Binding(get: { model }, set: { plan.model = $0 }), title: \.plainName)
                         .disabled(plan.startingFromID != nil || locked)
                     if let modelNote { Text(modelNote).font(.caption).foregroundStyle(.secondary) }

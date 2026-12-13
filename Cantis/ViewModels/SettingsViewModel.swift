@@ -87,10 +87,20 @@ final class SettingsViewModel {
         didSet { save(key: Keys.defaultExportFormat, value: defaultExportFormat.rawValue) }
     }
 
+    // A new checkpoint must show its terms again. Never infer agreement from installed files.
+    private(set) var acceptedFlashRevision: String?
+    var needsFlashAgreement: Bool { acceptedFlashRevision != FlashCheckpoint.pack.revision }
+
+    func acceptFlashTerms() {
+        acceptedFlashRevision = FlashCheckpoint.pack.revision
+        save(key: Keys.flashTerms, value: FlashCheckpoint.pack.revision)
+    }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        acceptedFlashRevision = defaults.string(forKey: Keys.flashTerms)
         let variant = defaults.string(forKey: Keys.ditVariant).flatMap(DiTVariant.init(rawValue:)) ?? .defaultGenerationVariant
         ditVariant = variant
         let steps = defaults.object(forKey: Keys.defaultNumSteps) as? Int ?? variant.defaultNumSteps
@@ -126,6 +136,7 @@ final class SettingsViewModel {
     // MARK: - Persistence
 
     enum Keys {
+        static let flashTerms = "settings.flashTerms"
         static let advancedStudio = "settings.advancedStudio"
         static let quantizationMode = "settings.quantizationMode"
         static let lowMemoryMode = "settings.lowMemoryMode"

@@ -20,7 +20,7 @@ struct AddCustomModelSheet: View {
     @State private var hfURL: String = ""
     @State private var localFolder: URL? = nil
     @State private var displayName: String = ""
-    @State private var baseVariant: DiTVariant = .defaultGenerationVariant
+    @State private var baseVariant: DiTVariant = .turbo
     @State private var errorMessage: String? = nil
 
     @State private var registeredModel: CustomModel?
@@ -94,7 +94,7 @@ struct AddCustomModelSheet: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Picker("Source model", selection: $baseVariant) {
-                    ForEach(DiTVariant.studioChoices) { variant in
+                    ForEach(DiTVariant.studioChoices.filter(SoundAdapter.canTune)) { variant in
                         Text("\(variant.plainName) (\(variant.technicalName))").tag(variant)
                     }
                 }

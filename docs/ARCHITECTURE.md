@@ -2,7 +2,7 @@
 
 ## Overview
 
-Cantis is a single-process SwiftUI app for Apple silicon. On macOS 27 or later, Apple Core AI runs the production text encoder, conditioner, diffusion decoder and Oobleck audio codec. MLX tunes personal sounds on the Fast, Detailed or Exploratory checkpoint. Library and training functions target macOS 26. The Core AI implementation is enclosed in `#if canImport(CoreAI)` with macOS 27 availability checks at the entry points.
+Cantis is a single-process SwiftUI app for Apple silicon. On macOS 27 or later, Apple Core AI runs the ACE-Step text encoder, conditioner, diffusion decoder and Oobleck audio codec. MLX tunes personal sounds on the Fast, Detailed or Exploratory checkpoint. Library and training functions target macOS 26. The Core AI implementation is enclosed in `#if canImport(CoreAI)` with macOS 27 availability checks at the entry points.
 
 ```mermaid
 flowchart TD
@@ -72,7 +72,7 @@ SwiftData `@Model` types and request DTOs:
 - **`Preset`** — saved generation configurations
 - **`Tag`** — reusable tag library with usage tracking
 - **`GenerationParameters`** — `Codable` request struct (prompt, lyrics, tags, duration, variance, seed, language, mode, numSteps, scheduleShift, cfgScale, source/refer audio, repaint mask)
-- **`DiTVariant`** — `turbo` / `sft` / `base` / `xl-turbo` / `xl-sft` / `xl-base`; encodes display name, MLX directory name, default num steps and CFG scale, max steps, CFG-distillation flag, and "can download in app" flag
+- **`DiTVariant`** — `flash` / `turbo` / `sft` / `base` / `xl-turbo` / `xl-sft` / `xl-base`; encodes display name, MLX directory name, default num steps and CFG scale, max steps, CFG-distillation flag, and "can download in app" flag
 - **`GenerationMode`** — `text2music` / `text2musicLM` / `cover` / `repaint` / `extract`
 
 ### Components
@@ -103,11 +103,18 @@ SwiftData `@Model` types and request DTOs:
 
 The Swift `MusicRenderer` boundary reports availability to the studio on either SDK. On a supported OS it resolves and loads a complete model pack. Generation requires all four components. The pack builder accepts a local Cantis checkpoint directory and emits the exact folder layout consumed by the importer. [Pack construction and checkpoint compatibility](../tools/coreai/README.md)
 
+### ACE Music v1 Flash on Mac
+
+`FlashCheckpoint` pins the tokenizer, target language model, loop weights, diffusion model, decoder and license to one Hugging Face revision. The installer resumes partial files and verifies SHA-256. The renderer checks the files again before using the checkpoint. Flash needs no ACE-Step components or Core AI pack.
+
+The Swift implementation in `Cantis/Inference/Flash/` adapts the [upstream MLX backend](https://github.com/ACE-Music/ACE-Music-V1-Flash/tree/f2a5da7254dd8721c67af88935448150e75cb853). The language model plans metadata and samples 25 codes per second directly from the target model. The requested duration determines the number of codes. A full-context diffusion pass and spectral decoder produce 48 kHz stereo PCM. The renderer loads each stage in turn, checks cancellation between tokens and steps, and writes the completed take through the regular audio encoder. This path supports text-to-music only. It omits speculative decoding, streaming, reference audio and personal sound adapters.
+
 ### Variants
 
 | Variant | Steps | CFG-distilled | App download | Notes |
 |---------|-------|---------------|--------------|-------|
-| `turbo` | 8 (≤20) | yes | yes | Fast drafting. Default for new installations on the Mac. Includes DiT, VAE and text |
+| `flash` | 15 (≤100) | — | Mac | Default on Mac. ACE Music v1 Flash, independent MLX download |
+| `turbo` | 8 (≤20) | yes | yes | Fast drafting. Includes DiT, VAE and text |
 | `sft` | 60 (≤100) | no | yes | Default for new installations on iPhone and iPad. Symlinks `vae/` and `text/` from Turbo |
 | `base` | 60 (≤100) | no | yes | DiT-only; symlinks shared components |
 | `xl-turbo` / `xl-sft` / `xl-base` | — | — | no | Converter targets; not available in the standard model picker |
@@ -244,7 +251,7 @@ notDownloaded ──▶ downloading(progress) ──▶ downloaded ──▶ loa
 - Non-turbo variants only ship `dit/` files in their HF repo. Their `vae/` and `text/` directories are created as symlinks pointing at the turbo directory after download.
 - Downloads are sequential, file-level resumable (already-present files are skipped), and emit a single weighted progress value in `[0, 1]`.
 
-Built-in models download their prebuilt pack from the `coreai/` folder of their Hugging Face repo after the model files, folded into the same progress value. `CoreAIPackCatalog` reads `Resources/CoreAIPacks.json`, written by `tools/coreai/publish_packs.py`, for the pinned commit and each file's size and SHA-256. Files collect in `CoreAIPackDownloads/` and land there only once their whole-file SHA-256 verifies. An interrupted file keeps its partial bytes and resumes with an HTTP Range request. The installed pack records its catalog revision, so a newer upload is offered as an update, and deleting a model removes its pack and partial downloads. A 404 marks the pack as not yet published and leaves the model installed. The finished download installs through `CoreAIPackStore.installDownload`, which reuses the folder installer below.
+Built-in ACE-Step models download their prebuilt pack from the `coreai/` folder of their Hugging Face repo after the model files, folded into the same progress value. `CoreAIPackCatalog` reads `Resources/CoreAIPacks.json`, written by `tools/coreai/publish_packs.py`, for the pinned commit and each file's size and SHA-256. Files collect in `CoreAIPackDownloads/` and land there only once their whole-file SHA-256 verifies. An interrupted file keeps its partial bytes and resumes with an HTTP Range request. The installed pack records its catalog revision, so a newer upload is offered as an update, and deleting a model removes its pack and partial downloads. A 404 marks the pack as not yet published and leaves the model installed. The finished download installs through `CoreAIPackStore.installDownload`, which reuses the folder installer below.
 
 Installed Core AI packs live under Application Support in `CoreAIPacks/` with a separate selection for each weights directory. The installer copies the four components, validates them against the model, and atomically updates its active selection. Failure before publication preserves the previous pack. The three graphs containing learned parameters bind to the original checkpoint SHA-256. The decoder validates the architecture and reads the active model’s learned tensors at runtime.
 

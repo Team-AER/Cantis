@@ -64,6 +64,9 @@ struct ModelDownloadSheet: View {
                 }
             }
 
+            if variant == .flash {
+                FlashTerms()
+            }
             DisclosureGroup("Model details", isExpanded: $showDetails) {
                 details
                     .padding(.top, 8)
@@ -100,7 +103,7 @@ struct ModelDownloadSheet: View {
                         }
                         .buttonStyle(.borderedProminent)
                         // No Return shortcut: a stray key press must never start a multi-gigabyte download.
-                        .disabled(requested || !engine.canBeginModelOperation)
+                        .disabled(requested || !engine.canBeginModelOperation || (variant == .flash && settings.needsFlashAgreement))
                     } else if request.local && presentedInSettings {
                         Button("Done") { dismiss() }
                             .keyboardShortcut(.defaultAction)
@@ -130,6 +133,7 @@ struct ModelDownloadSheet: View {
     }
 
     private var hasPack: Bool {
+        if variant == .flash { return true }
         if selected { return engine.hasCoreAIPack }
         return customModel.map(engine.hasCoreAIPack(for:)) ?? engine.hasCoreAIPack(for: variant)
     }
@@ -178,7 +182,7 @@ struct ModelDownloadSheet: View {
     @ViewBuilder
     private var details: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("ACE-Step v1.5 " + request.base.technicalDescription)
+            Text((variant == .flash ? "" : "ACE-Step v1.5 ") + request.base.technicalDescription)
                 .font(.caption)
             if request.local || request.installed {
                 let path = customModel?.localDirectory ?? engine.mlxModelDirectory(for: variant)
@@ -201,12 +205,14 @@ struct ModelDownloadSheet: View {
                 let entries = sources[source] ?? []
                 Text(source).font(.caption.monospaced().weight(.medium))
                     .padding(.top, 3)
-                ForEach(["dit", "vae", "text"], id: \.self) { directory in
+                ForEach(["dit", "vae", "text", "lm-mlx-4bit", "decoder"], id: \.self) { directory in
                     let bytes = entries.filter { $0.path.hasPrefix(directory + "/") }.reduce(Int64(0)) { $0 + $1.bytes }
                     if bytes > 0 {
                         let label = switch directory {
                         case "dit": "Music generator"
                         case "vae": "Audio encoder and decoder"
+                        case "lm-mlx-4bit": "Language model"
+                        case "decoder": "Audio decoder"
                         default: "Text encoder"
                         }
                         LabeledContent(label, value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal))

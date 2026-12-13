@@ -200,7 +200,7 @@ final class ModelTests: XCTestCase {
     // MARK: - DiTVariant names
 
     func testMusiciansSeePlainModelNamesWhileStoredValuesStayTechnical() {
-        XCTAssertEqual(DiTVariant.allCases.map(\.rawValue), ["turbo", "sft", "base", "xl-turbo", "xl-sft", "xl-base"])
+        XCTAssertEqual(DiTVariant.allCases.map(\.rawValue), ["turbo", "flash", "sft", "base", "xl-turbo", "xl-sft", "xl-base"])
         XCTAssertEqual(DiTVariant.sft.plainName, "Detailed")
         XCTAssertEqual(DiTVariant.turbo.plainName, "Fast")
         XCTAssertEqual(DiTVariant.base.plainName, "Exploratory")

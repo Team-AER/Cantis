@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import XCTest
 @testable import Cantis
@@ -33,13 +34,25 @@ final class SoundTrainingIntegrationTests: XCTestCase {
             }
             XCTAssertEqual(completedTakes, [0, 1])
             defer { try? FileManager.default.removeItem(at: takes.first.deletingLastPathComponent()) }
-            let original = try Data(contentsOf: takes.first)
-            let personalized = try Data(contentsOf: takes.second)
-            XCTAssertEqual(original.count, 10 * 48_000 * 2 * 2 + 44)
-            XCTAssertEqual(original.count, personalized.count)
-            XCTAssertNotEqual(original, personalized)
+            // Compare decoded audio. AAC and ALAC can encode equal durations into different byte counts.
+            func samples(_ url: URL) throws -> [Float] {
+                let file = try AVAudioFile(forReading: url)
+                XCTAssertEqual(file.processingFormat.sampleRate, 48_000)
+                XCTAssertEqual(file.processingFormat.channelCount, 2)
+                XCTAssertEqual(file.length, 480_000)
+                let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 480_000))
+                try file.read(into: buffer)
+                XCTAssertEqual(buffer.frameLength, 480_000)
+                let channels = try XCTUnwrap(buffer.floatChannelData)
+                return (0..<Int(buffer.format.channelCount)).flatMap {
+                    Array(UnsafeBufferPointer(start: channels[$0], count: Int(buffer.frameLength)))
+                }
+            }
+            let original = try samples(takes.first)
+            let personalized = try samples(takes.second)
+            XCTAssertTrue(original != personalized, "The trained adapter should change the audio.")
         } else {
-            let dit = ACEStepDiT(config: DiTVariant.turbo.modelConfig)
+            let dit = ACEStepDiT(config: .turbo)
             try DiTWeightLoader.load(baseDir: base, into: dit)
             try SoundLoRATrainer.applyAdapter(from: result, baseIdentity: SoundTrainingRun.baseIdentity(base), to: dit.decoder)
         }

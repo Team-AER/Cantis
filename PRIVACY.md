@@ -65,6 +65,7 @@ The network destinations are:
 
 - Apple's iCloud (CloudKit), only for sound sync and only when you turn it on.
 - `https://huggingface.co` — for model weights. Installing SFT downloads shared components from `Team-AER/ace-step-v1.5-mlx` and SFT weights from `Team-AER/ace-step-v1.5-sft-mlx`. Choosing Base uses `Team-AER/ace-step-v1.5-base-mlx` with the same shared components.
+- On Mac, choosing Flash downloads the model and its license from `ACE-Music/ACE-Music-V1-Flash` on Hugging Face. The music plan and audio are generated locally.
 - The optional instrument separator downloads its HTDemucs model from `arraypress/stems-demucs` on Hugging Face.
 - Any HuggingFace repository you choose to add via the "custom model" feature. If you add a custom model, Cantis fetches its weights from that HuggingFace repository.
 

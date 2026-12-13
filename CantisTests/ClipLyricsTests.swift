@@ -14,7 +14,11 @@ final class ClipLyricsTests: XCTestCase {
     }
 
     func testLongPhrasesWrapAndEmptyWordsAreSkipped() {
-        let run = (0..<12).map { (" w\($0)", Double($0) * 0.3, Double($0) * 0.3 + 0.25) } + [("  ", 4, 4.1)]
+        var run: [(String, Double, Double)] = (0..<12).map { index in
+            let start = Double(index) * 0.3
+            return (" w\(index)", start, start + 0.25)
+        }
+        run.append(("  ", 4, 4.1))
         let lines = ClipLyrics.lines(from: words(run)).split(separator: "\n")
         XCTAssertEqual(lines.count, 2)
         XCTAssertEqual(lines[0].split(separator: " ").count, ClipLyrics.lineWords)

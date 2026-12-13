@@ -255,6 +255,8 @@ final class ViewModelTests: XCTestCase {
         let studio = GenerationViewModel(engine: engine)
         let editor = MixGenerationDraft(mixID: UUID(), source: nil, redraw: false, engine: engine, settings: settings).generation
         let fresh = DiTVariant.defaultGenerationVariant
+        XCTAssertEqual(fresh, .flash)
+        XCTAssertEqual(settings.defaultNumSteps, 15)
         XCTAssertEqual(engine.currentVariant, fresh)
         XCTAssertEqual(engine.activeModelDirectory, engine.mlxModelDirectory(for: fresh))
         for draft in [studio, editor] {

@@ -20,7 +20,7 @@ struct ModelSetupCard: View {
         let request = request
         if !MusicRenderer.isAvailable { return .unsupported }
         if engine.selectedCustomModelMissing { return .review }
-        if request.installed { return engine.hasCoreAIPack ? .ready : .setup }
+        if request.installed { return engine.needsCoreAIPack ? .setup : .ready }
         if request.downloadingName != nil || !request.packages.isEmpty { return .setup }
         return .review
     }
@@ -51,6 +51,7 @@ struct ModelSetupCard: View {
                 Divider()
                 ModelSetupWithoutModel()
             case .ready:
+                if request.base == .flash { FlashTerms() }
                 readyStatus
             case .review:
                 Button("Review setup…") { reviewing = true }
@@ -128,13 +129,17 @@ struct ModelSetupCard: View {
         return VStack(alignment: .leading, spacing: 14) {
             ModelSetupStep(number: 1, title: "Download the model",
                            detail: modelBytes > 0 && !request.installed
-                               ? size + " from Hugging Face, including the shared audio and text files."
+                               ? size + " from Hugging Face."
                                : "The model files are on this Mac.",
                            done: modelBytes == 0 && engine.weightsExist)
-            ModelSetupStep(number: 2, title: request.customModel == nil ? "Download its Core AI pack" : "Add its Core AI pack",
-                           detail: packStepDetail(request),
-                           done: request.installed && engine.hasCoreAIPack)
-            ModelSetupStep(number: 3, title: "Compose",
+            if request.base == .flash {
+                FlashTerms()
+            } else {
+                ModelSetupStep(number: 2, title: request.customModel == nil ? "Download its Core AI pack" : "Add its Core AI pack",
+                               detail: packStepDetail(request),
+                               done: request.installed && engine.hasCoreAIPack)
+            }
+            ModelSetupStep(number: request.base == .flash ? 2 : 3, title: "Compose",
                            detail: "Write a brief and choose Generate. Music is made on this Mac, offline.",
                            done: false)
         }
@@ -187,7 +192,7 @@ struct ModelSetupCard: View {
                 Button(request.remainingBytes == 0 ? "Finish setup" : "Download model",
                        systemImage: "arrow.down.circle", action: download)
                     .buttonStyle(.studioPrimary)
-                    .disabled(requested || !engine.canBeginModelOperation)
+                    .disabled(requested || !engine.canBeginModelOperation || (request.base == .flash && settings.needsFlashAgreement))
                     .accessibilityHint(request.remainingBytes == 0 ? "Connects the files already on this Mac"
                                        : "Downloads " + request.downloadSize)
                     .accessibilityIdentifier("settings-download-model")

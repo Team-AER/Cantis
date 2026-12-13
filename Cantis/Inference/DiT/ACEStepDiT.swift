@@ -712,8 +712,9 @@ final class ACEStepDiT: Module, @unchecked Sendable {
 
 extension DiTVariant {
     /// AceStepConfig preset for this variant.
-    var modelConfig: AceStepConfig {
+    var modelConfig: AceStepConfig? {
         switch self {
+        case .flash:   return nil
         case .turbo:   return .turbo
         case .sft:     return .sft
         case .base:    return .base
