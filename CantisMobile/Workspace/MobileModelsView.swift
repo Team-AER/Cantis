@@ -118,8 +118,16 @@ struct MobileModelsView: View {
             Text("Start with words and optional lyrics. Flash makes 15 or 30 seconds of music on this \(device).")
                 .foregroundStyle(.secondary)
             storage(for: .flash)
-            Link("Flash license and acceptable use policy", destination: FlashCheckpoint.licenseURL)
-                .font(.callout)
+            VStack(alignment: .leading, spacing: 4) {
+                Link("Flash license and acceptable use policy", destination: FlashCheckpoint.licenseURL)
+                    .font(.callout)
+                Link(destination: URL(string: "https://acemusic.ai")!) {
+                    Text("Model by \(Text("ACE Music").underline())")
+                        .font(.caption)
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                }
+                .accessibilityIdentifier("models-flash-credit")
+            }
             if installed {
                 Label("Installed", systemImage: "checkmark.circle.fill")
                 if studio.profile != .flash && studio.draft.mode == .text2music && studio.sound == nil {
