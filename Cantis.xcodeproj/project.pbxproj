@@ -107,6 +107,7 @@
 		D5CB0000000000000000B013 /* CoverPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA0000000000000000B013 /* CoverPress.swift */; };
 		BF2000000000000000000000 /* FlashAudioDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000000 /* FlashAudioDecoder.swift */; };
 		BF2000000000000000000001 /* FlashCheckpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000001 /* FlashCheckpoint.swift */; };
+		BF20000000000000000000CC /* FlashModelCredit.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF10000000000000000000CC /* FlashModelCredit.swift */; };
 		BF2000000000000000000002 /* FlashDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000002 /* FlashDiffusion.swift */; };
 		BF2000000000000000000003 /* FlashLanguageModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000003 /* FlashLanguageModel.swift */; };
 		BF2000000000000000000004 /* FlashRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1000000000000000000004 /* FlashRenderer.swift */; };
@@ -225,6 +226,7 @@
 		D5CA0000000000000000B013 /* CoverPress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Intelligence/CoverPress.swift"; sourceTree = SOURCE_ROOT; };
 		BF1000000000000000000000 /* FlashAudioDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashAudioDecoder.swift"; sourceTree = SOURCE_ROOT; };
 		BF1000000000000000000001 /* FlashCheckpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashCheckpoint.swift"; sourceTree = SOURCE_ROOT; };
+		BF10000000000000000000CC /* FlashModelCredit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Components/FlashModelCredit.swift"; sourceTree = SOURCE_ROOT; };
 		BF1000000000000000000002 /* FlashDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashDiffusion.swift"; sourceTree = SOURCE_ROOT; };
 		BF1000000000000000000003 /* FlashLanguageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashLanguageModel.swift"; sourceTree = SOURCE_ROOT; };
 		BF1000000000000000000004 /* FlashRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Cantis/Inference/Flash/FlashRenderer.swift"; sourceTree = SOURCE_ROOT; };
@@ -319,6 +321,7 @@
 			children = (
 				BF1000000000000000000000 /* FlashAudioDecoder.swift */,
 				BF1000000000000000000001 /* FlashCheckpoint.swift */,
+				BF10000000000000000000CC /* FlashModelCredit.swift */,
 				BF1000000000000000000002 /* FlashDiffusion.swift */,
 				BF1000000000000000000003 /* FlashLanguageModel.swift */,
 				BF1000000000000000000004 /* FlashRenderer.swift */,
@@ -572,6 +575,7 @@
 			files = (
 				BF2000000000000000000000 /* FlashAudioDecoder.swift in Sources */,
 				BF2000000000000000000001 /* FlashCheckpoint.swift in Sources */,
+				BF20000000000000000000CC /* FlashModelCredit.swift in Sources */,
 				BF2000000000000000000002 /* FlashDiffusion.swift in Sources */,
 				BF2000000000000000000003 /* FlashLanguageModel.swift in Sources */,
 				BF2000000000000000000004 /* FlashRenderer.swift in Sources */,
@@ -793,7 +797,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Cantis/Entitlements.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = NLFUV2R63H;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -834,7 +838,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Cantis/Entitlements.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = NLFUV2R63H;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -876,7 +880,7 @@
 				CODE_SIGN_ENTITLEMENTS = CantisMobile/CantisMobile.entitlements;
 				INFOPLIST_FILE = CantisMobile/MobileInfo.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cantis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -909,7 +913,7 @@
 				CODE_SIGN_ENTITLEMENTS = CantisMobile/CantisMobile.entitlements;
 				INFOPLIST_FILE = CantisMobile/MobileInfo.plist;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cantis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;

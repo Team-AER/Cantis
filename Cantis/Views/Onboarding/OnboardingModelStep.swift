@@ -44,7 +44,10 @@ struct OnboardingModelStep: View {
             } else if request.base == .flash && settings.needsFlashAgreement {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Flash model · " + request.downloadSize + " download").font(.body.weight(.semibold))
-                    FlashTerms()
+                    HStack(spacing: 10) {
+                        FlashTerms()
+                        FlashAgreementButton()
+                    }
                 }
             } else if !request.packages.isEmpty {
                 let problem = failure ?? engineError

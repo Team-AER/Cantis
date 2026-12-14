@@ -77,7 +77,9 @@ struct ModelDownloadSheet: View {
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                if request.installed, MusicRenderer.isAvailable {
+                if variant == .flash && settings.needsFlashAgreement {
+                    FlashAgreementButton().buttonStyle(.borderedProminent)
+                } else if request.installed, MusicRenderer.isAvailable {
                     if (setupOnly || selected), !hasPack, packOffer != .unavailable {
                         if customModel == nil {
                             CoreAIPackDownloadButton(variant: variant).buttonStyle(.borderedProminent)
@@ -103,7 +105,7 @@ struct ModelDownloadSheet: View {
                         }
                         .buttonStyle(.borderedProminent)
                         // No Return shortcut: a stray key press must never start a multi-gigabyte download.
-                        .disabled(requested || !engine.canBeginModelOperation || (variant == .flash && settings.needsFlashAgreement))
+                        .disabled(requested || !engine.canBeginModelOperation)
                     } else if request.local && presentedInSettings {
                         Button("Done") { dismiss() }
                             .keyboardShortcut(.defaultAction)

@@ -121,12 +121,7 @@ struct MobileModelsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Link("Flash license and acceptable use policy", destination: FlashCheckpoint.licenseURL)
                     .font(.callout)
-                Link(destination: URL(string: "https://acemusic.ai")!) {
-                    Text("Model by \(Text("ACE Music").underline())")
-                        .font(.caption)
-                        .foregroundStyle(Color(uiColor: .secondaryLabel))
-                }
-                .accessibilityIdentifier("models-flash-credit")
+                FlashModelCredit()
             }
             if installed {
                 Label("Installed", systemImage: "checkmark.circle.fill")
@@ -135,14 +130,19 @@ struct MobileModelsView: View {
                         .buttonStyle(MobileStudioButtonStyle(.secondary))
                         .disabled(studio.active != nil)
                 }
-            } else {
-                if !agreed {
-                    Button("I agree") { acceptedFlashRevision = FlashCheckpoint.pack.revision }
-                        .buttonStyle(MobileStudioButtonStyle(.secondary))
-                        .accessibilityLabel("I agree to the Flash license and acceptable use policy")
+            } else if !agreed {
+                Button("I agree") {
+                    withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.panel) {
+                        acceptedFlashRevision = FlashCheckpoint.pack.revision
+                    }
                 }
+                .buttonStyle(MobileStudioButtonStyle(.primary))
+                .accessibilityLabel("I agree to the Flash license and acceptable use policy")
+                .accessibilityHint("Enables the download button. The download starts only when you choose it.")
+                .accessibilityIdentifier("accept-flash-terms")
+            } else {
                 MobileModelDownloadControl(pack: .flash, downloads: downloads,
-                                           disabled: !agreed || installer.isInstalling || studio.active != nil)
+                                           disabled: installer.isInstalling || studio.active != nil)
             }
         }
         .accessibilityElement(children: .contain)
