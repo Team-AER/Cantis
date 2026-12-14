@@ -8,7 +8,7 @@ Built-in models (Fast, Detailed and Exploratory) download their prebuilt pack fr
 
 Custom models have no hosted pack. For those, choose **Choose a pack folder…** and select the folder from `build_pack.py` that contains `dit`, `text` and `vae`.
 
-Either way, Cantis copies all four components into Application Support, checks the checkpoint bindings and loads the functions. It changes the active installation only after verification succeeds. A failed or interrupted replacement leaves the previous selection usable. Each installed weights directory has its own selection. On macOS 26, the library and supported MLX training features remain available. To generate music on that system, use an earlier Cantis release with MLX generation. On macOS 27 or later, install a matching pack to enable generation for the selected model.
+Either way, Cantis copies all four components into Application Support, checks the checkpoint bindings and loads the functions. It changes the active installation only after verification succeeds. A failed or interrupted replacement leaves the previous selection usable. Each installed weights directory has its own selection. On macOS 27 or later, install the matching pack for each Core AI model you use.
 
 For a developer preview that includes packs in the app bundle, see [Package a local app preview](../../docs/DEVELOPMENT.md#package-a-local-app-preview).
 

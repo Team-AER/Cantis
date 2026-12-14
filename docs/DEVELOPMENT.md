@@ -2,8 +2,7 @@
 
 ## Prerequisites
 
-- macOS 27+ with Xcode 27 and the macOS 27 SDK for generation and personal-sound comparisons
-- macOS 26 with Xcode 26 and Swift 6.2 for library and MLX training development
+- macOS 27 or later with the latest Xcode 27 and Swift 6.4
 - Apple Silicon (M1 or later)
 - Internet connection (for the first-launch model download)
 - Python for offline model tooling. The Core AI pack builder was verified with Python 3.13.
@@ -12,7 +11,7 @@
 
 ### From Xcode
 
-Open `Package.swift` in Xcode, select the `Cantis` executable target, and run (Cmd+R). For the bundled app and signing settings, open `Cantis.xcodeproj`. Both currently target macOS 26. SPM executables do not inherit the Xcode app target's sandbox entitlements.
+Open `Package.swift` in Xcode, select the `Cantis` executable target, and run (Cmd+R). For the bundled app and signing settings, open `Cantis.xcodeproj`. Both target macOS 27. SPM executables do not inherit the Xcode app target's sandbox entitlements.
 
 ### Without the project's signing team
 
@@ -30,7 +29,7 @@ The check is `CloudEntitlement.hasCloudKit(container:)`, which reads the running
 swift run Cantis
 ```
 
-On first launch, review the active model’s download in the studio, or choose **Explore first** to work on a brief. On macOS 27 or later, the built-in ACE-Step model's Core AI pack downloads with it once it is published (see [publishing packs](../tools/coreai/README.md#publish-the-built-in-packs)). Custom models take a pack folder you build. The first ACE-Step generation loads all four Core AI components, tokenizes the brief and renders audio in the app process. The library and MLX sound training are available on macOS 26. Rendering requires both a 27 SDK build and a 27+ runtime.
+On first launch, review the active model’s download in the studio, or choose **Explore first** to work on a brief. On macOS 27 or later, the built-in ACE-Step model's Core AI pack downloads with it once it is published (see [publishing packs](../tools/coreai/README.md#publish-the-built-in-packs)). Custom models take a pack folder you build. The first ACE-Step generation loads all four Core AI components, tokenizes the brief and renders audio in the app process.
 
 ## Converting XL or Custom Weights
 
@@ -71,7 +70,7 @@ Use the Cantis Mobile scheme on a physical device with an isolated library and a
 
 ## Running tests
 
-`tools/check.sh` builds the Swift package, runs the deterministic model, service, engine-state, view-model and sound-library tests, and checks the Python tools' syntax. Pull requests run it on the `xcode-27` GitHub-hosted image, together with a small, weight-free Core AI graph whose adapted outputs are compared against NumPy. Pushes to `main` also run it on `macos-26` and build the iPhone and iPad app. Docs-only changes skip CI. [GitHub’s runner catalog](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+`tools/check.sh` builds the Swift package, runs the deterministic model, service, engine-state, view-model and sound-library tests, and checks the Python tools' syntax. Pull requests run it on the `xcode-27` GitHub-hosted image, together with a small, weight-free Core AI graph whose adapted outputs are compared against NumPy. Pushes to `main` also build the iPhone and iPad app for devices and simulators. Docs-only changes skip CI. [GitHub’s runner catalog](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
 
 ```sh
 tools/check.sh

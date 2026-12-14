@@ -43,14 +43,14 @@ body:
     id: macos
     attributes:
       label: macOS version
-      placeholder: e.g. 15.2
+      placeholder: e.g. 27.2
     validations:
       required: true
   - type: input
     id: swift
     attributes:
       label: Swift/Xcode version
-      placeholder: e.g. Apple Swift 6.2.3 / Xcode 16.x
+      placeholder: e.g. Apple Swift 6.4.2 / Xcode 27.2
     validations:
       required: true
   - type: textarea

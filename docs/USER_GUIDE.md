@@ -20,7 +20,7 @@ Flash runs in MLX. The Detailed pack uses the 2B checkpoint and fixed-duration d
 
 ## First launch
 
-Use an Apple Silicon Mac with macOS 26 or later for playback and editing. Music generation requires macOS 27 or later with Core AI. Get [Cantis on the Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) or follow the [source-build instructions](DEVELOPMENT.md).
+Use an Apple silicon Mac with macOS 27 or later. Get [Cantis on the Mac App Store](https://apps.apple.com/in/app/cantis/id6764599986?mt=12) or follow the [source-build instructions](DEVELOPMENT.md).
 
 On first launch, the welcome tour opens on a two-minute piano sonata. It stays silent until you press play, press Space or drag on the full-width waveform to hear a passage. When playback is paused, each move sounds a short preview. Space toggles continuous playback. Choose **Try a piano edit** to start a loop at the playhead. Drag the highlighted eight- or sixteen-second region, nudge it with the arrow keys, or use **Listen within loop** to scrub inside it. Choose **Full** to use the entire piece. **Open in editor** saves your choice in a piano mix. You can return to that mix or replay the tour from **Help → Welcome to Cantis…**.
 

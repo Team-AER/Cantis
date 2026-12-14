@@ -65,7 +65,7 @@ Two build entry points share the same sources. `Package.swift` builds the Mac ap
 - **Motion:** keep it expressive, and honor Reduce Motion as an opt-in alternative. Never remove animation to make a test pass.
 
 **Code**
-- Swift 6.2 strict concurrency: `async`/`await`, actors and `AsyncThrowingStream`. No Combine. No `print`: use `AppLogger`.
+- Swift 6.4 strict concurrency: `async`/`await`, actors and `AsyncThrowingStream`. No Combine. No `print`: use `AppLogger`.
 - Constants go in `AppConstants`. File names match their primary type.
 - Before writing custom code, reach for an Apple framework: Foundation Models, ImageCreator, AVFoundation, SwiftData, App Intents, Transferable, the environment's `UndoManager`.
 - Breaking changes to stored formats are fine before a stable release. Never delete or overwrite a musician's audio without an explicit ask.
@@ -81,7 +81,7 @@ Two build entry points share the same sources. `Package.swift` builds the Mac ap
 - This is open source. Never commit credentials, tokens, DSNs or personal paths. Run `gitleaks` before pushing.
 - Model weights, packs and build output stay outside the repository.
 - Commits use an imperative summary and stay focused. Branches are named `feature/…`, `fix/…` or `docs/…`.
-- CI: pull requests run `tools/check.sh` and the Core AI adapter probe on Xcode 27. Pushes to `main` also run macOS 26 and the iPhone and iPad builds. Docs-only changes skip CI.
+- CI: pull requests run `tools/check.sh` and the Core AI adapter probe on Xcode 27. Pushes to `main` also run the iPhone and iPad builds on Xcode 27. Docs-only changes skip CI.
 
 ## Common changes
 

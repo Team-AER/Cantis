@@ -14,7 +14,7 @@ It is a studio, not a prompt box. Generation is one instrument among the editor,
 
 | Surface | Role | Minimum |
 | --- | --- | --- |
-| Mac | The full studio: Compose, Record, Library, Mix editor, Sounds (personal-sound training), Models | macOS 26 for library, editing and training; macOS 27 for generation |
+| Mac | The full studio: Compose, Record, Library, Mix editor, Sounds (personal-sound training), Models | macOS 27 |
 | iPad | The studio in a smaller form, and a compact mixing desk | iPadOS 27 |
 | iPhone | Sketch, audition variations, export a take | iOS 27 |
 
