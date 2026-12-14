@@ -211,6 +211,7 @@ final class ModelTests: XCTestCase {
                 XCTAssertFalse(variant.summary.contains(jargon), "\(variant) describes itself with \(jargon)")
             }
         }
+        XCTAssertEqual(DiTVariant.flash.technicalDescription, "Flash · 15 steps")
         XCTAssertEqual(DiTVariant.sft.technicalDescription, "SFT · 60 steps")
         XCTAssertEqual(DiTVariant.turbo.technicalDescription, "Turbo · 8 steps, CFG-distilled")
     }

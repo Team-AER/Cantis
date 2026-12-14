@@ -58,7 +58,7 @@ struct AddCustomModelSheet: View {
                 .font(.headline)
                 .padding(.top, 22)
                 .accessibilityAddTraits(.isHeader)
-            Text("ACE-Step weights in MLX format. Steps and guidance follow the model it was trained from.")
+            Text("Choose compatible weights in MLX format. Steps and guidance follow the model it was trained from.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -85,7 +85,7 @@ struct AddCustomModelSheet: View {
                 Text("Name")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                TextField("e.g. ACE-Step Lo-Fi finetune", text: $displayName)
+                TextField("e.g. Lo-Fi piano", text: $displayName)
                     .textFieldStyle(.roundedBorder)
             }
 
@@ -118,7 +118,7 @@ struct AddCustomModelSheet: View {
                 .foregroundStyle(.secondary)
             TextField("https://huggingface.co/owner/repo", text: $hfURL)
                 .textFieldStyle(.roundedBorder)
-            Text("The repo must follow the ACE-Step MLX layout (dit/, vae/, and text/, including dit/silence_latent.safetensors).")
+            Text("The repository must contain dit/, vae/ and text/ folders, including dit/silence_latent.safetensors.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)

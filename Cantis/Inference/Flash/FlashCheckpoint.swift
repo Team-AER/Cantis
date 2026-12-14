@@ -3,7 +3,6 @@ import Foundation
 /// Immutable upstream checkpoint layout. Only the target LM is needed for non-speculative sampling.
 /// The LM and DiT share the Qwen byte vocabulary and merge ranks.
 enum FlashCheckpoint {
-    static let website = URL(string: "https://acemusic.ai")!
     static let licenseURL = URL(string: "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/\(pack.revision)/LICENSE")!
     #if os(iOS)
     typealias Pack = MobileModelCatalog.Pack
