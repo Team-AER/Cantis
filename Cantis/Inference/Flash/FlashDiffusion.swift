@@ -50,7 +50,10 @@ struct FlashDiffusion {
         let frames = codes.count, length = frames + frames % 2
         let silence = w["silence_latents"]![0]
         let source = silence[MLXArray((0..<length).map { $0 % silence.dim(0) })]
-        let marks = MLXArray((0..<length).map { $0 % 5 == 0 ? $0 / 5 + 1 : 0 })
+        let timeIndices: [Int] = (0..<length).map { frame in
+            frame.isMultiple(of: 5) ? frame / 5 + 1 : 0
+        }
+        let marks = MLXArray(timeIndices)
         let mask = MLXArray((0..<length).map { $0 < frames ? 1 : 0 })
         let context = concatenated([linear(source.asType(.bfloat16), "src_proj"),
                                     w["model.embeddings.mask_embed.weight"]![mask],
