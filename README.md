@@ -4,9 +4,9 @@
 
 # Cantis
 
-**An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags and reference audio into music on macOS 27 or later. Flash runs in MLX and ACE-Step v1.5 runs in Apple Core AI. MLX tunes personal sounds locally on the Mac for Fast, Detailed and Exploratory.
+**An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags and reference audio into music on macOS 27 or later. Apple Core AI runs both Flash and ACE-Step v1.5. MLX tunes personal sounds locally on the Mac for Fast, Detailed and Exploratory.
 
-**Flash for Mac, iPhone and iPad** uses [ACE Music](https://acemusic.ai) v1 Flash to turn a description, tags and optional lyrics into stereo music. Flash is the default for new word-based drafts on Mac and on supported iPhones and iPads with 8 GB or more RAM and Metal family Apple 7 or later. Cantis keeps your saved model choice on upgrade. Cantis runs the [upstream model](https://github.com/ACE-Music/ACE-Music-V1-Flash) locally in Swift and MLX. Its separate 7.72 GB download includes the [community license](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE).
+**Flash for Mac, iPhone and iPad** uses [ACE Music](https://acemusic.ai) v1 Flash to turn a description, tags and optional lyrics into stereo music. Flash is the default for new word-based drafts on Mac and on supported iPhones and iPads with 8 GB or more RAM and Metal family Apple 7 or later. Cantis keeps your saved model choice on upgrade. Cantis runs the [upstream model](https://github.com/ACE-Music/ACE-Music-V1-Flash) locally with Swift and Core AI. Its separate 7.72 GB download includes the [community license](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE).
 
 Cantis for iPhone and iPad brings Compose, Library and the multitrack Mix editor to iOS and iPadOS 27. The mobile SFT pack renders 15- and 30-second takes with all 60 steps, mapped GPU weights and a timing and memory report saved with each take in Files. Open the **Cantis Mobile** scheme in Xcode. [Mobile guide](docs/USER_GUIDE.md#iphone-and-ipad) · [Model setup](tools/coreai/README.md#iphone-and-ipad) · [Product requirements](docs/MOBILE_PRD.md) · [Storyboard](docs/MOBILE_STORYBOARD.md)
 
@@ -49,7 +49,7 @@ flowchart LR
     Text --> DiT[ACE-Step DiT sampler]
     DiT --> VAE[Audio VAE]
     VAE --> Track[Local generated audio]
-    Engine --> Flash[ACE Music Flash in MLX]
+    Engine --> Flash[ACE Music Flash in Core AI]
     Flash --> Track
     Track --> Player[Playback and FFT]
     Track --> Export[WAV, AAC, ALAC export]

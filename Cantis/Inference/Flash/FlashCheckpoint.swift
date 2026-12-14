@@ -1,6 +1,6 @@
 import Foundation
 
-/// Immutable MLX layout. Only the target LM is needed for non-speculative sampling.
+/// Immutable upstream checkpoint layout. Only the target LM is needed for non-speculative sampling.
 /// The LM and DiT share the Qwen byte vocabulary and merge ranks.
 enum FlashCheckpoint {
     static let website = URL(string: "https://acemusic.ai")!

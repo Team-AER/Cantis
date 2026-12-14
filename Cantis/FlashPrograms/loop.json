@@ -1,0 +1,10 @@
+{
+  "write": {
+    "w0": "dt_bias",
+    "w1": "projection.weight"
+  },
+  "inject": {
+    "w0": "dt_bias",
+    "w1": "log_a"
+  }
+}
