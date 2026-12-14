@@ -42,7 +42,7 @@ struct MobileRecordBriefPanel: View {
     @ViewBuilder private var sound: some View {
         if let shelf, let selected = room.sound {
             let studio = room.studio
-            MobileSoundInUse(shelf: shelf, sound: selected, issue: room.soundIssue, profile: studio.profile,
+            MobileSoundInUse(shelf: shelf, sound: selected, issue: room.soundIssue, profile: room.profile,
                              turboInstalled: studio.turboInstalled, installed: studio.isInstalled,
                              choose: { pickingSound = true }, remove: { room.sound = nil },
                              setProfile: { studio.profile = $0 }, openModels: openModels)

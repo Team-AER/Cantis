@@ -6,7 +6,7 @@
 
 **An on-device music studio for Apple silicon, maintained by Team AER.** Cantis turns text prompts, lyrics, tags and reference audio into music on macOS 27 or later. Flash runs in MLX and ACE-Step v1.5 runs in Apple Core AI. MLX tunes personal sounds locally on the Mac for Fast, Detailed and Exploratory.
 
-**Flash for Mac** uses [ACE Music](https://acemusic.ai) v1 Flash to turn a description, tags and optional lyrics into stereo music. Flash is the default on a new Mac installation. Cantis keeps your saved model choice on upgrade. Cantis runs the [upstream model](https://github.com/ACE-Music/ACE-Music-V1-Flash) locally in Swift and MLX. Its separate 7.72 GB download includes the [community license](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE).
+**Flash for Mac, iPhone and iPad** uses [ACE Music](https://acemusic.ai) v1 Flash to turn a description, tags and optional lyrics into stereo music. Flash is the default for new word-based drafts on Mac and on supported iPhones and iPads with 8 GB or more RAM and Metal family Apple 7 or later. Cantis keeps your saved model choice on upgrade. Cantis runs the [upstream model](https://github.com/ACE-Music/ACE-Music-V1-Flash) locally in Swift and MLX. Its separate 7.72 GB download includes the [community license](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE).
 
 Cantis for iPhone and iPad brings Compose, Library and the multitrack Mix editor to iOS and iPadOS 27. The mobile SFT pack renders 15- and 30-second takes with all 60 steps, mapped GPU weights and a timing and memory report saved with each take in Files. Open the **Cantis Mobile** scheme in Xcode. [Mobile guide](docs/USER_GUIDE.md#iphone-and-ipad) · [Model setup](tools/coreai/README.md#iphone-and-ipad) · [Product requirements](docs/MOBILE_PRD.md) · [Storyboard](docs/MOBILE_STORYBOARD.md)
 
@@ -63,11 +63,11 @@ The engine, player, and persistence live in the same macOS app. Developers use P
 
 | Requirement | Current source build |
 | --- | --- |
-| Operating system | macOS 26+ for the library and MLX training. Music generation and comparison require macOS 27+. ACE-Step also needs a matching Core AI pack. |
+| Operating system | macOS 27 or later. ACE-Step also needs a matching Core AI pack. |
 | Hardware | Apple Silicon (M1 or later) |
 | Memory | 16 GB unified memory recommended; smaller Macs may swap or run out of memory |
 | Storage | Flash uses 7.72 GB. The first ACE-Step installation uses about 6.32 GB of weights, including the shared text and audio components. Each additional ACE-Step model adds about 4.79 GB. Allow additional space for the Core AI pack, temporary downloads and audio. |
-| Toolchain | Xcode 27 with the macOS 27 SDK for a generation-capable build. The library and training also build with Xcode 26 and Swift 6.2. |
+| Toolchain | The latest Xcode 27 with Swift 6.4 and the macOS 27 SDK. |
 | Network | Initial model download and any later model additions/redownloads |
 
 Storage figures are approximate manifest estimates, not guaranteed download sizes. Sandboxed app storage lives in its macOS container; terminal builds use the user Application Support directory.
@@ -95,7 +95,7 @@ For audio modes, model switching, local storage, and troubleshooting, see the [u
 tools/check.sh   # weight-free Swift tests and Python syntax, as CI runs them
 ```
 
-Pull requests run `tools/check.sh` and a synthetic Core AI adapter probe on the Xcode 27 image. Pushes to `main` also run `tools/check.sh` on macOS 26 and build the iPhone and iPad app. Docs-only changes skip CI. Run the MLX integration suites on Apple silicon with Metal, and opt into real-weight render and training tests as described in the [development guide](docs/DEVELOPMENT.md).
+Pull requests run `tools/check.sh` and a synthetic Core AI adapter probe on the Xcode 27 image. Pushes to `main` also build the iPhone and iPad app for devices and simulators. Docs-only changes skip CI. Run the MLX integration suites on Apple silicon with Metal, and opt into real-weight render and training tests as described in the [development guide](docs/DEVELOPMENT.md).
 
 ## Repository and documentation
 

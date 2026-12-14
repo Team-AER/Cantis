@@ -159,12 +159,17 @@ final class MobileStudio {
             .flatMap { MobileRenderProfile.selectable.contains($0) ? $0 : nil }
         let requestedCompute = option("--decoder-compute").flatMap(MobileDecoderCompute.init(rawValue:))
         if let duration = option("--render-preset").flatMap(Int.init).flatMap(MobilePreset.init(rawValue:)) {
-            // Benchmark launches retain the original prompt, seed, and model defaults.
+            // Benchmarks use a fixed prompt and seed with the device default unless explicitly overridden.
             var benchmark = MobileComposition()
             benchmark.prompt = "A warm plucked bass"
             benchmark.seedText = "44"
+            #if DEBUG || CANTIS_BENCHMARK
+            if let prompt = option("--render-prompt") { benchmark.prompt = prompt }
+            if let lyrics = option("--render-lyrics") { benchmark.lyrics = lyrics }
+            if let seed = option("--render-seed") { benchmark.seedText = seed }
+            #endif
             benchmark.duration = duration
-            benchmark.profile = requestedProfile ?? .sft
+            benchmark.profile = requestedProfile ?? .preferred
             benchmark.compute = requestedCompute ?? .gpu
             start(benchmark, from: .compose)
         } else {
@@ -445,6 +450,26 @@ final class MobileStudio {
             return nil
         }
         if let issue = composition.validationIssue { report(issue, origin); return nil }
+        if composition.profile == .flash {
+            return launch(composition, origin: origin) { request, destination, format, studio in
+                await studio.record(.preparing(message: "Checking Flash"))
+                let renderer = try await FlashRenderer.load(files.model, lowMemory: true)
+                try Task.checkCancellation()
+                let (events, sink) = AsyncStream<GenerationProgress>.makeStream()
+                let monitor = Task { @MainActor in
+                    for await event in events { studio.record(event) }
+                }
+                do {
+                    try await renderer.render(request, to: destination, format: format) { sink.yield($0) }
+                } catch {
+                    sink.finish()
+                    await monitor.value
+                    throw error
+                }
+                sink.finish()
+                await monitor.value
+            }
+        }
         guard let decoders = Bundle.main.url(forResource: "Decoders", withExtension: nil) else {
             report("The app is missing its fixed-duration decoder graphs.", origin)
             return nil
@@ -488,7 +513,7 @@ final class MobileStudio {
         let seed = composition.seed ?? Int.random(in: .min ... .max)
         let request = composition.request(seed: seed)
         let profile = composition.profile
-        let compute = composition.compute
+        let compute: MobileDecoderCompute = profile == .flash ? .gpu : composition.compute
         var run = RenderMeasurement(id: UUID(), started: Date(), preset: composition.renderPreset,
                                     prompt: request.prompt, lyrics: request.lyrics, seed: seed,
                                     profile: profile, steps: request.numSteps, guidanceScale: request.cfgScale,
@@ -558,11 +583,18 @@ final class MobileStudio {
         cancelling = false
     }
 
+    var renderActivity: MobileRenderActivity {
+        MobileRenderActivity(renderProgress, cancelling: cancelling,
+                             flashSteps: active?.renderProfile == .flash ? active?.steps : nil)
+    }
+
     func record(_ progress: GenerationProgress) {
         guard active != nil, !cancelling else { return }
         switch progress {
         case .preparing(let message): active?.phase = message
-        case let .step(current, total): active?.phase = "Denoising \(current)/\(total)"
+        case let .step(current, total):
+            let stage = active?.renderProfile == .flash ? "Composing" : "Denoising"
+            active?.phase = "\(stage) \(current)/\(total)"
         case let .renderingAudio(frames, total): active?.phase = "Decoding \(frames)/\(total)"
         case .saving: active?.phase = "Saving audio"
         case .completed: return

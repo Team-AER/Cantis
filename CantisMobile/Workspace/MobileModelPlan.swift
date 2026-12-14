@@ -95,7 +95,15 @@ extension MobilePack {
     /// decoder programs), its decoder weights and silence latent from the SFT repo, and the text encoder and codec
     /// weights and tokenizer from the Turbo repo, as the Mac's Detailed shares Fast's. Fast takes only its conditioner
     /// program, decoder weights and silence latent from the Turbo repo; it reuses Detailed's text and audio files.
-    func downloadPlan(_ catalog: MobileModelCatalog) throws -> [MobileModelFile] {
+    func downloadPlan(_ catalog: @autoclosure () throws -> MobileModelCatalog) throws -> [MobileModelFile] {
+        if self == .flash {
+            let pack = FlashCheckpoint.pack
+            return pack.files.map {
+                MobileModelFile(repo: pack.repo, revision: pack.revision, source: $0.path, path: $0.path,
+                                bytes: $0.bytes, check: .sha256($0.sha256))
+            }
+        }
+        let catalog = try catalog()
         let own = self == .sft ? catalog.sft : catalog.turbo
         let shared = catalog.turbo
         func weights(_ path: String, from pack: MobileModelCatalog.Pack, check: MobileModelFile.Check) throws -> MobileModelFile {

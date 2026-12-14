@@ -2,7 +2,7 @@ name: CI
 
 # Pull requests get one fast lane: the weight-free Swift tests, the Python
 # syntax check and the synthetic Core AI probe, on a warm SwiftPM cache.
-# Pushes to main add the second toolchain and the iPhone and iPad builds.
+# Pushes to main also build the iPhone and iPad app for devices and simulators.
 # Changes that touch only docs run nothing.
 
 on:
@@ -63,13 +63,9 @@ jobs:
         run: uv run --no-project --with coreai-core==1.0.0 --with numpy==2.5.5 python tools/coreai/adapter_probe/probe.py
 
   full:
-    name: Full build (${{ matrix.runner }})
+    name: Full build (xcode-27)
     if: github.event_name != 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, xcode-27]
-    runs-on: ${{ matrix.runner }}
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
 
@@ -83,9 +79,9 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: .build
-          key: spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          key: spm-xcode-27-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
           restore-keys: |
-            spm-${{ matrix.runner }}-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
+            spm-xcode-27-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.resolved') }}-
 
       # Build descriptions record per-machine tool paths, such as the Metal toolchain's
       # mount point. Drop them so a restored cache plans with this runner's tools.
@@ -99,11 +95,9 @@ jobs:
       - run: tools/check.sh
 
       - name: Core AI adapter probe
-        if: matrix.runner == 'xcode-27'
         run: uv run --no-project --with coreai-core==1.0.0 --with numpy==2.5.5 python tools/coreai/adapter_probe/probe.py
 
       - name: iPhone and iPad builds
-        if: matrix.runner == 'xcode-27'
         run: |
           for platform in 'iOS' 'iOS Simulator'; do
             xcodebuild -project Cantis.xcodeproj -scheme 'Cantis Mobile' -configuration Release \

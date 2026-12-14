@@ -22,6 +22,29 @@ final class MobileModelPlanTests: XCTestCase {
 
     // MARK: The plan
 
+    func testFlashHasIndependentPinnedAndVerifiedFiles() throws {
+        func unavailable() throws -> MobileModelCatalog { throw MobileModelDownloadError.catalog }
+        let plan = try MobilePack.flash.downloadPlan(unavailable())
+        XCTAssertEqual(plan.count, 7)
+        XCTAssertEqual(plan.reduce(Int64.zero) { $0 + $1.bytes }, 7_715_665_321)
+        XCTAssertEqual(plan.map(\.path), MobilePack.flash.requiredPaths)
+        XCTAssertTrue(plan.contains { $0.path == "LICENSE" })
+        for file in plan {
+            XCTAssertEqual(file.source, file.path)
+            XCTAssertEqual(file.repo, "ACE-Music/ACE-Music-V1-Flash")
+            XCTAssertTrue(file.url.path.contains("/resolve/\(FlashCheckpoint.pack.revision)/"))
+            guard case let .sha256(hash) = file.check else { return XCTFail("Missing digest") }
+            XCTAssertEqual(hash.count, 64)
+        }
+        let files = MobileModelFiles(profile: .flash, documents: folder)
+        XCTAssertEqual(files.model.lastPathComponent, "Flash")
+        XCTAssertFalse(files.isInstalled)
+        try FileManager.default.createDirectory(at: files.model, withIntermediateDirectories: true)
+        try Data([1]).write(to: files.model.appending(path: "LICENSE"))
+        XCTAssertThrowsError(try FlashCheckpoint.validate(in: files.model))
+        XCTAssertFalse(files.isInstalled)
+    }
+
     func testDetailedFolderComesFromTheSFTPackAndTurboTextAndAudio() throws {
         let catalog = try catalog()
         let plan = try MobilePack.sft.downloadPlan(catalog)
@@ -192,6 +215,25 @@ final class MobileModelPlanTests: XCTestCase {
     // MARK: Published files (opt-in)
 
     private var networkTests: Bool { ProcessInfo.processInfo.environment["CANTIS_NETWORK_TESTS"] == "1" }
+
+    func testPublishedFlashFilesMatchMobilePlan() async throws {
+        try XCTSkipUnless(networkTests, "Set CANTIS_NETWORK_TESTS=1 to check the Flash release")
+        for file in try MobilePack.flash.downloadPlan(catalog()) {
+            if file.bytes < 7_000_000 {
+                let (temporary, response) = try await URLSession.shared.download(from: file.url)
+                XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, file.path)
+                try await MobileModelCheck.verify(file, at: temporary, folder: folder)
+            } else {
+                var request = URLRequest(url: file.url)
+                request.httpMethod = "HEAD"
+                let (_, response) = try await URLSession.shared.data(for: request, delegate: NoRedirects())
+                let http = try XCTUnwrap(response as? HTTPURLResponse)
+                XCTAssertEqual(http.value(forHTTPHeaderField: "X-Linked-Size").flatMap(Int64.init), file.bytes, file.path)
+                let digest = http.value(forHTTPHeaderField: "X-Linked-ETag")?.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                XCTAssertEqual(file.check, .sha256(try XCTUnwrap(digest)), file.path)
+            }
+        }
+    }
 
     /// Fetches the three stage manifests and one program hash at the pinned commits and checks them as a download
     /// would. The weights' digests the manifests name are compared with Hugging Face's own record of the files.

@@ -7,8 +7,24 @@ import MLXNN
 struct FlashDiffusion {
     let w: [String: MLXArray]
 
+    private let streamedFile: URL?
+
     init(root: URL) throws {
-        w = try loadArrays(url: root.appending(path: "dit/weights.safetensors"))
+        let url = root.appending(path: "dit/weights.safetensors")
+        let arrays = try loadArrays(url: url)
+        #if os(iOS)
+        // MLX reads tensors lazily. Retain only projections and the initial group across solver passes.
+        streamedFile = url
+        w = arrays.filter { key, _ in
+            let prefix = "model.transformer.layers."
+            guard key.hasPrefix(prefix) else { return key.hasPrefix("model.") || key == "silence_latents" }
+            guard let index = key.dropFirst(prefix.count).split(separator: ".").first.flatMap({ Int($0) }) else { return false }
+            return index < FlashTower.residentLayers
+        }
+        #else
+        streamedFile = nil
+        w = arrays
+        #endif
     }
 
     private func linear(_ x: MLXArray, _ name: String) -> MLXArray {
@@ -17,9 +33,12 @@ struct FlashDiffusion {
     }
 
     private func encode(_ ids: [Int], _ name: String) throws -> MLXArray {
+        let w = try streamedFile.map { try loadArrays(url: $0) } ?? self.w
         let tower = FlashTower(weights: w, prefix: name + ".transformer", quantized: false)
         let embedding = w[name + ".embed_tokens.weight"]![MLXArray(ids)]
-        return try tower.forward(embedding, finalNorm: name + ".norm")
+        let result = try tower.forward(embedding, finalNorm: name + ".norm")
+        if streamedFile != nil { eval(result) }
+        return result
     }
 
     func generate(codes: [Int], prompt: [Int], lyrics: [Int], seed: UInt64,
@@ -31,7 +50,10 @@ struct FlashDiffusion {
         let frames = codes.count, length = frames + frames % 2
         let silence = w["silence_latents"]![0]
         let source = silence[MLXArray((0..<length).map { $0 % silence.dim(0) })]
-        let marks = MLXArray((0..<length).map { $0 % 5 == 0 ? $0 / 5 + 1 : 0 })
+        let timeIndices: [Int] = (0..<length).map { frame in
+            frame.isMultiple(of: 5) ? frame / 5 + 1 : 0
+        }
+        let marks = MLXArray(timeIndices)
         let mask = MLXArray((0..<length).map { $0 < frames ? 1 : 0 })
         let context = concatenated([linear(source.asType(.bfloat16), "src_proj"),
                                     w["model.embeddings.mask_embed.weight"]![mask],
@@ -53,7 +75,7 @@ struct FlashDiffusion {
             let t = linear(silu(linear(embedding, "t_embed.mlp.0")), "t_embed.mlp.2")
             let sequence = concatenated([text, t, audio], axis: 0)
             let start = text.dim(0) + 1
-            let hidden = try tower.forward(sequence, finalNorm: "model.final_norm", audioStart: start)
+            let hidden = try tower.forward(sequence, finalNorm: "model.final_norm", audioStart: start, streamedFile: streamedFile)
             let expanded = matmul(hidden[start...], outputWeight) + w["model.proj_out.bias"]!
             let result = linear(expanded, "flow_head").asType(.float32)
             return length == frames ? result : result * mask.reshaped(-1, 1)

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Cantis is a single-process SwiftUI app for Apple silicon. On macOS 27 or later, Apple Core AI runs the ACE-Step text encoder, conditioner, diffusion decoder and Oobleck audio codec. MLX tunes personal sounds on the Fast, Detailed or Exploratory checkpoint. Library and training functions target macOS 26. The Core AI implementation is enclosed in `#if canImport(CoreAI)` with macOS 27 availability checks at the entry points.
+Cantis is a single-process SwiftUI app for Apple silicon. On macOS 27 or later, Apple Core AI runs the ACE-Step text encoder, conditioner, diffusion decoder and Oobleck audio codec. MLX tunes personal sounds on the Fast, Detailed or Exploratory checkpoint. All Mac features require macOS 27 or later. The Core AI implementation is enclosed in `#if canImport(CoreAI)` with macOS 27 availability checks at the entry points.
 
 ```mermaid
 flowchart TD

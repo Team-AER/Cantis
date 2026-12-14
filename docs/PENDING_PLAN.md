@@ -47,8 +47,8 @@ State machine: `notDownloaded → downloading → downloaded → loading → rea
 
 ### Build and tests
 
-- `swift build` clean on Swift 6.2 / macOS 26 SDK
-- Deterministic Model / Service / ViewModel suites pass on CI (`macos-26`)
+- `swift build` clean on Swift 6.4 / macOS 27 SDK
+- Deterministic Model / Service / ViewModel suites pass on CI (`xcode-27`)
 - MLX integration suites (`ACEStepDiTTests`, `ACEStepLMTests`, `FeasibilityProbeTests`, `Qwen3ConditioningTests`, `Qwen3RealWeightsTests`) run from Xcode against real weights
 - `python -m py_compile modeling_acestep_v15_turbo.py tools/convert_weights.py` runs in CI
 

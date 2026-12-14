@@ -82,6 +82,19 @@ final class MobileRenderActivityTests: XCTestCase {
         XCTAssertNil(cancelling.fraction)
     }
 
+    func testFlashProgressReservesTimeForDiffusionAndDecoding() {
+        let phases: [GenerationProgress] = [
+            .step(current: 375, total: 390), .step(current: 376, total: 390),
+            .step(current: 390, total: 390), .renderingAudio(frames: 1, totalFrames: 375),
+            .renderingAudio(frames: 375, totalFrames: 375), .saving
+        ]
+        let values = phases.compactMap { MobileRenderActivity($0, cancelling: false, flashSteps: 15).fraction }
+        XCTAssertEqual(values.count, phases.count)
+        XCTAssertEqual(values.first, 0.15)
+        XCTAssertEqual(values, values.sorted())
+        XCTAssertLessThan(values.last ?? 1, 1)
+    }
+
     func testWholeRenderFractionNeverFallsBackBetweenPhases() {
         let phases: [GenerationProgress] = [
             .preparing(message: "Encoding prompt"), .preparing(message: "Loading denoiser"),

@@ -20,7 +20,7 @@ enum MobileSoundRemedy: Equatable {
                        installed: (MobileRenderProfile) -> Bool, place: (UUID) -> MobileSoundItemPlace) -> Self? {
         switch issue {
         case .notTuned:
-            let others = MobileRenderProfile.selectable.filter { $0 != profile && sound.version(for: $0.variant) != nil }
+            let others = MobileRenderProfile.clipModels.filter { $0 != profile && sound.version(for: $0.variant) != nil }
             if let ready = others.first(where: installed) { return .switchModel(ready) }
             if let other = others.first { return .installModel(other) }
             return .tuneOnMac
@@ -134,7 +134,7 @@ struct MobileSoundInUse: View {
             Text("Model").font(.subheadline)
             Spacer(minLength: 8)
             MobileStudioSegments(.value, width: .fit) {
-                ForEach(MobileRenderProfile.selectable.reversed()) { choice in
+                ForEach(MobileRenderProfile.clipModels.reversed()) { choice in
                     let selected = choice == profile
                     Button { setProfile(choice) } label: { Text(choice.label).padding(.horizontal, 12) }
                         .buttonStyle(MobileStudioSegmentStyle(selected: selected))
@@ -159,7 +159,7 @@ struct MobileSoundInUse: View {
     /// "Midnight tape is tuned for both. Pick Fast and Cantis uses Version 3 instead."
     private var otherModelLine: String? {
         guard turboInstalled else { return nil }
-        let other = MobileRenderProfile.selectable.first { $0 != profile } ?? .sft
+        let other = MobileRenderProfile.clipModels.first { $0 != profile } ?? .sft
         guard let otherVersion = sound.version(for: other.variant) else { return nil }
         return "\(sound.name) is tuned for both. Pick \(other.label) and Cantis uses \(otherVersion.name) instead."
     }
@@ -180,6 +180,9 @@ struct MobileSoundInUse: View {
     }
 
     private func explanation(_ issue: SoundAdapterError, remedy: MobileSoundRemedy?) -> String {
+        if profile == .flash {
+            return "Personal sounds work with Detailed or Fast. Choose a tuned model or remove the sound to use Flash."
+        }
         let said = issue.localizedDescription
         switch remedy {
         case .switchModel(let other)?:

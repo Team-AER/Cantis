@@ -35,9 +35,9 @@ enum MobileSetupFacts {
 }
 
 extension MobilePack {
-    var plainName: String { (self == .sft ? DiTVariant.sft : .turbo).modelName }
+    var plainName: String { variant.modelName }
     /// "Detailed" or "Fast", for buttons that already say what they do.
-    var shortName: String { (self == .sft ? DiTVariant.sft : .turbo).plainName }
+    var shortName: String { variant.plainName }
 }
 
 /// A studio panel: the same surface and hairline used by the setup card, add-on and file checks.

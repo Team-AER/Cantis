@@ -17,24 +17,39 @@ struct MobileRenderActivity: Equatable {
     var fraction: Double?
     var percentage: String? { fraction?.formatted(.percent.precision(.fractionLength(0))) }
 
-    init(_ progress: GenerationProgress?, cancelling: Bool) {
+    init(_ progress: GenerationProgress?, cancelling: Bool, flashSteps: Int? = nil) {
         if cancelling {
             title = "Cancelling"
             return
         }
-        let decoded = Self.composingShare
+        // The Flash step count combines fast token sampling and much slower flow passes.
+        // Allocate separate shares using the on-device render timings.
+        let decoded = flashSteps == nil ? Self.composingShare : 0.55
+        let decoding = flashSteps == nil ? Self.decodingShare : 0.42
         let counts: (Int, Int)
         let base: Double
         let share: Double
         switch progress {
         case let .step(current, total):
             title = "Composing"
-            counts = (current, total)
-            (base, share) = (0, Self.composingShare)
+            if let steps = flashSteps, steps > 0, total > steps {
+                let tokens = total - steps
+                let tokenShare = 0.15
+                if current <= tokens {
+                    counts = (current, tokens)
+                    (base, share) = (0, tokenShare)
+                } else {
+                    counts = (current - tokens, steps)
+                    (base, share) = (tokenShare, decoded - tokenShare)
+                }
+            } else {
+                counts = (current, total)
+                (base, share) = (0, decoded)
+            }
         case let .renderingAudio(frames, total):
             title = "Finishing audio"
             counts = (frames, total)
-            (base, share) = (decoded, Self.decodingShare)
+            (base, share) = (decoded, decoding)
         case let .preparing(message):
             let decoding = message == "Preparing audio decoder"
             title = decoding ? "Finishing audio" : "Preparing"
@@ -43,7 +58,7 @@ struct MobileRenderActivity: Equatable {
         case .saving:
             title = "Saving take"
             waiting = true
-            fraction = decoded + Self.decodingShare
+            fraction = decoded + decoding
             return
         case .completed:
             title = "Take ready"

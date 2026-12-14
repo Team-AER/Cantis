@@ -30,14 +30,24 @@ struct FlashTower {
                            groupSize: 64, bits: 4)
     }
 
-    func forward(_ input: MLXArray, finalNorm: String, audioStart: Int? = nil) throws -> MLXArray {
+    static let residentLayers = 8
+
+    func forward(_ input: MLXArray, finalNorm: String, audioStart: Int? = nil, streamedFile: URL? = nil) throws -> MLXArray {
         var x = input
         let reverse = MLXArray(Array((0..<input.dim(0)).reversed()))
-        for i in 0..<24 {
-            try Task.checkCancellation()
-            var scratch = Cache()
-            x = layer(i, x, cache: &scratch, offset: 0, audioStart: audioStart, reverse: reverse)
-            if i % 4 == 3 { eval(x) }
+        for first in stride(from: 0, to: 24, by: 4) {
+            let group: FlashTower
+            if let streamedFile, first >= Self.residentLayers {
+                group = FlashTower(weights: try loadArrays(url: streamedFile), prefix: prefix, quantized: false)
+            } else {
+                group = self
+            }
+            for i in first..<(first + 4) {
+                try Task.checkCancellation()
+                var scratch = Cache()
+                x = group.layer(i, x, cache: &scratch, offset: 0, audioStart: audioStart, reverse: reverse)
+            }
+            eval(x)
         }
         return norm(x, finalNorm)
     }

@@ -11,7 +11,7 @@ Thanks for contributing.
 
 ## Development Setup
 
-1. Install Xcode 26+ (or Swift 6.2+ toolchain). Python 3.11+ is only needed if you intend to convert XL or custom weights via `tools/convert_weights.py`.
+1. Install the latest Xcode 27 with Swift 6.4 on macOS 27. Python 3.11+ is only needed if you intend to convert XL or custom weights via `tools/convert_weights.py`.
 2. Clone the repository.
 3. Build and run:
    ```bash
