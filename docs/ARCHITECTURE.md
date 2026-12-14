@@ -103,9 +103,11 @@ SwiftData `@Model` types and request DTOs:
 
 The Swift `MusicRenderer` boundary reports availability to the studio on either SDK. On a supported OS it resolves and loads a complete model pack. Generation requires all four components. The pack builder accepts a local Cantis checkpoint directory and emits the exact folder layout consumed by the importer. [Pack construction and checkpoint compatibility](../tools/coreai/README.md)
 
-### ACE Music v1 Flash on Mac
+### ACE Music v1 Flash on Mac, iPhone and iPad
 
-`FlashCheckpoint` pins the tokenizer, target language model, loop weights, diffusion model, decoder and license to one Hugging Face revision. The installer resumes partial files and verifies SHA-256. The renderer checks the files again before using the checkpoint. Flash needs no ACE-Step components or Core AI pack.
+`FlashCheckpoint` pins the tokenizer, target language model, loop weights, diffusion model, decoder and license to one Hugging Face revision. The installer resumes partial files and verifies SHA-256. The renderer checks the files again before using the checkpoint. Cantis bundles five weight-free Core AI programs under `Cantis/FlashPrograms`. They read the original checkpoint directly, so Flash needs no separate pack download.
+
+The offline exporter in `tools/coreai/flash` generates programs for the language model, its loop, both text encoders, diffusion and spectral decoding. Core AI custom Metal kernels handle packed projections and the recurrent scan. The renderer tiles sequences into 128 rows, preserves the entire key and value history for attention and masks padding out of the recurrent state. Single-token functions reuse independent caches for each logical pass through the shared layers. Mobile and low-memory Mac renders map the checkpoint for each layer. Other Mac renders cache the packed language model layers. Accelerate reconstructs PCM from the predicted spectrum.
 
 The Swift implementation in `Cantis/Inference/Flash/` adapts the [upstream MLX backend](https://github.com/ACE-Music/ACE-Music-V1-Flash/tree/f2a5da7254dd8721c67af88935448150e75cb853). The language model plans metadata and samples 25 codes per second directly from the target model. The requested duration determines the number of codes. A full-context diffusion pass and spectral decoder produce 48 kHz stereo PCM. The renderer loads each stage in turn, checks cancellation between tokens and steps, and writes the completed take through the regular audio encoder. This path supports text-to-music only. It omits speculative decoding, streaming, reference audio and personal sound adapters.
 
@@ -113,7 +115,7 @@ The Swift implementation in `Cantis/Inference/Flash/` adapts the [upstream MLX b
 
 | Variant | Steps | CFG-distilled | App download | Notes |
 |---------|-------|---------------|--------------|-------|
-| `flash` | 15 (≤100) | — | Mac | Default on Mac. ACE Music v1 Flash, independent MLX download |
+| `flash` | 15 (≤100) | — | Mac and supported mobile devices | Default for new text drafts, independent checkpoint download |
 | `turbo` | 8 (≤20) | yes | yes | Fast drafting. Includes DiT, VAE and text |
 | `sft` | 60 (≤100) | no | yes | Default for new installations on iPhone and iPad. Symlinks `vae/` and `text/` from Turbo |
 | `base` | 60 (≤100) | no | yes | DiT-only; symlinks shared components |

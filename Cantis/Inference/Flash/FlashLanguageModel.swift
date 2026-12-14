@@ -1,6 +1,6 @@
+#if canImport(CoreAI)
 import Foundation
-import MLX
-import MLXNN
+import CoreAI
 
 struct FlashTokenizer {
     private let bpe: BPETokenizer
@@ -100,22 +100,18 @@ struct FlashPlan {
 /// Target-only autoregression with tied 4-bit embeddings. The shared core gets
 /// two visits with independent caches and the checkpoint's orthogonal injection.
 struct FlashLanguageModel {
-    let tower: FlashTower
-    let projection, scale, decay, initial: MLXArray
+    private let tower: FlashTower
+    private let loop: FlashProgram
     static let musicStart = 248077
-    private static let embedding = "language_model.model.embed_tokens."
+    private static let prefix = "language_model.model"
+    private static let capacity = 24576
 
-    init(root: URL) throws {
+    init(root: URL, lowMemory: Bool = false) async throws {
         let directory = root.appending(path: "lm-mlx-4bit")
-        let w = try loadArrays(url: directory.appending(path: "model.safetensors"))
-        tower = FlashTower(weights: w, prefix: "language_model.model", quantized: true)
-        let loop = try loadArrays(url: directory.appending(path: "loop/weights.safetensors"))
-        projection = loop["projection.weight"]!
-        let dt = softplus(loop["dt_bias"]!.asType(.float32))
-        scale = dt.asType(.bfloat16)
-        decay = exp(-dt * exp(loop["log_a"]!.asType(.float32))).asType(.bfloat16)
-        initial = MLXRandom.normal([24576, 2048], dtype: .bfloat16, key: MLXRandom.key(42)) / sqrt(Float(2048))
-        eval(initial, decay, scale)
+        let weights = try SafetensorsReader(url: directory.appending(path: "model.safetensors"))
+        let program = try await FlashProgram("lm", weights: weights, cacheLayers: !lowMemory)
+        tower = FlashTower(program: program, mode: "lm", prefix: Self.prefix)
+        loop = try await FlashProgram("loop", weights: SafetensorsReader(url: directory.appending(path: "loop/weights.safetensors")))
     }
 
     struct State {
@@ -123,42 +119,61 @@ struct FlashLanguageModel {
         var offset = 0
     }
 
-    func logits(_ ids: [Int], state: inout State, music: Bool) throws -> MLXArray {
-        guard state.offset + ids.count <= 24576 else {
+    private func embeddings(_ ids: [Int]) throws -> [Float] {
+        let weights = tower.program.weights
+        let name = Self.prefix + ".embed_tokens."
+        let scales = try weights.rows(name + "scales", ids, width: 32)
+        let biases = try weights.rows(name + "biases", ids, width: 32)
+        guard try weights.shape(of: name + "weight") == [Self.musicStart + 32768, 256],
+              ids.allSatisfy({ (0..<(Self.musicStart + 32768)).contains($0) }) else {
+            throw SafetensorsReader.InvalidTensor("Invalid Flash vocabulary.")
+        }
+        return try weights.withTensorBytes(name + "weight", elementSize: 4) { bytes in
+            var result = [Float]()
+            result.reserveCapacity(ids.count * 2048)
+            for id in ids {
+                for i in 0..<256 {
+                    var bits = bytes.loadUnaligned(fromByteOffset: (id * 256 + i) * 4, as: UInt32.self)
+                    let group = result.count / 64
+                    for _ in 0..<8 {
+                        result.append(Float(bits & 15) * scales[group] + biases[group])
+                        bits >>= 4
+                    }
+                }
+            }
+            return result
+        }
+    }
+
+    func logits(_ ids: [Int], state: inout State, music: Bool) async throws -> [Float] {
+        guard !ids.isEmpty, state.offset + ids.count <= Self.capacity else {
             throw NativeEngineError.generationFailed("Shorten the lyrics or duration for Flash.")
         }
-        let w = tower.weights, p = Self.embedding
-        let indices = MLXArray(ids)
-        var h = dequantized(w[p + "weight"]![indices], scales: w[p + "scales"]![indices],
-                            biases: w[p + "biases"]![indices], groupSize: 64, bits: 4)
-        var write = h
+        let shape = [ids.count, 2048]
+        var h = try embeddings(ids)
+        var anchor: NDArray?
         for visit in 0..<32 {
-            if visit == 8 || visit == 16 {
-                if visit == 8 {
-                    write = matmul(h, projection.T) * scale
-                    h = initial[state.offset..<(state.offset + ids.count)]
-                }
-                let retained = (h * decay).asType(.float32), anchor = write.asType(.float32)
-                let dot = sum(retained * anchor, axis: -1, keepDims: true)
-                let norm = sum(anchor * anchor, axis: -1, keepDims: true) + 1e-6
-                h = (retained - dot / norm * anchor).asType(.bfloat16) + write
+            if visit == 8 {
+                var output = try await loop.run("write", "", ["h": NDArray(scalars: h, shape: shape)])
+                anchor = try output.tensor("anchor", shape)
+                let range = (state.offset * 2048)..<((state.offset + ids.count) * 2048)
+                h = FlashNoise.normal(Self.capacity * 2048, seed: 42, range: range).map { $0 / sqrt(Float(2048)) }
             }
-            h = tower.layer(visit < 16 ? visit : visit - 8, h, cache: &state.caches[visit], offset: state.offset)
+            if (visit == 8 || visit == 16), let anchor {
+                var output = try await loop.run("inject", "", ["h": NDArray(scalars: h, shape: shape), "write": anchor])
+                h = try output.tensor("next", shape).floats()
+            }
+            h = try await tower.layer(visit < 16 ? visit : visit - 8, h, cache: &state.caches[visit], offset: state.offset)
         }
         state.offset += ids.count
-        let last = tower.norm(h[(-1)...], tower.prefix + ".norm")
-        let rows = music ? Self.musicStart..<(Self.musicStart + 32768) : 0..<Self.musicStart
-        let scores = quantizedMM(last, w[p + "weight"]![rows], scales: w[p + "scales"]![rows],
-                                 biases: w[p + "biases"]![rows], groupSize: 64, bits: 4)
-        // Evaluate the next state as well as the logits so each token releases its inputs.
-        eval(scores, state.caches.flatMap { [$0.first!, $0.second!] })
-        return scores[0].asType(.float32)
+        let last = NDArray(scalars: Array(h.suffix(2048)), shape: [1, 2048])
+        var result = try await tower.program.run(music ? "music" : "plan", Self.prefix + ".", ["x": last])
+        return try result.tensor("scores", [1, music ? 32768 : Self.musicStart]).floats()
     }
 
     func sample(prefix: [Int], count: Int, music: Bool, seed: UInt64, temperature: Float,
-                report: (Int) -> Void) throws -> [Int] {
+                report: @Sendable (Int) -> Void) async throws -> [Int] {
         #if os(iOS)
-        // Bound the prefill activations on phones and tablets. Never silently trim lyrics.
         guard prefix.count <= 1024 else {
             throw NativeEngineError.generationFailed("Shorten the brief or lyrics for Flash on this device.")
         }
@@ -167,19 +182,14 @@ struct FlashLanguageModel {
         let k = music ? 100 : 30
         for index in 0..<count {
             try Task.checkCancellation()
-            let scores = try logits(input, state: &state, music: music)
-            if music && !history.isEmpty {
-                let recent = MLXArray(Array(Set(history.suffix(50))))
-                let values = scores[recent]
-                scores[recent] = MLX.where(values .< 0, values * 1.2, values / 1.2)
+            var scores = try await logits(input, state: &state, music: music)
+            if music {
+                for i in Set(history.suffix(50)) {
+                    scores[i] = scores[i] < 0 ? scores[i] * 1.2 : scores[i] / 1.2
+                }
             }
-            let candidates = argPartition(-scores, kth: k)[..<k]
-            let order = candidates[argSort(-scores[candidates])]
-            let probabilities = softmax(scores[order] / temperature)
-            let cutoff: Float = music ? 0.95 : 0.9
-            let masked = MLX.where(cumsum(probabilities) - probabilities .< cutoff, log(probabilities), -Float.infinity)
-            let key = MLXRandom.key(seed &+ UInt64(index))
-            let chosen = order[MLXRandom.categorical(masked, key: key)].item(Int.self)
+            let chosen = try Self.choose(scores, k: k, temperature: temperature,
+                                         cutoff: music ? 0.95 : 0.9, seed: seed &+ UInt64(index))
             if !music && [248069, 248046, 248044].contains(chosen) { return history }
             history.append(chosen)
             input = [music ? Self.musicStart + chosen : chosen]
@@ -188,4 +198,29 @@ struct FlashLanguageModel {
         guard music else { throw NativeEngineError.generationFailed("Flash couldn’t finish the plan. Try a shorter brief.") }
         return history
     }
+
+    // Retain the k most likely tokens, then sample the shortest prefix meeting
+    // the probability cutoff using a seeded Gumbel draw for each candidate.
+    static func choose(_ scores: [Float], k: Int, temperature: Float, cutoff: Float, seed: UInt64) throws -> Int {
+        var top = [Int]()
+        for i in scores.indices {
+            guard scores[i].isFinite else { throw SafetensorsReader.InvalidTensor("Invalid Flash prediction.") }
+            if top.count == k && scores[i] <= scores[top[k - 1]] { continue }
+            let index = top.firstIndex { scores[$0] < scores[i] } ?? top.count
+            top.insert(i, at: index)
+            if top.count > k { top.removeLast() }
+        }
+        guard let first = top.first else { throw SafetensorsReader.InvalidTensor("Empty Flash prediction.") }
+        let weights = top.map { exp((scores[$0] - scores[first]) / temperature) }
+        let threshold = weights.reduce(0, +) * cutoff
+        var sum: Float = 0, best = -Float.infinity, chosen = first
+        for j in top.indices where sum < threshold {
+            let u = max(Float.leastNormalMagnitude, FlashNoise.uniform(seed: seed, count: top.count, index: j))
+            let value = log(weights[j]) - log(-log(u))
+            if value > best { best = value; chosen = top[j] }
+            sum += weights[j]
+        }
+        return chosen
+    }
 }
+#endif

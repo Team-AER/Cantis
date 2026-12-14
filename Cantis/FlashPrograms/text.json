@@ -1,0 +1,43 @@
+{
+  "text128R": {
+    "w0": "input_layernorm.weight",
+    "w1": "linear_attn.A_log",
+    "w2": "linear_attn.conv1d.weight",
+    "w3": "linear_attn.dt_bias",
+    "w4": "linear_attn.in_proj_a.weight",
+    "w5": "linear_attn.in_proj_b.weight",
+    "w6": "linear_attn.in_proj_qkv.weight",
+    "w7": "linear_attn.in_proj_z.weight",
+    "w8": "linear_attn.norm.weight",
+    "w9": "linear_attn.out_proj.weight",
+    "w10": "mlp.down_proj.weight",
+    "w11": "mlp.gate_proj.weight",
+    "w12": "mlp.up_proj.weight",
+    "w13": "post_attention_layernorm.weight"
+  },
+  "text128Q": {
+    "w0": "input_layernorm.weight",
+    "w1": "self_attn.k_norm.weight",
+    "w2": "self_attn.k_proj.weight",
+    "w3": "self_attn.q_norm.weight",
+    "w4": "self_attn.q_proj.weight",
+    "w5": "self_attn.v_proj.weight"
+  },
+  "text128A": {
+    "w0": "mlp.down_proj.weight",
+    "w1": "mlp.gate_proj.weight",
+    "w2": "mlp.up_proj.weight",
+    "w3": "post_attention_layernorm.weight",
+    "w4": "self_attn.o_proj.weight"
+  },
+  "prompt_encoder": {
+    "w0": "model.prompt_proj.bias",
+    "w1": "model.prompt_proj.weight",
+    "w2": "prompt_encoder.norm.weight"
+  },
+  "lyrics_encoder": {
+    "w0": "lyrics_encoder.norm.weight",
+    "w1": "model.lyric_proj.bias",
+    "w2": "model.lyric_proj.weight"
+  }
+}

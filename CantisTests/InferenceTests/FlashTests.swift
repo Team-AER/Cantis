@@ -1,5 +1,4 @@
 import AVFoundation
-import MLX
 import XCTest
 @testable import Cantis
 
@@ -108,6 +107,29 @@ final class FlashTests: XCTestCase {
         XCTAssertEqual(try ModelDownloader.sha256(of: target), file.sha256)
     }
 
+    func testCoreAIProgramResources() throws {
+        let root = FlashProgram.resources
+        let entries = ["lm": 8, "loop": 2, "text": 5, "flow": 7, "decoder": 1]
+        for (name, count) in entries {
+            let url = root.appending(path: name)
+            let map = try Data(contentsOf: url.appendingPathExtension("json"))
+            let functions = try JSONDecoder().decode([String: [String: String]].self, from: map)
+            XCTAssertEqual(functions.count, count, name)
+            XCTAssertTrue(functions.values.allSatisfy { !$0.isEmpty })
+            let graph = url.appendingPathExtension("aimodel").appending(path: "main.mlirb")
+            XCTAssertFalse(try Data(contentsOf: graph).isEmpty)
+        }
+    }
+
+    func testIndexedNoiseAndSampling() throws {
+        let full = FlashNoise.normal(1024, seed: 123)
+        XCTAssertTrue(full.allSatisfy(\.isFinite))
+        XCTAssertEqual(Array(full[500..<540]), FlashNoise.normal(1024, seed: 123, range: 500..<540))
+        let scores: [Float] = [-5, 15, -4, 1]
+        XCTAssertEqual(try FlashLanguageModel.choose(scores, k: 3, temperature: 1, cutoff: 0.95, seed: 44), 1)
+        XCTAssertThrowsError(try FlashLanguageModel.choose([.nan], k: 1, temperature: 1, cutoff: 0.9, seed: 1))
+    }
+
     func testSolver() {
         let coefficients = FlashDiffusion.coefficients(nodes: [0.6, 0.8, 1], interval: 0.2)
         for (actual, expected) in zip(coefficients, [23, -16, 5]) {
@@ -121,7 +143,6 @@ final class FlashTests: XCTestCase {
         }
         let root = URL(fileURLWithPath: path)
         try FlashCheckpoint.validate(in: root)
-        MLXMemoryBudget.configure()
         return root
     }
 
@@ -156,7 +177,8 @@ final class FlashTests: XCTestCase {
     }
 
     // Reference vectors from ACE-Music/ACE-Music-V1-Flash f2a5da7, MLX target-only, BF16 text.
-    func testRealStages() throws {
+    @MainActor
+    func testRealStages() async throws {
         let root = try checkpoint()
         let tokenizer = try FlashTokenizer(root: root)
         let plan = try FlashPlan(request)
@@ -164,20 +186,20 @@ final class FlashTests: XCTestCase {
         XCTAssertEqual(prefix, [248045, 8678, 198, 2, 28103, 198, 30097, 7455, 40355, 10885, 3018, 383, 279,
             2574, 4530, 25, 248046, 198, 248045, 846, 198, 2, 36356, 198, 91986, 25439, 271, 2, 15482, 2147,
             198, 58, 54431, 278, 60, 1358, 2, 16699, 198, 6487, 198, 784, 62, 13290, 25, 867, 248046, 198, 248045, 74455, 198])
-        let lm = try FlashLanguageModel(root: root)
+        let lm = try await FlashLanguageModel(root: root)
         var state = FlashLanguageModel.State()
         for (ids, expected) in [(prefix, 248068), ([248068], 198), ([198], 65)] {
-            let logits = try lm.logits(ids, state: &state, music: false)
-            XCTAssertEqual(argMax(logits).item(Int.self), expected)
+            let logits = try await lm.logits(ids, state: &state, music: false)
+            XCTAssertEqual(logits.indices.max { logits[$0] < logits[$1] }, expected)
         }
         let fields = plan.conditions("")
-        let latent = try FlashDiffusion(root: root).generate(codes: Array(0..<8),
+        let latent = try await FlashDiffusion(root: root).generate(codes: Array(0..<8),
             prompt: tokenizer.encode(fields.prompt, conditioning: true),
             lyrics: tokenizer.encode(fields.lyrics, conditioning: true), seed: 123, steps: 2, shift: 1) { _ in }
         let expected: [Float] = [-0.27550, -0.02565, 0.29337, 0.36801, 0.14886, -0.48040, -0.03287, 0.10221]
-        for (a, b) in zip(latent[0].asArray(Float.self), expected) { XCTAssertEqual(a, b, accuracy: 0.05) }
-        let noise = MLXRandom.normal([8, 128], key: MLXRandom.key(123))
-        let pcm = try FlashAudioDecoder(root: root).decode(noise) { _ in }
+        for (a, b) in zip(latent, expected) { XCTAssertEqual(a, b, accuracy: 0.05) }
+        let noise = FlashNoise.normal(8 * 128, seed: 123)
+        let pcm = try await FlashAudioDecoder(root: root).decode(noise) { _ in }
         XCTAssertEqual(pcm.count, 30_720)
         let samples: [Float] = [0.02282, 0.02056, 0.02383, 0.01165, 0.02048, 0.00386, 0.02550, 0.01686]
         for (a, b) in zip(pcm, samples) { XCTAssertEqual(a, b, accuracy: 0.003) }

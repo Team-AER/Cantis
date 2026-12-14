@@ -4,7 +4,7 @@ How to work on Cantis as a coding agent or a new contributor. Read [SPEC.md](SPE
 
 ## In one paragraph
 
-Cantis is a native SwiftUI music studio for Mac, iPhone and iPad. ACE-Step v1.5 renders music in-process through Apple Core AI. MLX renders Flash from words on Mac and supported phones and tablets. On Mac it also trains personal sounds for ACE-Step models. Foundation Models writes lyrics, and Image Playground (ImageCreator where supported) paints covers. SwiftData keeps the library. There is no server, subprocess or Python at runtime. Python exists only as offline tooling for converting weights and building packs.
+Cantis is a native SwiftUI music studio for Mac, iPhone and iPad. Apple Core AI runs Flash and ACE-Step v1.5 in-process. On Mac, MLX trains personal sounds for ACE-Step models. Foundation Models writes lyrics, and Image Playground (ImageCreator where supported) paints covers. SwiftData keeps the library. There is no server, subprocess or Python at runtime. Python exists only as offline tooling for converting weights and building packs.
 
 ## Commands
 
@@ -28,7 +28,7 @@ tools/build_app_bundle.sh        # Local Cantis.app with Core AI packs (see docs
 | `Cantis/Editor/` | Mix editor: session engine, rendering, stem separation, timeline workspace |
 | `Cantis/Components/` | Shared studio UI: `StudioSwitch`, `StudioChips`, sleeves, pickers, motion |
 | `Cantis/ViewModels/` | `@Observable` state for each area |
-| `Cantis/Inference/` | `NativeInferenceEngine`; `CoreAI/` renderer, `Flash/` MLX renderer; `Training/` MLX LoRA; `DiT/`, `Text/` and `LM/` MLX reference code |
+| `Cantis/Inference/` | `NativeInferenceEngine`; `CoreAI/` renderer, `Flash/` Core AI renderer; `Training/` MLX LoRA; `DiT/`, `Text/` and `LM/` MLX reference code |
 | `Cantis/Intelligence/`, `Cantis/Intents/` | Lyrics, covers and the Write Lyrics App Intent (Apple Intelligence only) |
 | `Cantis/Services/` | Audio, export, downloads, Core AI pack catalog and store, storage formats, history, presets |
 | `Cantis/Services/Sync/` | iCloud sync of personal sounds: `SoundSync` for the UI, `SoundSyncEngine`, the CloudKit transport and the entitlement check. Shared with the mobile app |

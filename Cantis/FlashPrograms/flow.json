@@ -1,0 +1,82 @@
+{
+  "flow128R": {
+    "w0": "input_layernorm.weight",
+    "w1": "linear_attn.A_log",
+    "w2": "linear_attn.conv1d.weight",
+    "w3": "linear_attn.dt_bias",
+    "w4": "linear_attn.in_proj_a.weight",
+    "w5": "linear_attn.in_proj_b.weight",
+    "w6": "linear_attn.in_proj_qkv.weight",
+    "w7": "linear_attn.in_proj_z.weight",
+    "w8": "linear_attn.norm.weight",
+    "w9": "linear_attn.out_proj.weight",
+    "w10": "mlp.down_proj.weight",
+    "w11": "mlp.gate_proj.weight",
+    "w12": "mlp.up_proj.weight",
+    "w13": "post_attention_layernorm.weight"
+  },
+  "flow128RefR": {
+    "w0": "input_layernorm.weight",
+    "w1": "linear_attn.A_log",
+    "w2": "linear_attn.conv1d.weight",
+    "w3": "linear_attn.dt_bias",
+    "w4": "linear_attn.in_proj_a.weight",
+    "w5": "linear_attn.in_proj_b.weight",
+    "w6": "linear_attn.in_proj_qkv.weight",
+    "w7": "linear_attn.in_proj_z.weight",
+    "w8": "linear_attn.norm.weight",
+    "w9": "linear_attn.out_proj.weight",
+    "w10": "mlp.down_proj.weight",
+    "w11": "mlp.gate_proj.weight",
+    "w12": "mlp.up_proj.weight",
+    "w13": "post_attention_layernorm.weight",
+    "w14": "refiner_key",
+    "w15": "refiner_scale",
+    "w16": "refiner_value"
+  },
+  "flow128Q": {
+    "w0": "input_layernorm.weight",
+    "w1": "self_attn.k_norm.weight",
+    "w2": "self_attn.k_proj.weight",
+    "w3": "self_attn.q_norm.weight",
+    "w4": "self_attn.q_proj.weight",
+    "w5": "self_attn.v_proj.weight"
+  },
+  "flow128A": {
+    "w0": "mlp.down_proj.weight",
+    "w1": "mlp.gate_proj.weight",
+    "w2": "mlp.up_proj.weight",
+    "w3": "post_attention_layernorm.weight",
+    "w4": "self_attn.o_proj.weight"
+  },
+  "flow128RefA": {
+    "w0": "mlp.down_proj.weight",
+    "w1": "mlp.gate_proj.weight",
+    "w2": "mlp.up_proj.weight",
+    "w3": "post_attention_layernorm.weight",
+    "w4": "refiner_key",
+    "w5": "refiner_scale",
+    "w6": "refiner_value",
+    "w7": "self_attn.o_proj.weight"
+  },
+  "prepare": {
+    "w0": "embeddings.ace_music_token_proj.weight",
+    "w1": "proj_in.bias",
+    "w2": "proj_in.weight",
+    "w3": "src_proj.bias",
+    "w4": "src_proj.weight",
+    "w5": "t_embed.mlp.0.bias",
+    "w6": "t_embed.mlp.0.weight",
+    "w7": "t_embed.mlp.2.bias",
+    "w8": "t_embed.mlp.2.weight",
+    "w9": "target_proj.bias",
+    "w10": "target_proj.weight"
+  },
+  "velocity": {
+    "w0": "final_norm.weight",
+    "w1": "flow_head.bias",
+    "w2": "flow_head.weight",
+    "w3": "proj_out.bias",
+    "w4": "proj_out.weight"
+  }
+}

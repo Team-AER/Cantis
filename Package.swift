@@ -35,7 +35,8 @@ let package = Package(
                 "Resources/AppIcon.icon"
             ],
             resources: [
-                .process("Resources")
+                .process("Resources"),
+                .copy("FlashPrograms")
             ]
         ),
         .testTarget(
