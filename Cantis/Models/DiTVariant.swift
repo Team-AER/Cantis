@@ -52,7 +52,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     /// The ACE-Step checkpoint's own name, for Model details and logs: "SFT", "XL Turbo".
     var technicalName: String {
         switch self {
-        case .flash: "ACE Music V1 Flash"
+        case .flash: plainName
         case .turbo: "Turbo"
         case .sft: "SFT"
         case .base: "Base"

@@ -118,8 +118,11 @@ struct MobileModelsView: View {
             Text("Start with words and optional lyrics. Flash makes 15 or 30 seconds of music on this \(device).")
                 .foregroundStyle(.secondary)
             storage(for: .flash)
-            Link("Flash license and acceptable use policy", destination: FlashCheckpoint.licenseURL)
-                .font(.callout)
+            VStack(alignment: .leading, spacing: 4) {
+                Link("Flash license and acceptable use policy", destination: FlashCheckpoint.licenseURL)
+                    .font(.callout)
+                FlashModelCredit()
+            }
             if installed {
                 Label("Installed", systemImage: "checkmark.circle.fill")
                 if studio.profile != .flash && studio.draft.mode == .text2music && studio.sound == nil {
@@ -127,14 +130,19 @@ struct MobileModelsView: View {
                         .buttonStyle(MobileStudioButtonStyle(.secondary))
                         .disabled(studio.active != nil)
                 }
-            } else {
-                if !agreed {
-                    Button("I agree") { acceptedFlashRevision = FlashCheckpoint.pack.revision }
-                        .buttonStyle(MobileStudioButtonStyle(.secondary))
-                        .accessibilityLabel("I agree to the Flash license and acceptable use policy")
+            } else if !agreed {
+                Button("I agree") {
+                    withAnimation(reduceMotion ? MobileStudioMotion.fade : MobileStudioMotion.panel) {
+                        acceptedFlashRevision = FlashCheckpoint.pack.revision
+                    }
                 }
+                .buttonStyle(MobileStudioButtonStyle(.primary))
+                .accessibilityLabel("I agree to the Flash license and acceptable use policy")
+                .accessibilityHint("Enables the download button. The download starts only when you choose it.")
+                .accessibilityIdentifier("accept-flash-terms")
+            } else {
                 MobileModelDownloadControl(pack: .flash, downloads: downloads,
-                                           disabled: !agreed || installer.isInstalling || studio.active != nil)
+                                           disabled: installer.isInstalling || studio.active != nil)
             }
         }
         .accessibilityElement(children: .contain)

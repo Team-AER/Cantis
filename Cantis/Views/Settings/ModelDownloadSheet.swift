@@ -77,7 +77,9 @@ struct ModelDownloadSheet: View {
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                if request.installed, MusicRenderer.isAvailable {
+                if variant == .flash && settings.needsFlashAgreement {
+                    FlashAgreementButton().buttonStyle(.borderedProminent)
+                } else if request.installed, MusicRenderer.isAvailable {
                     if (setupOnly || selected), !hasPack, packOffer != .unavailable {
                         if customModel == nil {
                             CoreAIPackDownloadButton(variant: variant).buttonStyle(.borderedProminent)
@@ -103,7 +105,7 @@ struct ModelDownloadSheet: View {
                         }
                         .buttonStyle(.borderedProminent)
                         // No Return shortcut: a stray key press must never start a multi-gigabyte download.
-                        .disabled(requested || !engine.canBeginModelOperation || (variant == .flash && settings.needsFlashAgreement))
+                        .disabled(requested || !engine.canBeginModelOperation)
                     } else if request.local && presentedInSettings {
                         Button("Done") { dismiss() }
                             .keyboardShortcut(.defaultAction)
@@ -182,11 +184,12 @@ struct ModelDownloadSheet: View {
     @ViewBuilder
     private var details: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text((variant == .flash ? "" : "ACE-Step v1.5 ") + request.base.technicalDescription)
+            Text(request.base.technicalDescription)
                 .font(.caption)
             if request.local || request.installed {
                 let path = customModel?.localDirectory ?? engine.mlxModelDirectory(for: variant)
-                Text(path.path(percentEncoded: false)).font(.caption.monospaced())
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([path]) }
+                    .font(.caption)
             }
             if !request.local, !request.base.canDownloadInApp, !request.installed {
                 Text("python tools/convert_weights.py --variant \(request.base.rawValue)")
@@ -203,7 +206,8 @@ struct ModelDownloadSheet: View {
             let sources = Dictionary(grouping: request.remainingFiles, by: \.repoID)
             ForEach(sources.keys.sorted(), id: \.self) { source in
                 let entries = sources[source] ?? []
-                Text(source).font(.caption.monospaced().weight(.medium))
+                let label = source == ModelManagerService.mlxRepoID ? DiTVariant.turbo.modelName : request.name
+                Text(label).font(.caption.weight(.medium))
                     .padding(.top, 3)
                 ForEach(["dit", "vae", "text", "lm-mlx-4bit", "decoder"], id: \.self) { directory in
                     let bytes = entries.filter { $0.path.hasPrefix(directory + "/") }.reduce(Int64(0)) { $0 + $1.bytes }

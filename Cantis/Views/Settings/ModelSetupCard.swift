@@ -51,8 +51,12 @@ struct ModelSetupCard: View {
                 Divider()
                 ModelSetupWithoutModel()
             case .ready:
-                if request.base == .flash { FlashTerms() }
-                readyStatus
+                if request.base == .flash { flashInfo }
+                if request.base == .flash && settings.needsFlashAgreement {
+                    FlashAgreementButton().buttonStyle(.studioPrimary)
+                } else {
+                    readyStatus
+                }
             case .review:
                 Button("Review setup…") { reviewing = true }
                     .buttonStyle(.studioSecondary)
@@ -122,6 +126,13 @@ struct ModelSetupCard: View {
         }
     }
 
+    private var flashInfo: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FlashTerms()
+            FlashModelCredit()
+        }
+    }
+
     private var steps: some View {
         let request = request
         let modelBytes = request.remainingBytes - request.packBytes
@@ -132,9 +143,7 @@ struct ModelSetupCard: View {
                                ? size + " from Hugging Face."
                                : "The model files are on this Mac.",
                            done: modelBytes == 0 && engine.weightsExist)
-            if request.base == .flash {
-                FlashTerms()
-            } else {
+            if request.base != .flash {
                 ModelSetupStep(number: 2, title: request.customModel == nil ? "Download its Core AI pack" : "Add its Core AI pack",
                                detail: packStepDetail(request),
                                done: request.installed && engine.hasCoreAIPack)
@@ -164,6 +173,7 @@ struct ModelSetupCard: View {
     @ViewBuilder private var action: some View {
         let request = request
         VStack(alignment: .leading, spacing: 8) {
+            if request.base == .flash { flashInfo }
             if request.installed {
                 CoreAIPackSetupAction()
                     .buttonStyle(.studioPrimary)
@@ -188,11 +198,13 @@ struct ModelSetupCard: View {
             } else if engine.activeDownloadID != nil {
                 Text("Another model is downloading. You can start this one when it finishes.")
                     .font(.callout).foregroundStyle(.secondary)
+            } else if request.base == .flash && settings.needsFlashAgreement {
+                FlashAgreementButton().buttonStyle(.studioPrimary)
             } else {
                 Button(request.remainingBytes == 0 ? "Finish setup" : "Download model",
                        systemImage: "arrow.down.circle", action: download)
                     .buttonStyle(.studioPrimary)
-                    .disabled(requested || !engine.canBeginModelOperation || (request.base == .flash && settings.needsFlashAgreement))
+                    .disabled(requested || !engine.canBeginModelOperation)
                     .accessibilityHint(request.remainingBytes == 0 ? "Connects the files already on this Mac"
                                        : "Downloads " + request.downloadSize)
                     .accessibilityIdentifier("settings-download-model")

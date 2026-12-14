@@ -159,24 +159,6 @@ struct MobileWorkspace: View {
     private var sidebarTransition: AnyTransition { reduceMotion ? .opacity : .move(edge: .leading) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            workspaceContent
-            if MobileRenderProfile.supportsFlash {
-                HStack(spacing: 4) {
-                    Text("Flash by")
-                    Link("ACE Music", destination: FlashCheckpoint.website).underline()
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 5)
-                .frame(maxWidth: .infinity)
-                .background(StudioPalette.backdrop)
-            }
-        }
-        .background(StudioPalette.backdrop.ignoresSafeArea())
-    }
-
-    private var workspaceContent: some View {
         GeometryReader { geometry in
             let wide = sizeClass == .regular && geometry.size.width >= (type.isAccessibilitySize ? 950 : 760)
             let showsSidebar = sidebarPresented

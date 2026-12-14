@@ -24,7 +24,7 @@ enum ModelManagerService {
     static let mlxArtifact = ModelArtifact(
         name: "ace-step-v1.5-turbo-mlx",
         repoID: mlxRepoID,
-        description: "ACE-Step v1.5 Turbo — 8-step flow-matching, MLX-native (DiT 2B, VAE and text encoder)",
+        description: "Turbo — 8-step flow-matching, MLX-native (DiT 2B, VAE and text encoder)",
         estimatedSizeGB: Double(ModelDownloader.estimatedBytes(for: .turbo)) / 1_000_000_000
     )
 
@@ -33,31 +33,31 @@ enum ModelManagerService {
     static let sftMLXArtifact = ModelArtifact(
         name: "ace-step-v1.5-sft-mlx",
         repoID: "Team-AER/ace-step-v1.5-sft-mlx",
-        description: "ACE-Step v1.5 SFT — 60-step flow-matching, MLX-native (DiT 2B; shares VAE/text with turbo)",
+        description: "SFT — 60-step flow-matching, MLX-native (DiT 2B; shares VAE/text with turbo)",
         estimatedSizeGB: Double(ModelDownloader.estimatedBytes(for: .sft)) / 1_000_000_000
     )
     static let baseMLXArtifact = ModelArtifact(
         name: "ace-step-v1.5-base-mlx",
         repoID: "Team-AER/ace-step-v1.5-base-mlx",
-        description: "ACE-Step v1.5 Base — 60-step flow-matching, MLX-native (DiT 2B; shares VAE/text with turbo)",
+        description: "Base — 60-step flow-matching, MLX-native (DiT 2B; shares VAE/text with turbo)",
         estimatedSizeGB: Double(ModelDownloader.estimatedBytes(for: .base)) / 1_000_000_000
     )
     static let xlTurboMLXArtifact = ModelArtifact(
         name: "ace-step-v1.5-xl-turbo-mlx",
         repoID: "Team-AER/ace-step-v1.5-xl-turbo-mlx",
-        description: "ACE-Step v1.5 XL Turbo — 8-step CFG-distilled, MLX-native (DiT 5B, VAE and text encoder)",
+        description: "XL Turbo — 8-step CFG-distilled, MLX-native (DiT 5B, VAE and text encoder)",
         estimatedSizeGB: 11.0
     )
     static let xlSftMLXArtifact = ModelArtifact(
         name: "ace-step-v1.5-xl-sft-mlx",
         repoID: "Team-AER/ace-step-v1.5-xl-sft-mlx",
-        description: "ACE-Step v1.5 XL SFT — 60-step flow-matching, MLX-native (DiT 5B; shares VAE/text with turbo)",
+        description: "XL SFT — 60-step flow-matching, MLX-native (DiT 5B; shares VAE/text with turbo)",
         estimatedSizeGB: 9.0
     )
     static let xlBaseMLXArtifact = ModelArtifact(
         name: "ace-step-v1.5-xl-base-mlx",
         repoID: "Team-AER/ace-step-v1.5-xl-base-mlx",
-        description: "ACE-Step v1.5 XL Base — 60-step flow-matching, MLX-native (DiT 5B; shares VAE/text with turbo)",
+        description: "XL Base — 60-step flow-matching, MLX-native (DiT 5B; shares VAE/text with turbo)",
         estimatedSizeGB: 9.0
     )
 
