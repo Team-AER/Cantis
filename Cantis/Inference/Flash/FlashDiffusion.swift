@@ -4,16 +4,15 @@ import Foundation
 
 /// Flash's full-context recipe. One 25 Hz code per 128-channel latent.
 struct FlashDiffusion {
-    private let text: FlashProgram
     private let flow: FlashProgram
 
     init(root: URL) async throws {
         let reader = try SafetensorsReader(url: root.appending(path: "dit/weights.safetensors"))
-        text = try await FlashProgram("text", weights: reader)
         flow = try await FlashProgram("flow", weights: reader)
     }
 
     private func encode(_ ids: [Int], _ name: String) async throws -> [Float] {
+        let text = try await FlashProgram("text", weights: flow.weights)
         let tower = FlashTower(program: text, mode: "text", prefix: name + ".transformer")
         let input = try text.weights.rows(name + ".embed_tokens.weight", ids, width: 1024)
         let h = try await tower.forward(input)

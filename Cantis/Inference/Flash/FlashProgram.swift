@@ -28,9 +28,15 @@ struct FlashProgram {
         options.expectFrequentReshapes = true
         let model = try await AIModel(contentsOf: url.appendingPathExtension("aimodel"),
                                       options: options)
+        // The wide input and output projections reserve a large GPU workspace.
+        // Keep only those two functions on the CPU, leaving all blocks on GPU.
+        let cpu = name == "flow"
+            ? try await AIModel(contentsOf: url.appendingPathExtension("aimodel"), options: .cpuOnly)
+            : nil
         var functions = [String: InferenceFunction]()
         for key in bindings.keys {
-            guard let function = try model.loadFunction(named: key) else {
+            let unit = (key == "prepare" || key == "velocity") ? cpu ?? model : model
+            guard let function = try unit.loadFunction(named: key) else {
                 throw SafetensorsReader.InvalidTensor("Missing Flash function \(key).")
             }
             functions[key] = function

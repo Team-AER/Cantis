@@ -109,7 +109,7 @@ final class FlashTests: XCTestCase {
 
     func testCoreAIProgramResources() throws {
         let root = FlashProgram.resources
-        let entries = ["lm": 8, "loop": 2, "text": 5, "flow": 7, "decoder": 1]
+        let entries = ["lm": 8, "loop": 2, "text": 5, "flow": 7, "decoder": 2]
         for (name, count) in entries {
             let url = root.appending(path: name)
             let map = try Data(contentsOf: url.appendingPathExtension("json"))

@@ -59,19 +59,23 @@ struct FlashAudioDecoder {
         var pcm = [Float]()
         pcm.reserveCapacity(total * 3840)
         #if os(iOS)
-        let windowFrames = 40
+        let windowFrames = 28, overlap = 12
         #else
-        let windowFrames = 128
+        let windowFrames = 64, overlap = 16
         #endif
-        let overlap = 16
         var start = 0, position = 0
         while position < total {
             let end = min(total, start + windowFrames)
             let input = Array(latent[(start * 128)..<(end * 128)])
             let tensor = NDArray(scalars: input, shape: [end - start, 128])
-            var output = try await program.run("spectrum", "", ["latent": tensor])
+            var channels = try await program.run("channels", "", ["latent": tensor])
             let frames = (end - start) * 4
-            let bins = try output.tensor("bins", [2, frames, 2048, 2]).floats()
+            var bins = [Float]()
+            for name in ["left", "right"] {
+                let stream = try channels.tensor(name, [1, end - start, 8, 1024])
+                var output = try await program.run("spectrum", "", ["latent": stream])
+                bins += try output.tensor("bins", [1, frames, 2048, 2]).floats()
+            }
             let samples = try reconstruct(bins, frames: frames)
             let stop = end == total ? total : end - overlap
             pcm += samples[((position - start) * 3840)..<((stop - start) * 3840)]

@@ -322,6 +322,10 @@ class FlowOutput(nn.Module):
 
 
 class Decoder(nn.Module):
+    def __init__(self, shared):
+        super().__init__()
+        self.shared = shared
+
     def forward(self, latent, w):
         def snake(x, name):
             alpha = w[name + ".alpha"].half()
@@ -350,12 +354,15 @@ class Decoder(nn.Module):
             b, l, s, c = skip.shape
             return (result.reshape(b, l, t, s, f, c) + skip.reshape(b, l, 1, s, 1, c)).reshape(result.shape)
 
-        x = latent.half().unsqueeze(0)
-        p = "bottleneck_block."
-        y = dense(snake(x, p + "act"), p + "conv1")
-        shared = dense(snake(y, p + "act2"), p + "conv2") + dense(x, p + "shortcut")
-        shared = block(shared.reshape(1, x.shape[1], 1024, 8).transpose(2, 3), "pre_split_block", 1, 1)
-        streams = torch.cat(shared.chunk(2, dim=-1), 0)
+        if self.shared:
+            x = latent.half().unsqueeze(0)
+            p = "bottleneck_block."
+            y = dense(snake(x, p + "act"), p + "conv1")
+            shared = dense(snake(y, p + "act2"), p + "conv2") + dense(x, p + "shortcut")
+            shared = block(shared.reshape(1, x.shape[1], 1024, 8).transpose(2, 3), "pre_split_block", 1, 1)
+            left, right = shared.chunk(2, dim=-1)
+            return left.float(), right.float()
+        streams = latent.half()
         for i, (t, f) in enumerate([(2, 2), (2, 2), (1, 2), (1, 2), (1, 4), (1, 2), (1, 2)]):
             streams = block(streams, f"decoder_stream.{i}", t, f)
         return conv(streams, "output_conv", 3).float()
@@ -413,13 +420,18 @@ def build(root, dest, mode):
         w = exp.weights("model.", lambda k: k.startswith(("proj_out.", "final_norm.", "flow_head.")))
         exp.add("velocity", FlowOutput(), {"h": torch.zeros(8, 2048)}, w, "result", {"h": length})
     if mode == "decoder":
+        front = exp.weights("", lambda k: k.startswith(("bottleneck_block.", "pre_split_block.")))
+        stream = exp.weights("", lambda k: k.startswith(("decoder_stream.", "output_conv.")))
+        exp.add(
+            "channels", Decoder(True), {"latent": torch.zeros(8, 128)}, front, "left right", {"latent": length}
+        )
         exp.add(
             "spectrum",
-            Decoder(),
-            {"latent": torch.zeros(8, 128)},
-            exp.weights("", lambda k: k != "__metadata__"),
+            Decoder(False),
+            {"latent": torch.zeros(1, 8, 8, 1024)},
+            stream,
             "bins",
-            {"latent": length},
+            {"latent": {1: torch.export.Dim.AUTO}},
         )
     exp.save(dest, mode)
 
