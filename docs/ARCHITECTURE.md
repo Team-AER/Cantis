@@ -124,6 +124,8 @@ The Swift implementation in `Cantis/Inference/Flash/` adapts the [upstream MLX b
 
 CFG-distilled variants (Turbo and XL Turbo) ignore `cfgScale > 1`. Base / SFT use a twin-pass CFG sampler.
 
+On macOS, Fast and Fast XL apply [ACE-Step differential correction in the wavelet domain](https://github.com/ACE-Music/ACE-Step-1.5/blob/2e59c9d00d62c86ddb3d3b779203a20663f001f7/docs/en/DCW.md) after each Euler update and before repaint injection. The single-level Haar transform pairs adjacent latent frames. Its low and high gains are `0.05 × t` and `0.02 × (1 − t)`. The last Euler update already equals the clean prediction. The change affects seeded renders and requires no new weights.
+
 ### Generation Modes
 
 `GenerationMode` mirrors the upstream ACE-Step v1.5 feature matrix:
