@@ -109,6 +109,14 @@ final class CoreAIPackDownloadTests: XCTestCase {
 
     func testCommittedCatalogLoadsFromTheAppBundle() throws {
         let catalog = try CoreAIPackCatalog.loadBundled()
+        let xl = try XCTUnwrap(catalog.pack(for: .xlTurbo))
+        let checkpoint = ModelDownloader.xlCheckpoint
+        XCTAssertEqual(xl.repo, checkpoint.repo)
+        XCTAssertEqual(checkpoint.revision.count, 40)
+        XCTAssertTrue(checkpoint.revision.allSatisfy(\.isHexDigit))
+        XCTAssertTrue(checkpoint.files.allSatisfy { $0.sha256.count == 64 && $0.sha256.allSatisfy(\.isHexDigit) })
+        XCTAssertEqual(xl.bytes + checkpoint.bytes + ModelDownloader.sharedEntries.reduce(0) { $0 + $1.bytes },
+                       14_683_162_726)
         for (variant, pack) in catalog.packs {
             XCTAssertNoThrow(try CoreAIPackCatalog.validate(pack, for: variant))
         }
@@ -150,6 +158,37 @@ final class CoreAIPackDownloadTests: XCTestCase {
     }
 
     // MARK: - Download and install
+
+    func testFastXLCheckpointResumesAtPinnedRootAndRejectsCorruption() async throws {
+        let bytes = Data("checkpoint".utf8)
+        let file = CoreAIPackCatalog.File(path: "dit/dit_weights.safetensors", bytes: Int64(bytes.count),
+                                         sha256: Self.sha256(bytes))
+        let pack = CoreAIPackCatalog.Pack(repo: ModelDownloader.xlCheckpoint.repo, revision: Self.revision, files: [file])
+        let folder = try XCTUnwrap(root)
+        let partials = ModelDownloader.partialsFolder(in: folder)
+        try FileManager.default.createDirectory(at: partials, withIntermediateDirectories: true)
+        let partial = partials.appending(path: file.sha256)
+        let output = folder.appending(path: file.path)
+        try Data(repeating: 0, count: bytes.count).write(to: partial)
+        do {
+            try await ModelDownloader.shared.downloadPack(pack, variant: .xlTurbo, into: folder, checkpoint: true) { _ in }
+            XCTFail("A full corrupt partial must fail verification")
+        } catch ModelDownloadError.damagedCheckpoint(.xlTurbo) {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+        try bytes.prefix(3).write(to: partial)
+        let downloader = ModelDownloader(fetchRange: { url, target, offset, progress in
+            XCTAssertEqual(url.path, "/\(pack.repo)/resolve/\(pack.revision)/\(file.path)")
+            XCTAssertEqual(offset, 3)
+            let handle = try FileHandle(forWritingTo: target)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: bytes.dropFirst(Int(offset)))
+            progress(file.bytes)
+        })
+        try await downloader.downloadPack(pack, variant: .xlTurbo, into: folder, checkpoint: true) { _ in }
+        XCTAssertEqual(try Data(contentsOf: output), bytes)
+    }
 
     func testPackDownloadResumesVerifiesAndInstallsAtomically() async throws {
         let pack = Self.pack(for: .turbo)

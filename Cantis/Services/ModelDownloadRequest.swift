@@ -16,7 +16,7 @@ struct ModelDownloadRequest {
     var installed: Bool {
         engine.activeDownloadID != targetID && (customModel.map(engine.isDownloaded) ?? engine.isDownloaded(variant))
     }
-    // Built-in SFT and Base fetch their own generator and just the shared encoders.
+    // Built-in SFT, Base and XL Turbo fetch their own generator and just the shared encoders.
     // Custom sources still use the complete Turbo installation as a prerequisite.
     var needsTurbo: Bool {
         (customModel != nil || !base.canDownloadInApp) && base.requiresTurboBase && !installed && !engine.isDownloaded(.turbo)
@@ -38,15 +38,9 @@ struct ModelDownloadRequest {
                 return .init(path: entry.path, repoID: repoID, bytes: entry.bytes)
             }
         }
-        let files = ModelDownloader.installationEntries(
+        return ModelDownloader.remainingEntries(
             for: package, in: engine.mlxModelDirectory(for: package), turboDirectory: engine.mlxModelDirectory(for: .turbo)
         )
-        return files.compactMap { file in
-            if package == .flash {
-                return (try? ModelDownloader.fileSize(file.destination)) == file.entry.bytes ? nil : file.entry
-            }
-            return FileManager.default.fileExists(atPath: file.destination.path) ? nil : file.entry
-        }
     }
     var remainingFiles: [ModelDownloader.ManifestEntry] { packages.flatMap { remainingEntries(for: $0) } }
     var includesSharedFiles: Bool {
@@ -58,7 +52,6 @@ struct ModelDownloadRequest {
         customModel == nil && base.canDownloadInApp ? engine.packDownloadBytes(for: variant) : 0
     }
     var remainingBytes: Int64 {
-        if base == .flash { return FlashCheckpoint.remainingBytes(in: engine.mlxModelDirectory(for: base)) }
         return remainingFiles.reduce(0) { $0 + $1.bytes } + packBytes
     }
     /// What the shared progress bar is doing for this model right now.

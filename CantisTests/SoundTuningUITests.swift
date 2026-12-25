@@ -120,6 +120,7 @@ final class SoundTuningUITests: XCTestCase {
         let sound = project([fast, detailed])
         let selection = SoundSelection(project: sound, chosen: detailed.id) { folder.appending(path: "\($0.uuidString).safetensors") }
         try engine.selectSound(selection)
+        XCTAssertEqual(engine.soundIssue(selection, on: .xlTurbo), .customModel(sound: "Tape keys"))
         XCTAssertNil(engine.draftSoundIssue, "The engine checks files when it renders")
         XCTAssertEqual(engine.draftSoundProblem, .unavailable(sound: "Tape keys", version: "Version 2"))
 

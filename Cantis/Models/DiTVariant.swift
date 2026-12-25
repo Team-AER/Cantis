@@ -43,7 +43,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
         case .flash: "Writes music from words and optional lyrics on this device."
         case .sft: "Best for finished tracks that follow your description closely."
         case .turbo: "Sketches ideas quickly."
-        case .xlTurbo: "Sketches ideas quickly."
+        case .xlTurbo: "A larger version of Fast for Macs with 24 GB of memory or more."
         case .base, .xlBase: "Gives varied takes on a style from a loose description."
         case .xlSft: "A larger Detailed model for tracks that follow your description closely."
         }
@@ -110,7 +110,7 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
     var isAvailable: Bool {
         switch self {
         case .turbo, .sft, .base: return true
-        case .flash:
+        case .flash, .xlTurbo:
             #if os(macOS)
             return true
             #else
@@ -122,6 +122,13 @@ enum DiTVariant: String, Codable, CaseIterable, Identifiable, Sendable {
 
     /// Whether the app can download this variant directly (vs. requiring the conversion script).
     var canDownloadInApp: Bool { isAvailable }
+
+    #if os(macOS)
+    /// Device eligibility is separate from catalog validation. Every Mac reads the same catalog.
+    func supportsMemory(_ bytes: UInt64) -> Bool {
+        self != .xlTurbo || bytes >= AppConstants.fastXLMinimumMemoryBytes
+    }
+    #endif
 
     /// Other ACE-Step variants symlink vae/ and text/ from the turbo directory.
     var requiresTurboBase: Bool { self != .turbo && self != .flash }

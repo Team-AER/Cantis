@@ -25,13 +25,12 @@ struct CoreAIPackCatalog: Sendable, Equatable {
 
         var bytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
 
-        func remoteURL(for file: File) -> URL {
-            URL(string: "https://huggingface.co")!
+        func remoteURL(for file: File, checkpoint: Bool = false) -> URL {
+            let root = URL(string: "https://huggingface.co")!
                 .appending(path: repo)
                 .appending(path: "resolve")
                 .appending(path: revision)
-                .appending(path: CoreAIPackCatalog.remoteFolder)
-                .appending(path: file.path)
+            return (checkpoint ? root : root.appending(path: CoreAIPackCatalog.remoteFolder)).appending(path: file.path)
         }
     }
 

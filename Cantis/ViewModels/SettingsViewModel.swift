@@ -101,7 +101,9 @@ final class SettingsViewModel {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         acceptedFlashRevision = defaults.string(forKey: Keys.flashTerms)
-        let variant = defaults.string(forKey: Keys.ditVariant).flatMap(DiTVariant.init(rawValue:)) ?? .defaultGenerationVariant
+        let saved = defaults.string(forKey: Keys.ditVariant).flatMap(DiTVariant.init(rawValue:)) ?? .defaultGenerationVariant
+        // A Mac migration can restore an XL selection on a smaller machine.
+        let variant: DiTVariant = saved.supportsMemory(AppConstants.physicalMemoryBytes) ? saved : .turbo
         ditVariant = variant
         let steps = defaults.object(forKey: Keys.defaultNumSteps) as? Int ?? variant.defaultNumSteps
         defaultNumSteps = min(variant.maxNumSteps, max(1, steps))
@@ -111,7 +113,7 @@ final class SettingsViewModel {
 
     @discardableResult
     func selectModel(_ variant: DiTVariant, customModelID: String? = nil, engine: NativeInferenceEngine) -> Bool {
-        guard engine.canBeginModelOperation else { return false }
+        guard engine.canBeginModelOperation, variant.supportsMemory(AppConstants.physicalMemoryBytes) else { return false }
         guard ditVariant != variant || activeCustomModelID != customModelID else { return true }
         ditVariant = variant
         activeCustomModelID = customModelID

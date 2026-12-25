@@ -1,7 +1,11 @@
 import SwiftUI
 
 extension DiTVariant {
-    static let studioChoices: [Self] = [.flash, .sft, .turbo, .base]
+    static let studioChoices = studioChoices(memory: AppConstants.physicalMemoryBytes)
+
+    static func studioChoices(memory: UInt64) -> [Self] {
+        [.flash, .sft, .turbo, .xlTurbo, .base].filter { $0.supportsMemory(memory) }
+    }
 }
 
 struct MusicModelPicker: View {

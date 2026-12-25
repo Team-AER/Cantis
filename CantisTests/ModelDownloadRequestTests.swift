@@ -50,6 +50,40 @@ final class ModelDownloadRequestTests: XCTestCase {
         XCTAssertEqual(settings.ditVariant, .defaultGenerationVariant)
     }
 
+    func testFastXLEligibilityAndSharedDownload() throws {
+        let threshold: UInt64 = 24 * 1024 * 1024 * 1024
+        XCTAssertEqual(DiTVariant.studioChoices(memory: threshold - 1), [.flash, .sft, .turbo, .base])
+        XCTAssertEqual(DiTVariant.studioChoices(memory: threshold), [.flash, .sft, .turbo, .xlTurbo, .base])
+        XCTAssertEqual(DiTVariant.defaultGenerationVariant, .flash)
+        XCTAssertEqual(DiTVariant.xlTurbo.defaultNumSteps, 8)
+        XCTAssertFalse(DiTVariant.xlTurbo.respectsCFG)
+        XCTAssertFalse(SoundAdapter.canTune(.xlTurbo))
+        XCTAssertFalse(DiTVariant.xlBase.canDownloadInApp)
+        XCTAssertFalse(DiTVariant.xlSft.canDownloadInApp)
+
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = NativeInferenceEngine(modelDirectory: root, packCatalog: .init(packs: [:]))
+        let request = ModelDownloadRequest(variant: .xlTurbo, customModel: nil, engine: engine)
+        XCTAssertEqual(request.packages, [.xlTurbo])
+        XCTAssertFalse(request.needsTurbo)
+        XCTAssertTrue(request.includesSharedFiles)
+        XCTAssertEqual(request.remainingBytes, 11_510_023_186)
+        let turbo = engine.mlxModelDirectory(for: .turbo)
+        for entry in ModelDownloader.sharedEntries { try place(entry, in: turbo) }
+        XCTAssertFalse(request.includesSharedFiles)
+        XCTAssertFalse(engine.isDownloaded(.turbo))
+        XCTAssertEqual(request.remainingBytes, 9_976_636_540)
+        let xl = engine.mlxModelDirectory(for: .xlTurbo)
+        let partials = ModelDownloader.partialsFolder(in: xl)
+        try FileManager.default.createDirectory(at: partials, withIntermediateDirectories: true)
+        let generator = try XCTUnwrap(ModelDownloader.xlCheckpoint.files.first)
+        try Data(repeating: 1, count: 1024).write(to: partials.appending(path: generator.sha256))
+        XCTAssertEqual(request.remainingBytes, 9_976_636_540 - 1024)
+        XCTAssertEqual(request.remainingFiles.first?.bytes, generator.bytes - 1024)
+        XCTAssertFalse(request.installed)
+    }
+
     func testLocalCustomModelRetainsItsExplicitTurboPrerequisite() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let domain = UUID().uuidString

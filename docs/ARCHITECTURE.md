@@ -119,9 +119,10 @@ The Swift implementation in `Cantis/Inference/Flash/` adapts the [upstream MLX b
 | `turbo` | 8 (≤20) | yes | yes | Fast drafting. Includes DiT, VAE and text |
 | `sft` | 60 (≤100) | no | yes | Default for new installations on iPhone and iPad. Symlinks `vae/` and `text/` from Turbo |
 | `base` | 60 (≤100) | no | yes | DiT-only; symlinks shared components |
-| `xl-turbo` / `xl-sft` / `xl-base` | — | — | no | Converter targets; not available in the standard model picker |
+| `xl-turbo` | 8 (≤20) | yes | Mac with 24 GB or more | Fast XL shares Turbo's text and audio components. Its 32-layer generator downloads by range from a pinned revision and is verified before installation. |
+| `xl-sft` / `xl-base` | — | — | no | Converter targets only |
 
-CFG-distilled variants (Turbo) ignore `cfgScale > 1`. Base / SFT use a twin-pass CFG sampler.
+CFG-distilled variants (Turbo and XL Turbo) ignore `cfgScale > 1`. Base / SFT use a twin-pass CFG sampler.
 
 ### Generation Modes
 

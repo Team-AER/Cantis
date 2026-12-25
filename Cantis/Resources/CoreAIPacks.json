@@ -273,6 +273,97 @@
           "sha256": "3fd518859a7ebb346d115e6a10d80b03e931c6968916e432285feadc5df6b406"
         }
       ]
+    },
+    "xl-turbo": {
+      "repo": "Team-AER/ace-step-v1.5-xl-turbo-mlx",
+      "revision": "dfdb66eebb122bfd2e710f0c4b615f3e929c3cd9",
+      "files": [
+        {
+          "path": "dit/CoreAIDecoder/manifest.json",
+          "bytes": 3423,
+          "sha256": "6d02a25d207bf180e78fb71b6b13a3dfc5fa1901f0fb42c46a447217e527d9fa"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "5ae98021bfc4479e3a4fe4a2d6d04fd99e0007c15a0e204925d0e4b30fd076c4"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/main.mlirb",
+          "bytes": 105998,
+          "sha256": "6af98dc616b8efdee6c85fc9bf93a38e19f9c3fbc501106492e3450828be2846"
+        },
+        {
+          "path": "dit/CoreAIDecoder/Decoder.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "8c6105d7f08b5537f1c5ed16e7e2d9ab58c4d3972b5e45c217efcab853cd5ff5"
+        },
+        {
+          "path": "dit/CoreAIConditioner/manifest.json",
+          "bytes": 106,
+          "sha256": "5fad1f26536af259d7e4d21bea791f1ac40f9a031de08722cf1dd7cc05cc5dc7"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "71cbc86d1b36b0afc0d648c69e11821a4e3d54227e135dd0a5683d14b0c7746c"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/main.mlirb",
+          "bytes": 1638340550,
+          "sha256": "b978365ce66fd1b96f9100aaf2de5c69a52afda760e778d2b711c3fe7b83d68c"
+        },
+        {
+          "path": "dit/CoreAIConditioner/Conditioner.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "19d40af5c44ca6ccb59fa4c4e9ad6ea14aa38006db7a44548d425ba7e00582d7"
+        },
+        {
+          "path": "dit/CoreAIConditioner/null.f32",
+          "bytes": 8192,
+          "sha256": "11e7b9ce59fdda9e29df7bd9c00f744e2a4f2352baaf0fa80007ae4e3369330c"
+        },
+        {
+          "path": "text/CoreAITextEncoder/manifest.json",
+          "bytes": 319,
+          "sha256": "85a37aa781823947a9d55d2ee41dc44fcf047b66e4bf8420da031dec11fe5917"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "cb079cf417e667f323ab8a75c824e1f1f625c89269215ece017c98e062ba527c"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/main.mlirb",
+          "bytes": 1192777640,
+          "sha256": "c48064616207d45495a7b2de4f4fbb899b1753781704dc582274cbdb77b0bd93"
+        },
+        {
+          "path": "text/CoreAITextEncoder/Conditioning.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "5d3c6d42e1cd9fbe62b351ee04d90e786da83b1394ecdd6eb24e13c4f22934f4"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/manifest.json",
+          "bytes": 106,
+          "sha256": "728e14b1a840be5b617b24cf6f1415514ec54f46b18653a021a7fb8d78e2301d"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.hash",
+          "bytes": 32,
+          "sha256": "c9d16fd582930e30eabb0c24de0a7cc7e397262f503d25ff144b0bb4ee85847b"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/main.mlirb",
+          "bytes": 341902666,
+          "sha256": "f74d530516ce64ea2e962f4dd344c5fe44363d951d2f63ab9d2bb334765e0511"
+        },
+        {
+          "path": "vae/CoreAIAudioVAE/Codec.aimodel/metadata.json",
+          "bytes": 103,
+          "sha256": "c3434870e6b4cf2a72e36e37dbbc6c3737f2803130a73079b894239766e2bc65"
+        }
+      ]
     }
   }
 }

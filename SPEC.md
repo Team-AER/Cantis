@@ -42,7 +42,7 @@ These settle most arguments. In priority order:
 | **Library** | Search, favorite, play, reuse a brief, and export as WAV, AAC or ALAC. |
 | **Mix** | Arrange takes and recordings on a timeline: trim, split, gain, pan, mute and solo, stem separation, Mix Check and tempo alignment. Generate a new lane or add an instrument (Exploratory model). Export a stereo mix or aligned tracks. |
 | **Sounds** | Train a personal sound (a LoRA) from your own recordings with MLX on the Mac and tune it for Fast, Detailed or Exploratory: each run presses a version for one model, and each model has an active version. Compare a version with its model at the same seed. Compose and Record use the version that fits the chosen model and say so in place when the sound isn't tuned for it. With iCloud sync on (one switch on the Sounds page), sounds reach the musician's other devices: Macs download everything, iPhone and iPad download each sound's active versions and fetch the rest on request. |
-| **Models** | Fast, Detailed and Exploratory download from Hugging Face with their Core AI packs. Flash has its own independent checkpoint download on Mac and supported mobile devices. Compatible custom repositories can be added. iPhone and iPad download Detailed, and Fast as an optional add-on, in the mobile layout, or import a folder prepared on a Mac. A Mac shares its installed Detailed or Fast model with an iPhone or iPad through AirDrop or another share destination, so the device needn't download it again. |
+| **Models** | Fast, Fast XL, Detailed and Exploratory download from Hugging Face with their Core AI packs. Flash has its own independent checkpoint download on Mac and supported mobile devices. Compatible custom repositories can be added. iPhone and iPad download Detailed, and Fast as an optional add-on, in the mobile layout, or import a folder prepared on a Mac. A Mac shares its installed Detailed or Fast model with an iPhone or iPad through AirDrop or another share destination, so the device needn't download it again. |
 | **First run** | A piano tour that works before any model is installed. Editing and playback never wait for a download. |
 
 ## Models
@@ -52,7 +52,8 @@ These settle most arguments. In priority order:
 - **Flash** is the starting model for Compose with words, tags and optional lyrics. [ACE Music](https://acemusic.ai) v1 Flash uses a 4-bit language model, a 15-step diffusion sampler by default and a 48 kHz stereo decoder in Core AI. Clip modes and personal sounds use ACE-Step.
 - **ACE-Step weights and packs:** published under [Team-AER on Hugging Face](https://huggingface.co/Team-AER). Each repository holds MLX weights plus a `coreai/` pack. [`Cantis/Resources/CoreAIPacks.json`](Cantis/Resources/CoreAIPacks.json) pins every pack to a commit, with sizes and SHA-256 hashes. Pack building is offline Python tooling in [`tools/coreai/`](tools/coreai/README.md). No Python runs in the app.
 - **Training:** MLX only, Mac only. A personal sound can be tuned on Fast, Detailed or Exploratory; each version belongs to one model. iPhone and iPad render with versions made on the Mac.
-- **Not offered:** XL variants (converter only), LM-hint generation (`text2musicLM`), and quantized ACE-Step weights. Each needs real measurements before it ships.
+- **Fast XL** is an optional ACE-Step v1.5 XL Turbo download for Macs with at least 24 GB of unified memory. It uses eight steps, shares the text and audio files with Fast, and supports clip work. Personal sounds stay on the three regular ACE-Step models.
+- **Not offered:** XL SFT and XL Base (converter only), LM-hint generation (`text2musicLM`), and quantized ACE-Step weights. Each needs real measurements before it ships.
 
 ## Direction
 

@@ -32,7 +32,18 @@ actor ModelDownloader {
         let bytes: Int64
     }
 
-    /// Returns the download manifest for a variant. Empty = script-only (XL variants).
+    /// Fast XL has a single ~10 GB generator file. Pin it and resume inside the file like Flash.
+    static let xlCheckpoint = CoreAIPackCatalog.Pack(
+        repo: "Team-AER/ace-step-v1.5-xl-turbo-mlx",
+        revision: "dfdb66eebb122bfd2e710f0c4b615f3e929c3cd9",
+        files: [
+            .init(path: "dit/dit_weights.safetensors", bytes: 9_974_716_444,
+                  sha256: "08870c3c48bec7e80eaadaca1747e84e7d5f9eb3067a2677e81f2138eb504ef9"),
+            .init(path: "dit/silence_latent.safetensors", bytes: 1_920_096,
+                  sha256: "ed4fb81caa3d5c43ac9741462cecfc42e4b477d7e66d7f801d70116df28ef927")
+        ])
+
+    /// Returns the download manifest for a variant. Empty means converter only.
     static func manifest(for variant: DiTVariant) -> [ManifestEntry] {
         switch variant {
         case .flash:
@@ -59,8 +70,10 @@ actor ModelDownloader {
                 ManifestEntry(path: "dit/dit_weights.safetensors",   repoID: repo, bytes: 4_787_822_588),
                 ManifestEntry(path: "dit/silence_latent.safetensors", repoID: repo, bytes: 1_920_096),
             ]
-        default:
-            return []  // XL variants require tools/convert_weights.py
+        case .xlTurbo:
+            return xlCheckpoint.files.map { .init(path: $0.path, repoID: xlCheckpoint.repo, bytes: $0.bytes) }
+        case .xlSft, .xlBase:
+            return []
         }
     }
 
@@ -116,6 +129,17 @@ actor ModelDownloader {
         if variant.requiresTurboBase {
             try createCustomSymlinks(in: directory, linkedTo: turboDirectory)
         }
+        if variant == .xlTurbo {
+            let shared = entries.filter { !$0.entry.path.hasPrefix("dit/") }
+            let sharedBytes = Self.missingBytes(shared)
+            let checkpointBytes = Self.remainingBytes(of: Self.xlCheckpoint, in: directory)
+            let fraction = Double(sharedBytes) / Double(max(1, sharedBytes + checkpointBytes))
+            try await performDownload(shared) { onProgress(fraction * $0) }
+            try await downloadPack(Self.xlCheckpoint, variant: variant, into: directory, checkpoint: true) {
+                onProgress(fraction + (1 - fraction) * $0)
+            }
+            return
+        }
         try await performDownload(entries, onProgress: onProgress)
     }
 
@@ -141,6 +165,28 @@ actor ModelDownloader {
             try createCustomSymlinks(in: directory, linkedTo: turboDirectory)
         }
         try await performDownload(entries, onProgress: onProgress)
+    }
+
+    private static func missingBytes(_ entries: [(entry: ManifestEntry, destination: URL)]) -> Int64 {
+        entries.filter { !FileManager.default.fileExists(atPath: $0.destination.path) }.reduce(0) { $0 + $1.entry.bytes }
+    }
+
+    /// Keep the detailed breakdown and the progress bar in sync after a partial download.
+    static func remainingEntries(for variant: DiTVariant, in directory: URL, turboDirectory: URL) -> [ManifestEntry] {
+        let checkpoint: CoreAIPackCatalog.Pack? = switch variant {
+        case .flash: FlashCheckpoint.pack
+        case .xlTurbo: xlCheckpoint
+        default: nil
+        }
+        let files = installationEntries(for: variant, in: directory, turboDirectory: turboDirectory)
+        return files.compactMap { entry, destination in
+            if let file = checkpoint?.files.first(where: { $0.path == entry.path }) {
+                guard (try? fileSize(destination)) != file.bytes else { return nil }
+                let bytes = file.bytes - partialBytes(file, in: directory)
+                return bytes > 0 ? ManifestEntry(path: entry.path, repoID: entry.repoID, bytes: bytes) : nil
+            }
+            return FileManager.default.fileExists(atPath: destination.path) ? nil : entry
+        }
     }
 
     private func performDownload(
@@ -200,6 +246,7 @@ actor ModelDownloader {
         _ pack: CoreAIPackCatalog.Pack,
         variant: DiTVariant,
         into staging: URL,
+        checkpoint: Bool = false,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
         let fm = FileManager.default
@@ -226,12 +273,12 @@ actor ModelDownloader {
             let baseBytes = doneSoFar
             if offset < file.bytes {
                 do {
-                    let url = variant == .flash ? FlashCheckpoint.url(for: file) : pack.remoteURL(for: file)
+                    let url = variant == .flash ? FlashCheckpoint.url(for: file) : pack.remoteURL(for: file, checkpoint: checkpoint)
                     try await fetchRange(url, partial, offset) { length in
                         onProgress(Double(baseBytes + max(0, length - start)) / Double(totalBytes))
                     }
                 } catch ModelDownloadError.httpStatus(404) {
-                    if variant == .flash { throw ModelDownloadError.httpStatus(404) }
+                    if variant == .flash || checkpoint { throw ModelDownloadError.httpStatus(404) }
                     throw CoreAIPackDownloadError.notPublished(variant)
                 }
             }
@@ -239,6 +286,7 @@ actor ModelDownloader {
             guard try Self.fileSize(partial) == file.bytes, try Self.sha256(of: partial) == file.sha256 else {
                 try? fm.removeItem(at: partial)
                 if variant == .flash { throw ModelDownloadError.damagedFlash }
+                if checkpoint { throw ModelDownloadError.damagedCheckpoint(variant) }
                 throw CoreAIPackDownloadError.damaged
             }
             try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -347,11 +395,14 @@ actor ModelDownloader {
 
 enum ModelDownloadError: LocalizedError {
     case damagedFlash
+    case damagedCheckpoint(DiTVariant)
     case scriptRequired(DiTVariant)
     case httpStatus(Int)
 
     var errorDescription: String? {
         switch self {
+        case .damagedCheckpoint(let variant):
+            return "A file for the \(variant.modelName) didn’t match the published copy. Try downloading it again."
         case .damagedFlash:
             return "A Flash file didn’t match the published copy. Download the model again."
         case .httpStatus(let code):
