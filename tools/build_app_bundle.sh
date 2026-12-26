@@ -27,6 +27,8 @@ mkdir -p "$staged/Contents/MacOS" "$resources"
 cp -c "$bin_path/Cantis" "$staged/Contents/MacOS/Cantis"
 cp "Cantis/Info.plist" "$staged/Contents/Info.plist"
 cp -c "Cantis/Resources/AppIcon.icns" "$resources/AppIcon.icns"
+tools/fetch_treble.sh
+TARGET_BUILD_DIR="$staged" UNLOCALIZED_RESOURCES_FOLDER_PATH=Contents/Resources tools/fetch_treble.sh --embed
 cp -cR "$resource_bundle" "$resources/Cantis_Cantis.bundle"
 
 # Read the app target's version settings, which SwiftPM does not substitute.

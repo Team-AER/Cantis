@@ -43,6 +43,13 @@ private struct GeneralSettingsPane: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        ScrollView {
+            generalSettings
+        }
+        .frame(width: settingsWidth, height: 620)
+    }
+
+    private var generalSettings: some View {
         SettingsForm {
             SettingsSection("Generation") {
                 SettingsRow("Music model") { MusicModelPicker(showsLabel: false) }
@@ -60,6 +67,16 @@ private struct GeneralSettingsPane: View {
                     }
                 }
                 SettingsRow("Studio controls") { StudioModePicker() }
+                SettingsRow("New takes") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Restore treble", isOn: Bindable(viewModel).restoreTreble)
+                            .toggleStyle(.checkbox)
+                        Text("Fill in missing high frequencies before saving. Full-range takes pass through unchanged.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             SettingsSection("Apple Intelligence") {
                 SettingsRow("Lyrics") {

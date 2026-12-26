@@ -1,5 +1,11 @@
 # Development Guide
 
+### Mac treble model
+
+Run `tools/fetch_treble.sh` before building the Mac target in Xcode or rendering from SwiftPM. It stages the pinned [4.52M checkpoint](https://huggingface.co/Team-AER/cantis-subband-lbm-4.52m) under `~/Library/Caches/CantisBuild`. To reuse a verified local file, set `CANTIS_TREBLE_FILE` to its absolute path in the shell or as an Xcode build setting. Xcode verifies and embeds the model in the Mac app. SwiftPM uses the cache for development. The weight-free tests run without it.
+
+
+
 ## Prerequisites
 
 - macOS 27 or later with the latest Xcode 27 and Swift 6.4

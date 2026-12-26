@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Cantis for Mac 1.4.1 checks new takes for missing treble before saving. Turn off Restore treble in General settings to keep the original sound.
+- Fast and Fast XL use wavelet correction while sampling on Mac.
+
 ## [1.3.0] - 2026-12-14
 
 - New Mac installations start with Flash. Write a brief, add optional lyrics and hear the result in 48 kHz stereo. The 7.72 GB model downloads separately and runs locally.

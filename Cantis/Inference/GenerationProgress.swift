@@ -4,6 +4,9 @@ enum GenerationProgress: Sendable {
     case preparing(message: String)
     case step(current: Int, total: Int)
     case renderingAudio(frames: Int, totalFrames: Int)
+    #if os(macOS)
+    case restoringTreble
+    #endif
     case saving
     case completed(audioURL: URL)
 }

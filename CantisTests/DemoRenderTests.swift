@@ -23,7 +23,7 @@ final class DemoRenderTests: XCTestCase {
                 XCTAssertEqual(total, 8)
                 steps.append(current)
             case .completed(let url): savedAudio = url
-            case .preparing, .renderingAudio, .saving: break
+            case .preparing, .renderingAudio, .restoringTreble, .saving: break
             }
         }
 

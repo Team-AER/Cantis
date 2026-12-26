@@ -244,6 +244,9 @@ struct SoundComparisonSheet: View {
                     case .preparing: stageDescription = "Preparing the preview…"
                     case .step(let current, let total): stageDescription = "Composing · pass \(current) of \(total)"
                     case .renderingAudio: stageDescription = "Rendering the audio…"
+                    #if os(macOS)
+                    case .restoringTreble: stageDescription = "Restoring treble…"
+                    #endif
                     case .saving: stageDescription = "Saving the preview…"
                     case .completed: stageDescription = "Preview ready."
                     }

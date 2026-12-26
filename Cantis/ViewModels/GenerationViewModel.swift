@@ -321,6 +321,9 @@ final class GenerationViewModel {
                         state = .generating
                         progressMessage = "Finishing audio"
                         advance(to: Self.composingShare + Self.share(frames, of: totalFrames) * Self.finishingShare)
+                    case .restoringTreble:
+                        state = .generating
+                        progressMessage = "Restoring treble"
                     case .saving:
                         state = .generating
                         progressMessage = "Saving take"

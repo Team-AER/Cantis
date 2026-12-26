@@ -872,6 +872,7 @@ final class NativeInferenceEngine {
         let capturedID = generationID
 
         let generatedDir = outputDirectory ?? FileUtilities.generatedAudioDirectory
+        let restoreTreble = settings.restoreTreble
 
         // Coordination task: loads models if needed, then launches heavy work.
         generationTask = Task { @MainActor [weak self] in
@@ -921,7 +922,9 @@ final class NativeInferenceEngine {
             self.activeRenderCount += 1
             self.heavyGenerationTask = Task.detached(priority: .userInitiated) {
                 do {
-                    let url = try await renderer.render(request, generatedDir, format) { continuation.yield($0) }
+                    let url = try await TrebleRestoration.$enabled.withValue(restoreTreble) {
+                        try await renderer.render(request, generatedDir, format) { continuation.yield($0) }
+                    }
                     if Task.isCancelled {
                         try? FileManager.default.removeItem(at: url)
                         throw CancellationError()

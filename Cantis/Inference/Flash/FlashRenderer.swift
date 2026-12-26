@@ -67,8 +67,14 @@ actor FlashRenderer {
             progress(.renderingAudio(frames: $0, totalFrames: frames))
         }
         try Task.checkCancellation()
+        #if os(macOS)
+        let finished = try TrebleRestoration.finish(pcm, progress: progress)
+        try Task.checkCancellation()
+        #else
+        let finished = pcm
+        #endif
         progress(.saving)
-        try MusicRenderIO.writeTake(pcm: pcm, channels: 2, to: url, sampleRate: 48_000, format: format)
+        try MusicRenderIO.writeTake(pcm: finished, channels: 2, to: url, sampleRate: 48_000, format: format)
     }
 }
 #endif
