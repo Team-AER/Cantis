@@ -83,16 +83,14 @@ final class NativeInferenceEngine {
     /// throws the same error rather than rendering without the sound or switching models.
     var draftSoundIssue: SoundAdapterError? {
         guard let draftSound else { return nil }
-        if currentCustomModelID != nil || currentVariant == .flash { return .customModel(sound: draftSound.name) }
-        if draftSound.version(for: currentVariant) == nil { return .notTuned(sound: draftSound.name, model: currentVariant) }
-        return nil
+        return soundIssue(draftSound)
     }
 
     /// Whether `sound` can be used with the current model, and why not.
     func soundIssue(_ sound: SoundSelection, on model: DiTVariant? = nil) -> SoundAdapterError? {
         if model == nil, currentCustomModelID != nil { return .customModel(sound: sound.name) }
         let model = model ?? currentVariant
-        if model == .flash { return .customModel(sound: sound.name) }
+        if !SoundAdapter.canTune(model) { return .customModel(sound: sound.name) }
         return sound.version(for: model) == nil ? .notTuned(sound: sound.name, model: model) : nil
     }
     /// The adapter the loaded renderer is bound to, so a changed draft or model never renders with a stale one.
@@ -263,6 +261,9 @@ final class NativeInferenceEngine {
     func isDownloaded(_ variant: DiTVariant) -> Bool {
         let directory = mlxModelDirectory(for: variant)
         if variant == .flash { return FlashCheckpoint.isInstalled(in: directory) }
+        if variant == .xlTurbo, !ModelDownloader.xlCheckpoint.files.allSatisfy({
+            (try? ModelDownloader.fileSize(directory.appending(path: $0.path))) == $0.bytes
+        }) { return false }
         return ModelDownloader.weightsPresent(in: directory)
     }
 
@@ -298,10 +299,10 @@ final class NativeInferenceEngine {
     // MARK: - Model Download + Load
 
     /// Downloads a built-in model and, on Core AI systems, its hosted Core AI pack, under one progress bar.
-    /// With the model already here, only the pack downloads. Non-app-downloadable variants (XL) require
-    /// conversion. SFT and Base reuse shared audio and text components.
+    /// With the model already here, only the pack downloads. Fast XL, Detailed and Exploratory
+    /// reuse the shared audio and text components.
     func download(_ variant: DiTVariant, includePack: Bool = true) async {
-        guard activeDownloadID == nil else { return }
+        guard activeDownloadID == nil, variant.supportsMemory(AppConstants.physicalMemoryBytes) else { return }
         let needsModel = !isDownloaded(variant)
         let pack = includePack ? packToDownload(for: variant) : nil
         // Never swap the pack under a render that is using it.
@@ -378,11 +379,9 @@ final class NativeInferenceEngine {
     }
 
     private func remainingModelBytes(for variant: DiTVariant) -> Int64 {
-        if variant == .flash { return FlashCheckpoint.remainingBytes(in: mlxModelDirectory(for: variant)) }
-        return ModelDownloader.installationEntries(for: variant, in: mlxModelDirectory(for: variant),
-                                            turboDirectory: mlxModelDirectory(for: .turbo))
-            .filter { !FileManager.default.fileExists(atPath: $0.destination.path) }
-            .reduce(0) { $0 + $1.entry.bytes }
+        ModelDownloader.remainingEntries(for: variant, in: mlxModelDirectory(for: variant),
+                                         turboDirectory: mlxModelDirectory(for: .turbo))
+            .reduce(0) { $0 + $1.bytes }
     }
 
     /// Fetches the pack into its resumable staging folder, then installs it through the store's
@@ -873,6 +872,7 @@ final class NativeInferenceEngine {
         let capturedID = generationID
 
         let generatedDir = outputDirectory ?? FileUtilities.generatedAudioDirectory
+        let restoreTreble = settings.restoreTreble
 
         // Coordination task: loads models if needed, then launches heavy work.
         generationTask = Task { @MainActor [weak self] in
@@ -922,7 +922,9 @@ final class NativeInferenceEngine {
             self.activeRenderCount += 1
             self.heavyGenerationTask = Task.detached(priority: .userInitiated) {
                 do {
-                    let url = try await renderer.render(request, generatedDir, format) { continuation.yield($0) }
+                    let url = try await TrebleRestoration.$enabled.withValue(restoreTreble) {
+                        try await renderer.render(request, generatedDir, format) { continuation.yield($0) }
+                    }
                     if Task.isCancelled {
                         try? FileManager.default.removeItem(at: url)
                         throw CancellationError()

@@ -4,7 +4,7 @@ Music generation in this version of Cantis requires Apple silicon, macOS 27 or l
 
 ## How Cantis gets a pack
 
-Built-in models (Fast, Detailed and Exploratory) download their prebuilt pack from Hugging Face together with the model files, under the same progress bar. A model that is already installed without its pack shows **Download Core AI pack** in the model sheet, Settings ▸ Models, the welcome tour, the Sounds versions shelf and the studio toolbar. Each pack lives in a `coreai/` folder in its model's own repo, in the layout below. `Cantis/Resources/CoreAIPacks.json` pins the upload commit and lists every file's size and SHA-256, so the app shows the download size up front and rejects any file that differs. Until a pack is published and recorded there, Cantis says it isn't available to download yet and keeps the model installed.
+Built-in ACE-Step models (Fast, Fast XL, Detailed and Exploratory) download their prebuilt pack from Hugging Face together with the model files, under the same progress bar. A model that is already installed without its pack shows **Download Core AI pack** in the model sheet, Settings ▸ Models, the welcome tour, the Sounds versions shelf and the studio toolbar. Each pack lives in a `coreai/` folder in its model's own repo, in the layout below. `Cantis/Resources/CoreAIPacks.json` pins the upload commit and lists every file's size and SHA-256, so the app shows the download size up front and rejects any file that differs. Until a pack is published and recorded there, Cantis says it isn't available to download yet and keeps the model installed.
 
 Custom models have no hosted pack. For those, choose **Choose a pack folder…** and select the folder from `build_pack.py` that contains `dit`, `text` and `vae`.
 
@@ -58,7 +58,7 @@ Run the same command without `--dry-run` to build and publish. SFT and Base reus
 python3 -B tools/coreai/publish_packs.py --from-packs '/path/to/packs'
 ```
 
-The folder may hold `Turbo Core AI`, `SFT Core AI` and `Base Core AI`, or `turbo`, `sft` and `base`. Any subset works, and the catalog keeps entries for packs you don't republish. Each upload is equivalent to `hf upload Team-AER/<repo> <pack> coreai --repo-type model`.
+The folder may hold `Turbo Core AI`, `XL Turbo Core AI`, `SFT Core AI` and `Base Core AI`, or `turbo`, `xl-turbo`, `sft` and `base`. Any subset works, and the catalog keeps entries for packs you don't republish. Each upload is equivalent to `hf upload Team-AER/<repo> <pack> coreai --repo-type model`.
 
 ## Share compatible stages across packs
 
@@ -83,7 +83,7 @@ Byte-for-byte identity matters for the three weight-bound stages. Repacking nume
 
 - Text-to-music, cover, repaint and reference-audio extraction use the four generation components. The 5 Hz LM hint mode has no Core AI graph in this pack.
 - Built-in 2B Turbo, Base and SFT checkpoints have real-weight exports. Turbo uses distilled guidance. Base and SFT use two-pass classifier-free guidance selected by the app’s model variant.
-- A compatible full custom checkpoint must follow the same Cantis conversion conventions and ACE-Step architecture, including the Qwen text and Oobleck audio stages. Raw upstream checkpoints, quantized checkpoints, standalone LoRA files and arbitrary third-party architectures require separate conversion or implementation. The pack builder recognizes the 32-layer XL decoder geometry. XL has a reduced-size decoder test with its asymmetric projection dimensions. A complete real XL pack requires the corresponding full converted XL weights.
+- A compatible full custom checkpoint must follow the same Cantis conversion conventions and ACE-Step architecture, including the Qwen text and Oobleck audio stages. Raw upstream checkpoints, quantized checkpoints, standalone LoRA files and arbitrary third-party architectures require separate conversion or implementation. The pack builder recognizes the 32-layer XL decoder geometry. For Fast XL, build the pack with the full FP16 XL Turbo weights and the shared Turbo text and VAE files. Pin the checkpoint revision and file hashes in `ModelDownloader.xlCheckpoint` alongside the pack catalog update. Use `--xl-turbo` when building directly with the publisher.
 - Sound training is scoped to the built-in Turbo model. A trained adapter must belong to that same base identity and match the decoder’s rank, parameter names and tensor shapes.
 
 The component tests compare actual Swift Core AI outputs against independent numeric references. See the [text encoder](text_encoder/README.md), [conditioner](conditioning/README.md) and [audio codec](audio_vae/README.md) instructions. The decoder has a [reference generator](dit/verify.py) and a [Swift verifier](dit/VerifyDecoder.swift). Apple documents conversion and native execution in the [PyTorch export guide](https://apple.github.io/coreai-torch/) and [Core AI framework reference](https://developer.apple.com/documentation/coreai/).

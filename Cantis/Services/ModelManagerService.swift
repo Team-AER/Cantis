@@ -45,8 +45,8 @@ enum ModelManagerService {
     static let xlTurboMLXArtifact = ModelArtifact(
         name: "ace-step-v1.5-xl-turbo-mlx",
         repoID: "Team-AER/ace-step-v1.5-xl-turbo-mlx",
-        description: "XL Turbo — 8-step CFG-distilled, MLX-native (DiT 5B, VAE and text encoder)",
-        estimatedSizeGB: 11.0
+        description: "XL Turbo — 8-step CFG-distilled, MLX-native (5B, shares VAE and text with Turbo)",
+        estimatedSizeGB: Double(ModelDownloader.estimatedBytes(for: .xlTurbo)) / 1_000_000_000
     )
     static let xlSftMLXArtifact = ModelArtifact(
         name: "ace-step-v1.5-xl-sft-mlx",

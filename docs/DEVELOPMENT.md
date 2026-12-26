@@ -1,5 +1,23 @@
 # Development Guide
 
+### Mac treble model
+
+Run `tools/fetch_treble.sh` before building the Mac target in Xcode or rendering from SwiftPM. It stages the pinned [4.52M checkpoint](https://huggingface.co/Team-AER/cantis-subband-lbm-4.52m) under `~/Library/Caches/CantisBuild`. To reuse a verified local file, set `CANTIS_TREBLE_FILE` to its absolute path in the shell or as an Xcode build setting. Xcode verifies and embeds the model in the Mac app. SwiftPM uses the cache for development. The weight-free tests run without it.
+
+Keep the CPU pass free of runtime compilation. The App Sandbox blocks the compiler that MLXNN uses for fused SiLU and GELU. A debug render can hide this failure through cached kernels. After building the tests with the model available, run the following check in a fresh temporary directory. Both checkpoint tests must run without skips and the CPU kernel cache must stay empty.
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  TMPDIR="$scratch/" swift test --skip-build --filter TrebleRestorationTests
+  test -z "$(find "$scratch/mlx" -name '*.so' -print 2>/dev/null)"
+)
+```
+
+For release testing, generate a short take in TestFlight. Confirm that a take which shows “Restoring treble” reaches Library and plays after relaunch. Repeat with Restore treble off and verify the choice survives relaunch.
+
 ## Prerequisites
 
 - macOS 27 or later with the latest Xcode 27 and Swift 6.4

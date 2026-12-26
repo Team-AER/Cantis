@@ -18,6 +18,10 @@ final class SettingsViewModel {
         didSet { save(key: Keys.quantizationMode, value: quantizationMode.rawValue) }
     }
 
+    var restoreTreble = true {
+        didSet { save(key: Keys.restoreTreble, value: restoreTreble) }
+    }
+
     var lowMemoryMode = false {
         didSet { save(key: Keys.lowMemoryMode, value: lowMemoryMode) }
     }
@@ -101,7 +105,9 @@ final class SettingsViewModel {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         acceptedFlashRevision = defaults.string(forKey: Keys.flashTerms)
-        let variant = defaults.string(forKey: Keys.ditVariant).flatMap(DiTVariant.init(rawValue:)) ?? .defaultGenerationVariant
+        let saved = defaults.string(forKey: Keys.ditVariant).flatMap(DiTVariant.init(rawValue:)) ?? .defaultGenerationVariant
+        // A Mac migration can restore an XL selection on a smaller machine.
+        let variant: DiTVariant = saved.supportsMemory(AppConstants.physicalMemoryBytes) ? saved : .turbo
         ditVariant = variant
         let steps = defaults.object(forKey: Keys.defaultNumSteps) as? Int ?? variant.defaultNumSteps
         defaultNumSteps = min(variant.maxNumSteps, max(1, steps))
@@ -111,7 +117,7 @@ final class SettingsViewModel {
 
     @discardableResult
     func selectModel(_ variant: DiTVariant, customModelID: String? = nil, engine: NativeInferenceEngine) -> Bool {
-        guard engine.canBeginModelOperation else { return false }
+        guard engine.canBeginModelOperation, variant.supportsMemory(AppConstants.physicalMemoryBytes) else { return false }
         guard ditVariant != variant || activeCustomModelID != customModelID else { return true }
         ditVariant = variant
         activeCustomModelID = customModelID
@@ -123,6 +129,7 @@ final class SettingsViewModel {
         advancedStudio = false
         quantizationMode = .fp16
         lowMemoryMode = AppConstants.isLowMemoryMachine
+        restoreTreble = true
         coverEachTake = false
         defaultExportFormat = .stored
         ditVariant = .defaultGenerationVariant
@@ -139,6 +146,7 @@ final class SettingsViewModel {
         static let flashTerms = "settings.flashTerms"
         static let advancedStudio = "settings.advancedStudio"
         static let quantizationMode = "settings.quantizationMode"
+        static let restoreTreble = "settings.restoreTreble"
         static let lowMemoryMode = "settings.lowMemoryMode"
         static let coverEachTake = "settings.coverEachTake"
         static let defaultExportFormat = "settings.defaultExportFormat"
@@ -164,6 +172,7 @@ final class SettingsViewModel {
             // `CantisApp.init()` will read it on the next launch as well.
             lowMemoryMode = true
         }
+        restoreTreble = defaults.object(forKey: Keys.restoreTreble) as? Bool ?? true
         coverEachTake = defaults.bool(forKey: Keys.coverEachTake)
         if let id = defaults.string(forKey: Keys.activeCustomModelID), !id.isEmpty {
             activeCustomModelID = id

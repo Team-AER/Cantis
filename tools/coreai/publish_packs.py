@@ -35,6 +35,7 @@ VARIANTS = {
     "turbo": ("Team-AER/ace-step-v1.5-mlx", "Turbo Core AI"),
     "sft": ("Team-AER/ace-step-v1.5-sft-mlx", "SFT Core AI"),
     "base": ("Team-AER/ace-step-v1.5-base-mlx", "Base Core AI"),
+    "xl-turbo": ("Team-AER/ace-step-v1.5-xl-turbo-mlx", "XL Turbo Core AI"),
 }
 
 
@@ -97,10 +98,10 @@ def write_catalog(updates):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for variant in VARIANTS:
-        parser.add_argument(f"--{variant}", type=Path, metavar="MODEL",
+        parser.add_argument(f"--{variant}", dest=variant, type=Path, metavar="MODEL",
                             help=f"Converted {variant} model folder to build a pack from")
     parser.add_argument("--from-packs", type=Path, metavar="DIR",
-                        help="Publish packs already built into DIR (turbo/sft/base or 'Turbo Core AI' and so on) instead of building")
+                        help="Publish packs already built into DIR (turbo/sft/base/xl-turbo or 'Turbo Core AI' and so on) instead of building")
     parser.add_argument("--out", type=Path, metavar="DIR", help="New directory for built packs (required when building)")
     parser.add_argument("--python", type=Path, default=DEFAULT_PYTHON if DEFAULT_PYTHON.exists() else Path(sys.executable),
                         help="Python with the pack-builder dependencies (default: %(default)s)")
@@ -133,7 +134,7 @@ def main():
                 build += ["--reuse-pack", args.out / VARIANTS["turbo"][1]]
         plan.append((variant, repo, pack, build))
     if not plan:
-        parser.error(f"no turbo, sft or base pack found in {args.from_packs}")
+        parser.error(f"no supported pack found in {args.from_packs}")
 
     if args.dry_run:
         print("Dry run. Nothing is built, uploaded or written.\n")

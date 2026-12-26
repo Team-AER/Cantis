@@ -76,6 +76,30 @@ enum CoreAIRenderSteps {
         return (hidden, variant.respectsCFG ? unconditioned : nil)
     }
 
+    #if os(macOS)
+    /// ACE-Step's double-band Haar DCW on the temporal axis of [frames, 64].
+    /// After Euler, x_next - x_clean = next * velocity. Transform just that difference,
+    /// folding the two 1/sqrt(2) factors into the gains, without another latent buffer.
+    static func correctWaveletDrift(_ state: inout [Float], velocity: [Float], t: Float, next: Float,
+                                    variant: DiTVariant) {
+        guard variant.usesCFGDistillation, next > 0 else { return }
+        let channels = 64
+        let lowGain = 0.5 * next * t * 0.05
+        let highGain = 0.5 * next * (1 - t) * 0.02
+        for start in stride(from: 0, to: state.count, by: 2 * channels) {
+            let paired = start + channels < state.count
+            for i in start..<(start + channels) {
+                let even = velocity[i]
+                let odd = paired ? velocity[i + channels] : 0 // Right zero padding for odd frame counts.
+                let low = (even + odd) * lowGain
+                let high = (even - odd) * highGain
+                state[i] += low + high
+                if paired { state[i + channels] += low - high }
+            }
+        }
+    }
+    #endif
+
     static func sample(_ request: GenerationParameters, variant: DiTVariant, decoder: CoreAIDecoder,
                        source: [Float], context: [Float], conditioning: ([Float], [Float]?), release: CoverRelease? = nil,
                        progress: @Sendable (GenerationProgress) async -> Void) async throws -> [Float] {
@@ -119,6 +143,9 @@ enum CoreAIRenderSteps {
             }
             let next = index + 1 == schedule.count ? 0 : schedule[index + 1]
             for i in state.indices { state[i] -= velocity[i] * (t - next) }
+            #if os(macOS)
+            correctWaveletDrift(&state, velocity: velocity, t: t, next: next, variant: variant)
+            #endif
             if let mask, index < cutoff {
                 for i in state.indices where !mask.hard[i / 64] { state[i] = next * noise[i] + (1 - next) * source[i] }
             }

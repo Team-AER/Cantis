@@ -119,9 +119,12 @@ The Swift implementation in `Cantis/Inference/Flash/` adapts the [upstream MLX b
 | `turbo` | 8 (≤20) | yes | yes | Fast drafting. Includes DiT, VAE and text |
 | `sft` | 60 (≤100) | no | yes | Default for new installations on iPhone and iPad. Symlinks `vae/` and `text/` from Turbo |
 | `base` | 60 (≤100) | no | yes | DiT-only; symlinks shared components |
-| `xl-turbo` / `xl-sft` / `xl-base` | — | — | no | Converter targets; not available in the standard model picker |
+| `xl-turbo` | 8 (≤20) | yes | Mac with 24 GB or more | Fast XL shares Turbo's text and audio components. Its 32-layer generator downloads by range from a pinned revision and is verified before installation. |
+| `xl-sft` / `xl-base` | — | — | no | Converter targets only |
 
-CFG-distilled variants (Turbo) ignore `cfgScale > 1`. Base / SFT use a twin-pass CFG sampler.
+CFG-distilled variants (Turbo and XL Turbo) ignore `cfgScale > 1`. Base / SFT use a twin-pass CFG sampler.
+
+On macOS, Fast and Fast XL apply [ACE-Step differential correction in the wavelet domain](https://github.com/ACE-Music/ACE-Step-1.5/blob/2e59c9d00d62c86ddb3d3b779203a20663f001f7/docs/en/DCW.md) after each Euler update and before repaint injection. The single-level Haar transform pairs adjacent latent frames. Its low and high gains are `0.05 × t` and `0.02 × (1 − t)`. The last Euler update already equals the clean prediction. The change affects seeded renders and requires no new weights.
 
 ### Generation Modes
 
@@ -282,3 +285,9 @@ Audio files are stored in `~/Library/Application Support/Cantis/Generated/`. The
 - The app ships with the App Sandbox enabled (`com.apple.security.app-sandbox` = `true`).
 - Required entitlements: `com.apple.security.network.client` (for HuggingFace downloads and iCloud), `com.apple.security.files.user-selected.read-write` (for audio import / export panels), `com.apple.security.device.audio-input` (for Record), and for sound sync `com.apple.developer.icloud-services` (CloudKit), `com.apple.developer.icloud-container-identifiers` (`iCloud.app.aer.cantis`) and `com.apple.developer.aps-environment`. The iPhone and iPad app has the same iCloud keys, `aps-environment`, and the `remote-notification` background mode.
 - Because there is no Python subprocess, sandbox compatibility is no longer an architectural blocker — Mac App Store distribution is feasible once code signing and packaging are in place. `Cantis.xcodeproj` provides the app-bundle project alongside the SPM development build. Verify signing, entitlements, and packaging for each release using [the release checklist](RELEASE_CHECKLIST.md); source entitlements alone do not sandbox a terminal-launched executable.
+
+### Mac treble restoration
+
+The generation coordinator snapshots the local Restore treble preference when a job starts. Both Core AI and Flash pass 48 kHz interleaved stereo through the same step after decoding and before the storage encoder. Direct reference renders keep the original samples. A 100 Hz profile over up to 32 windows identifies a cutoff. Silence, full-band material and the opt-out path skip network inference.
+
+The signed Mac app embeds the pinned SafeTensors model. MLX runs its seven-block latent bridge and temporal envelope predictors on CPU with per-render deterministic noise. A 1,024-point transform uses a 512-sample hop. Blocks have 32 frames of context and a one-hop crossfade. Only the synthesized residual is projected into the missing band. Peak protection can scale the mix. The desktop detector, random stream and bounded transforms differ from the research script, so their outputs need not be sample-identical.

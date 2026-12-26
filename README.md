@@ -30,7 +30,7 @@ Model weights download from Hugging Face during setup or when you add models. Ea
 - **Library:** search your takes, favorite them, and reuse saved presets and a tag library.
 - **Sounds:** tune a personal sound from your own recordings for Fast, Detailed or Exploratory, compare a version with its model, and render in it from Compose and Record. With iCloud on, sounds sync to your other Macs, iPhones and iPads.
 - **Export audio:** WAV, AAC, and ALAC (`.m4a` for the latter two). MP3 and FLAC are excluded from the supported-format picker.
-- **Manage models:** in-app downloads for Flash, Turbo, SFT, and Base; compatible custom Hugging Face model repositories; low-memory settings and a built-in log viewer.
+- **Manage models:** in-app downloads for Flash, Turbo, XL Turbo (Mac with 24 GB or more), SFT, and Base; compatible custom Hugging Face model repositories; low-memory settings and a built-in log viewer.
 
 The landing page introduces this same studio workflow. This repository is the reference for implemented modes, supported formats, and current build requirements. LM-hint generation (`text2musicLM`) is not implemented; XL variants are conversion tooling targets and are not offered in the standard model picker. Generation speed depends on hardware, model, duration, and settings.
 
@@ -66,7 +66,7 @@ The engine, player, and persistence live in the same macOS app. Developers use P
 | Operating system | macOS 27 or later. ACE-Step also needs a matching Core AI pack. |
 | Hardware | Apple Silicon (M1 or later) |
 | Memory | 16 GB unified memory recommended; smaller Macs may swap or run out of memory |
-| Storage | Flash uses 7.72 GB. The first ACE-Step installation uses about 6.32 GB of weights, including the shared text and audio components. Each additional ACE-Step model adds about 4.79 GB. Allow additional space for the Core AI pack, temporary downloads and audio. |
+| Storage | Flash uses 7.72 GB. Including the Core AI pack, Fast, Detailed and Exploratory each use about 9.5 GB on a first install. Fast XL uses about 14.7 GB. Subsequent ACE-Step installs reuse 1.53 GB of shared files. Allow extra space for temporary downloads and audio. |
 | Toolchain | The latest Xcode 27 with Swift 6.4 and the macOS 27 SDK. |
 | Network | Initial model download and any later model additions/redownloads |
 

@@ -4,6 +4,47 @@ import XCTest
 @testable import Cantis
 
 final class CoreAIGenerationTests: XCTestCase {
+    #if os(macOS) && canImport(CoreAI)
+    func testTurboDCWMatchesHaarTransformAcrossFrames() throws {
+        // Reference the unfused Euler + Haar update, including the final unpaired frame.
+        let rootTwo = Float(2).squareRoot()
+        for variant in [DiTVariant.turbo, .xlTurbo] {
+            for frames in [1, 2, 375] {
+                let x = (0..<(frames * 64)).map { sin(Float($0)) }
+                let v = x.indices.map { cos(Float($0) * 0.25) }
+                let schedule = try buildTurboSchedule(numSteps: 8, shift: 3) + [0]
+                for (t, next) in zip(schedule, schedule.dropFirst()) {
+                    let clean = x.indices.map { x[$0] - t * v[$0] }
+                    let euler = x.indices.map { x[$0] - (t - next) * v[$0] }
+                    var actual = euler
+                    CoreAIRenderSteps.correctWaveletDrift(&actual, velocity: v, t: t, next: next, variant: variant)
+                    if next == 0 { XCTAssertEqual(actual, euler) }
+                    for i in x.indices where (i / 64).isMultiple(of: 2) {
+                        let j = i + 64
+                        let b = j < x.count ? euler[j] : 0
+                        let d = j < x.count ? clean[j] : 0
+                        let sum = (euler[i] + b) / rootTwo
+                        let diff = (euler[i] - b) / rootTwo
+                        let low = sum + 0.05 * t * (sum - (clean[i] + d) / rootTwo)
+                        let high = diff + 0.02 * (1 - t) * (diff - (clean[i] - d) / rootTwo)
+                        XCTAssertEqual(actual[i], (low + high) / rootTwo, accuracy: 1e-6)
+                        if j < x.count { XCTAssertEqual(actual[j], (low - high) / rootTwo, accuracy: 1e-6) }
+                    }
+                }
+            }
+        }
+    }
+
+    func testDCWLeavesOtherVariantsUnchanged() {
+        let original = [Float](repeating: 1, count: 128)
+        for variant in [DiTVariant.flash, .base, .sft, .xlBase, .xlSft] {
+            var state = original
+            CoreAIRenderSteps.correctWaveletDrift(&state, velocity: original, t: 0.75, next: 0.5, variant: variant)
+            XCTAssertEqual(state, original)
+        }
+    }
+    #endif
+
     func testInstrumentAudioGateRejectsQuietResidueAndIsolatedClicks() {
         let rate = 48_000
         let phrase = (0..<rate).map { sample -> Float in

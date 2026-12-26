@@ -245,9 +245,15 @@ private actor CoreAIMusicRenderer {
            !MusicRenderIO.hasAudibleInstrument(audio, channels: 2, sampleRate: 48_000) {
             throw NativeEngineError.generationFailed("Redraw didn’t generate audible \(instrument.rawValue). Try a different description or seed.")
         }
+        #if os(macOS)
+        let finished = try TrebleRestoration.finish(audio, progress: progress)
+        try Task.checkCancellation()
+        #else
+        let finished = audio
+        #endif
         progress(.saving)
         let url = directory.appendingPathComponent("generated-" + UUID().uuidString + "." + format.fileExtension)
-        try NativeInferenceEngine.writeTake(pcm: audio, channels: 2, to: url, sampleRate: 48_000, format: format)
+        try NativeInferenceEngine.writeTake(pcm: finished, channels: 2, to: url, sampleRate: 48_000, format: format)
         return url
     }
 }

@@ -41,6 +41,8 @@ enum AppConstants {
     /// 16 GiB in bytes (matches Apple's binary-GiB reporting).
     static let lowMemoryThresholdBytes: UInt64 = 17_179_869_184
 
+    static let fastXLMinimumMemoryBytes: UInt64 = 24 * 1024 * 1024 * 1024
+
     /// Physical RAM in bytes for the current machine.
     static var physicalMemoryBytes: UInt64 { ProcessInfo.processInfo.physicalMemory }
 
