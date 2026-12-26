@@ -2,7 +2,6 @@
 import CryptoKit
 import Foundation
 import MLX
-import MLXNN
 import MLXRandom
 
 /// Cantis 4.52M. Each instance belongs to one render and its MLX stream.
@@ -21,6 +20,16 @@ struct TrebleNetwork {
         weights = try MLX.loadArrays(data: data)
         self.cutoff = Float(cutoff)
         cut = Int((Float(cutoff) / 187.5).rounded(.toNearestOrEven))
+    }
+
+    // MLXNN compiles these activations with g++ on CPU, which aborts in
+    // the App Sandbox. Use the same formulas with eager MLX primitives.
+    private func silu(_ x: MLXArray) -> MLXArray {
+        x * sigmoid(x)
+    }
+
+    private func gelu(_ x: MLXArray) -> MLXArray {
+        x * (1 + erf(x / sqrt(Float(2)))) / 2
     }
 
     private func linear(_ x: MLXArray, _ name: String) -> MLXArray {
